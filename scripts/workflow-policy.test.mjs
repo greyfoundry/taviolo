@@ -56,6 +56,7 @@ test("documentation validation is always available on PRs without deployment aut
     assert.equal(job.environment, undefined);
     assert.ok(Object.values(job.permissions ?? {}).every((value) => value === "read"));
     assert.ok(job.steps.some((step) => step.run?.includes("test:browser")));
+    assert.ok(job.steps.some((step) => step.run?.includes("peers check")));
   }
 });
 
@@ -72,6 +73,7 @@ test("production docs require main, successful validation and an isolated deploy
   assert.match(build.steps[0].run, /exit 1/);
   assert.ok(Object.values(build.permissions).every((value) => value === "read"));
   assert.ok(build.steps.some((step) => step.run?.includes("test:browser")));
+  assert.ok(build.steps.some((step) => step.run?.includes("peers check")));
   const upload = build.steps.find((step) => step.uses?.startsWith("actions/upload-pages-artifact@"));
   assert.equal(upload?.with.path, "docs/dist");
   assert.equal(deploy.if, "github.ref == 'refs/heads/main'");

@@ -46,3 +46,5 @@ The only documentation stream is `main`. There is no released content applicatio
 Starlight supplies MDX, Expressive Code, Pagefind and sitemap integration. Do not add duplicate integrations. The scoped MDX 8.1.6 override keeps its Satteri peer compatible with Starlight 0.43's 0.4 line; remove it when Starlight supports the newer peer. TypeScript 6 is the latest supported major for the checker. Public Sans is self-hosted with its OFL notice in `public/licenses/`; the selected release respects pnpm's release-age policy.
 
 Parent-scoped SVGO selector overrides avoid known vulnerable CSS/DOM parser ranges. Tests exercise the actual optimizer's nested selectors, paint references and invalid-input handling. Remove these overrides once SVGO adopts patched compatible ranges; do not suppress the dependency audit.
+
+Peer dependencies are strict and checked explicitly in CI. Renovate's docs-only compatibility ceilings retain TypeScript 6 until the checker supports 7, and MDX below 8.2 until the current Starlight/Satteri constraint is removed. Re-evaluate the ceilings with their parent updates rather than disabling valid dependency updates or accepting peer warnings.

@@ -55,6 +55,7 @@ jobs:
         run: pnpm --dir docs install --frozen-lockfile --ignore-scripts
       - name: Validate content and build configuration
         run: |
+          pnpm --dir docs peers check
           pnpm --dir docs check
           pnpm --dir docs test
       - name: Build the production site

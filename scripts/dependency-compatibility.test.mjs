@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import fs from "node:fs";
+import { parseDocument } from "yaml";
 
 const require = createRequire(import.meta.url);
 const fromCli = createRequire(require.resolve("markdownlint-cli2"));
@@ -48,4 +50,20 @@ test("the math extension preserves strict and tolerant invalid-input handling", 
   });
   assert.throws(() => render(true), { name: "ParseError" });
   assert.match(render(false), /class="katex-error"/);
+});
+
+test("documentation installs reject incompatible peer dependencies", () => {
+  const config = parseDocument(fs.readFileSync(new URL("../docs/pnpm-workspace.yaml", import.meta.url), "utf8")).toJS();
+  assert.equal(config.strictPeerDependencies, true);
+});
+
+test("dependency automation preserves current documented peer compatibility ceilings", () => {
+  const { packageRules } = JSON.parse(fs.readFileSync(new URL("../.github/renovate.json", import.meta.url), "utf8"));
+  for (const [file, name, ceiling] of [
+    ["docs/package.json", "typescript", "<7"],
+    ["docs/pnpm-workspace.yaml", "@astrojs/starlight@0.43.4>@astrojs/mdx", "<8.2"],
+  ]) {
+    assert.ok(packageRules.some(rule => rule.matchFileNames?.includes(file)
+      && rule.matchPackageNames?.includes(name) && rule.allowedVersions === ceiling), `${name}: compatibility ceiling`);
+  }
 });
