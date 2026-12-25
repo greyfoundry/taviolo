@@ -28,13 +28,16 @@ export function inspectRepository(files) {
   const issues = [];
   const readmes = new Set(["README.md"]);
   for (const [file, text] of files) {
+    if (file === ".github/README.md") {
+      issues.push("Metadata README shadows the root repository overview; use .github/automation.md");
+    }
     if (privatePath(file)) {
       issues.push(`Private path is tracked: ${file}`);
       continue;
     }
     let directory = path.posix.dirname(file);
     while (directory !== ".") {
-      readmes.add(`${directory}/README.md`);
+      if (directory !== ".github") readmes.add(`${directory}/README.md`);
       directory = path.posix.dirname(directory);
     }
     if (!file.endsWith(".md")) continue;
