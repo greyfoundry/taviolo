@@ -21,6 +21,14 @@ test("project hosting derives its base path from the actual host metadata", () =
   });
 });
 
+test("Pages metadata with or without a trailing slash produces identical route bases", () => {
+  const withSlash = siteSettings({ DOCS_SITE: "https://example.com/project/" });
+  const withoutSlash = siteSettings({ DOCS_SITE: "https://example.com/project" });
+  assert.deepEqual(withoutSlash, withSlash);
+  const canonicalBase = `${withoutSlash.site}${withoutSlash.base}`;
+  assert.equal(new URL("architecture/", canonicalBase).href, "https://example.com/project/architecture/");
+});
+
 test("host credentials and query/fragment configuration are rejected", () => {
   for (const url of ["https://user:pass@example.com/", "https://example.com/?token=x", "https://example.com/#x"]) {
     assert.throws(() => siteSettings({ DOCS_SITE: url }), /credentials|query|fragment/);
