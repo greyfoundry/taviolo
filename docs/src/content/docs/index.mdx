@@ -1,0 +1,39 @@
+---
+title: Taviolo documentation
+description: Understand Taviolo's local-first vision, architecture, development status and contributor workflow.
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+<p className="lead">Acquire, organise, preserve and deliver your content. One local-first platform, with you in control.</p>
+
+Taviolo is being designed to bring discovery, subscriptions, acquisition, processing and libraries into one coherent application. It should work with your existing tools without making ordinary users assemble those tools themselves.
+
+:::note[Early development]
+The repository and documentation tooling exist. The content application, installers, clients and integrations do not exist yet. These are **`main` development docs**, not a released product manual.
+:::
+
+## Start with what matters
+
+<CardGrid>
+  <LinkCard title="Understand the architecture" description="One modular core. Explicit ownership. Predictable recovery." href={`${import.meta.env.BASE_URL}architecture/`} />
+  <LinkCard title="See the current state" description="What works today, what is planned and what still needs evidence." href={`${import.meta.env.BASE_URL}status/`} />
+</CardGrid>
+
+## Native-first. Self-contained. Hybrid-capable
+
+**Native where practical.** Use suitable Rust libraries for core operations rather than requiring a subprocess for everything.
+
+**Managed when it makes sense.** Reuse mature specialist engines with application-owned installation, verification, versions and recovery.
+
+**External when you choose.** Connect compatible tools and services you already run, with explicit capabilities and ownership.
+
+These providers can coexist per capability. They are not three separate applications, and “remote” is an execution location, not a fourth provider model.
+
+Read the [vision and scope](./overview/) for the intended experience and its limits.
+
+## Build with us
+
+For now, the useful runnable entry points are [repository checks and documentation development](./developers/contributing/). There is no application installation command to run.
+
+The [documentation authoring guide](./documentation/authoring/) covers Markdown, components, navigation and search. For implementation boundaries, start with architecture rather than a framework or client.

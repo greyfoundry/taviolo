@@ -1,0 +1,10 @@
+---
+import DefaultSiteTitle from "@astrojs/starlight/components/SiteTitle.astro";
+---
+
+<div class="brand-lockup">
+  <DefaultSiteTitle />
+  <a class="version-label" href={`${import.meta.env.BASE_URL}status/`} aria-label="Documentation version: main, development">
+    <span>main</span><span class="version-stage">Development</span>
+  </a>
+</div>

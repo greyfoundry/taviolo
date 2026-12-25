@@ -1,0 +1,78 @@
+---
+title: Authoring and components
+description: Write documentation with required metadata, explicit navigation, built-in components and local search.
+---
+
+import { Tabs, TabItem, Steps } from "@astrojs/starlight/components";
+
+Documentation source lives in `docs/src/content/docs/`. Use Markdown for ordinary articles and MDX when a built-in interactive component helps the reader.
+
+## Required metadata
+
+Every page needs a descriptive title and a description of at least 20 characters. The content schema rejects missing or empty descriptions.
+
+```yaml title="Example frontmatter"
+---
+title: A meaningful page title
+description: Explain what the reader will learn on this page.
+---
+```
+
+The page title provides the main heading. Begin body sections at level two. Keep source examples aligned with implemented behaviour; label architectural direction explicitly.
+
+## Navigation and links
+
+The sidebar is explicit in `docs/astro.config.mjs`. Add substantive pages to the right group; do not create empty navigation entries for future features.
+
+Use relative route links between Markdown pages. In MDX components, `import.meta.env.BASE_URL` provides the deployment base. The browser suite checks the built routes, resources and anchors, including project-path hosting.
+
+The framework owns the content directories: do not add placeholder READMEs that would become public pages.
+
+## Code and local search
+
+Expressive Code supplies syntax highlighting, titles and copy buttons. Use language labels on code fences, small examples and descriptive titles.
+
+Pagefind indexes the static build. Search does not call an external service or require an account. Development search can differ from the built index: run build and preview for production search testing.
+
+## Built-in components
+
+Starlight supplies components; do not install a second MDX, code-highlighting or search integration.
+
+<Tabs>
+  <TabItem label="Repository root">
+
+```sh
+pnpm --dir docs check
+pnpm --dir docs build
+```
+
+  </TabItem>
+  <TabItem label="Inside docs">
+
+```sh
+pnpm check
+pnpm build
+```
+
+  </TabItem>
+</Tabs>
+
+<Steps>
+
+1. Write a useful page with accurate metadata.
+2. Add it to the sidebar and check its links.
+3. Run validation, build and browser tests before review.
+
+</Steps>
+
+:::tip[Keep the reader in control]
+Use callouts for an actual warning, exception or useful next step, not as decoration around every paragraph.
+:::
+
+## Assets and privacy
+
+Keep public static assets in `docs/public/` and imported assets in `docs/src/assets/`. Fonts are self-hosted; the Public Sans notice ships at [its licence path](../../licenses/public-sans.txt).
+
+Only authored public content belongs in the site. Do not copy environment details, local paths, credentials, raw research or private working notes into pages, comments, assets or generated references.
+
+See [deployment and rollback](../deployment/) for publication and [versioning](../versioning/) for history.

@@ -1,0 +1,11 @@
+# Independent installation and lockfile; do not inherit root tooling overrides.
+packages:
+  - .
+
+overrides:
+  # MDX 8.2 requires Satteri 0.5, but Starlight 0.43 uses Satteri 0.4.
+  "@astrojs/starlight@0.43.4>@astrojs/mdx": 8.1.6
+  # SVGO's current selector ranges retain vulnerable CSS/DOM parsers.
+  # Remove when SVGO adopts patched ranges; SVG compatibility is tested.
+  "svgo@4.1.0>css-select": 7.0.0
+  "svgo@4.1.0>css-what": 8.1.0

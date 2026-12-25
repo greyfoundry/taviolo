@@ -34,11 +34,51 @@ test("workflows use bounded hosted jobs and unprivileged triggers", () => {
       assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30, `${file}/${name}: timeout`);
       for (const [scope, permission] of Object.entries(job.permissions ?? {})) {
         if (permission !== "write") continue;
+        if (file === "docs-deploy.yml" && name === "deploy") {
+          assert.ok(["pages", "id-token"].includes(scope), `${file}/${name}: unnecessary deployment scope`);
+          assert.equal(job.environment.name, "github-pages");
+          assert.equal(job.needs, "build");
+          continue;
+        }
         assert.equal(scope, "security-events", `${file}/${name}: unnecessary write scope`);
         assert.ok(["workflow-security", "analyze"].includes(name), `${file}/${name}: privileged job`);
       }
     }
   }
+});
+
+test("documentation validation is always available on PRs without deployment authority", () => {
+  const workflow = new Map(workflows()).get("docs-check.yml");
+  assert.ok(workflow, "docs-check.yml is missing");
+  assert.ok(Object.hasOwn(workflow.on, "pull_request"));
+  assert.ok(!workflow.on.pull_request?.paths, "required PR validation must not stay pending on unrelated paths");
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.environment, undefined);
+    assert.ok(Object.values(job.permissions ?? {}).every((value) => value === "read"));
+    assert.ok(job.steps.some((step) => step.run?.includes("test:browser")));
+  }
+});
+
+test("production docs require main, successful validation and an isolated deploy job", () => {
+  const workflow = new Map(workflows()).get("docs-deploy.yml");
+  assert.ok(workflow, "docs-deploy.yml is missing");
+  assert.deepEqual(Object.keys(workflow.on).sort(), ["push", "workflow_dispatch"]);
+  assert.deepEqual(workflow.on.push.branches, ["main"]);
+  assert.ok(workflow.on.push.paths.includes("docs/**"));
+  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  const { build, deploy } = workflow.jobs;
+  assert.match(build.steps[0].run, /GITHUB_REF/);
+  assert.match(build.steps[0].run, /refs\/heads\/main/);
+  assert.match(build.steps[0].run, /exit 1/);
+  assert.ok(Object.values(build.permissions).every((value) => value === "read"));
+  assert.ok(build.steps.some((step) => step.run?.includes("test:browser")));
+  const upload = build.steps.find((step) => step.uses?.startsWith("actions/upload-pages-artifact@"));
+  assert.equal(upload?.with.path, "docs/dist");
+  assert.equal(deploy.if, "github.ref == 'refs/heads/main'");
+  assert.equal(deploy.needs, "build");
+  assert.equal(deploy.environment.name, "github-pages");
+  assert.deepEqual(deploy.permissions, { pages: "write", "id-token": "write" });
+  assert.ok(!deploy.steps.some((step) => step.uses?.startsWith("actions/checkout@")));
 });
 
 test("actions are immutable and shell scripts do not interpolate event expressions", () => {
