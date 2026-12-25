@@ -3,7 +3,7 @@ title: API reference strategy
 description: Where future OpenAPI and rustdoc inputs belong and when authoritative generated references will be enabled.
 ---
 
-There are **no implemented API endpoints, complete OpenAPI document or Rust crates to document yet**. This page defines the integration boundary; it is not an endpoint reference.
+There are **no implemented API endpoints or complete OpenAPI document yet**. The initial core crate has locally generated rustdoc, but no hosted package reference. This page defines the integration boundary; it is not an endpoint reference.
 
 ## OpenAPI and Scalar
 

@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed application build. Rust/client directories currently contain ownership READMEs; no content application is runnable.
+Start with the implementation state, not an assumed application build. The initial Rust core contains pure rules; other Rust packages and clients remain ownership placeholders. No content application is runnable.
 
 ## Repository tooling
 
@@ -17,6 +17,20 @@ pnpm check
 This runs Markdown/JavaScript lint, tooling tests, tracked-file hygiene, repository links and workflow-policy checks. The repository checker reads the Git-index snapshot, so stage intended public changes before using it to verify a commit.
 
 GitHub additionally runs dependency review, zizmor and CodeQL. Renovate manages version updates; Dependabot handles security alerts/fixes. Do not add duplicate version-update bots.
+
+## Rust library development
+
+Use rustup and the stable toolchain pinned in `rust-toolchain.toml`:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --all-targets --locked --offline
+cargo test --workspace --doc --locked --offline
+cargo tree -p taviolo-core --locked --offline
+```
+
+These checks currently cover dependency-free grant matching and profile-ceiling rules. Offline Cargo validation requires the pinned toolchain to be installed first. No server, authentication implementation, persisted profile or database is implied.
 
 ## Documentation development
 

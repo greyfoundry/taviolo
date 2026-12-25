@@ -1,6 +1,6 @@
 # Contributing
 
-Taviolo contains an application ownership skeleton, repeatable repository tooling and an independent documentation application. There is no runnable content application or self-hosting package yet.
+Taviolo contains initial pure Rust rules, an application ownership skeleton, repeatable repository tooling and an independent documentation application. There is no runnable content application or self-hosting package yet.
 
 ## Repository checks
 
@@ -14,6 +14,20 @@ pnpm check
 The checks include Markdown/JavaScript lint, repository-tooling tests, local documentation links, tracked-file hygiene and workflow policy. CI also runs zizmor, dependency review and CodeQL. Repository checks are not application or platform-compatibility tests.
 
 Build commands, repeatable application tests, fixtures and CI checks must accompany their implementation and remain available in the repository. Do not claim compatibility or test success from directory placeholders.
+
+## Rust library checks
+
+Install Rust with rustup; `rust-toolchain.toml` pins the stable toolchain, Clippy and rustfmt. From the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --all-targets --locked --offline
+cargo test --workspace --doc --locked --offline
+cargo tree -p taviolo-core --locked --offline
+```
+
+The initial core has no third-party dependencies, so these Cargo commands work offline after the toolchain is installed. CI rejects a nonempty core dependency tree. Grant matching assumes trusted identities; neither it nor numeric profile validation establishes a production authentication or runtime boundary.
 
 ## Documentation
 

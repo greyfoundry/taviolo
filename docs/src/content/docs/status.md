@@ -12,6 +12,7 @@ Taviolo is in **foundation development**. There is no released content applicati
 - GitHub Actions validation, workflow-security auditing, dependency review and CodeQL for actual JavaScript/Actions sources.
 - Dependency update configuration and vulnerability reporting guidance.
 - This independent Astro/Starlight documentation application, with local static search and light/dark navigation.
+- A dependency-free Rust core library with scoped-grant matching and parallelism-ceiling validation, plus integration tests and rustdoc examples.
 
 The [contributor guide](../developers/contributing/) lists the real commands. Repository and documentation tests are not application-runtime or platform-support tests.
 
@@ -19,7 +20,7 @@ The [contributor guide](../developers/contributing/) lists the real commands. Re
 
 The Rust modular monolith, native/managed/external providers, durable execution, SQLite ownership, library management, self-hosted delivery and device synchronisation are architectural direction.
 
-Reserved Rust/client directories contain ownership READMEs, not implementations. No downloader, managed component manager, database kernel, public API or integration is advertised as working.
+Beyond those initial core rules, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. No downloader, managed component manager, database kernel, public API or integration is advertised as working.
 
 ## Still evidence-gated
 

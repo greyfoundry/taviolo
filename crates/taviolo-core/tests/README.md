@@ -1,5 +1,8 @@
 # Core integration tests
 
-Reserved for tests of the core package's public rule interfaces, including cross-scope denial and profile ceilings.
+Tests of the core package's public rule interfaces:
 
-Module-local unit tests stay beside their eventual source. No tests are implemented yet.
+- `authority.rs`: complete-match/operator decisions, cross-scope denial and unrelated/duplicate grants.
+- `profiles.rs`: inheritance versus override, invalid input, exact errors and integer boundaries, including every requested `u16` value against one ceiling.
+
+Run the package integration tests and rustdoc examples using the commands in the package README. These do not establish authentication, persistence or runtime support.

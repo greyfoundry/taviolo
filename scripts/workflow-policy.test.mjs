@@ -96,3 +96,26 @@ test("actions are immutable and shell scripts do not interpolate event expressio
     }
   }
 });
+
+test("required repository CI validates the pinned Rust library and its dependency boundary", () => {
+  const workflow = new Map(workflows()).get("ci.yml");
+  const commands = workflow.jobs.checks.steps.map((step) => step.run ?? "").join("\n");
+  for (const command of [
+    "rustup show",
+    "cargo fmt --all -- --check",
+    "cargo clippy --workspace --all-targets --locked --offline -- -D warnings",
+    "cargo test --workspace --all-targets --locked --offline",
+    "cargo test --workspace --doc --locked --offline",
+    "cargo tree -p taviolo-core --prefix none --locked --offline",
+  ]) {
+    assert.ok(commands.includes(command), `${command}: missing Rust gate`);
+  }
+});
+
+test("CodeQL scans actual Rust sources alongside Actions and JavaScript", () => {
+  const workflow = new Map(workflows()).get("codeql.yml");
+  const { language } = workflow.jobs.analyze.strategy.matrix;
+  for (const name of ["actions", "javascript-typescript", "rust"]) {
+    assert.ok(language.includes(name), `${name}: missing analysis`);
+  }
+});
