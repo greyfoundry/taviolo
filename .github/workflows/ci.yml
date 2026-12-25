@@ -33,6 +33,14 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run repository checks
         run: pnpm check
+      - name: Validate the pinned pure Rust library
+        run: |
+          rustup show
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+          cargo test --workspace --all-targets --locked --offline
+          cargo test --workspace --doc --locked --offline
+          test "$(cargo tree -p taviolo-core --prefix none --locked --offline | wc -l)" -eq 1
 
   workflow-security:
     name: Workflow security
