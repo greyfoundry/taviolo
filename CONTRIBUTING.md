@@ -1,6 +1,6 @@
 # Contributing
 
-Taviolo contains initial pure Rust rules, an application ownership skeleton, repeatable repository tooling and an independent documentation application. There is no runnable content application or self-hosting package yet.
+Taviolo contains initial pure Rust rules, draft wire/schema components, an application ownership skeleton, repeatable repository tooling and an independent documentation application. There is no runnable content application or self-hosting package yet.
 
 ## Repository checks
 
@@ -20,6 +20,8 @@ Build commands, repeatable application tests, fixtures and CI checks must accomp
 Install Rust with rustup; `rust-toolchain.toml` pins the stable toolchain, Clippy and rustfmt. From the repository root:
 
 ```sh
+rustup toolchain install --no-self-update
+cargo fetch --locked
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo test --workspace --all-targets --locked --offline
@@ -27,7 +29,9 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-The initial core has no third-party dependencies, so these Cargo commands work offline after the toolchain is installed. CI rejects a nonempty core dependency tree. Grant matching assumes trusted identities; neither it nor numeric profile validation establishes a production authentication or runtime boundary.
+The core has no third-party dependencies; the independent API crate uses pinned Serde/Utoipa dependencies. Cargo checks run offline after the toolchain and locked workspace graph have been fetched. CI rejects a nonempty core dependency tree. Grant matching assumes trusted identities; neither it nor numeric profile validation establishes a production authentication or runtime boundary.
+
+Draft schema regeneration and snapshot checks are documented in `contracts/openapi/README.md`. No endpoints or stable API contract exist.
 
 ## Documentation
 

@@ -1,5 +1,5 @@
 # API contract tests
 
-Reserved for wire tolerance, exact numeric representation, schema and supported-version compatibility tests.
+`wire.rs` checks tolerant additive response fields, exact integer representation, required fields, problem wire names and DTO/schema correspondence.
 
-No contract tests or passing application results exist yet.
+The reviewed component snapshot must match deterministic generation, include no invented endpoints/licence and retain the DTOs' numeric bounds. These are draft wire tests, not runtime API or supported-client compatibility tests.
