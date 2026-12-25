@@ -1,0 +1,31 @@
+# Taviolo
+
+A local-first content control plane for discovery, subscriptions, acquisition, preservation, organisation, delivery and verified offline copies.
+
+## Status
+
+This repository currently contains the directory skeleton and ownership READMEs. The application, clients and integrations are not implemented yet.
+
+## Repository map
+
+- [`crates/`](crates/README.md): framework-independent core, versioned API types, runtime integration and thin server/CLI entry points.
+- [`clients/`](clients/README.md): independent web, desktop, Android and iOS clients.
+- [`contracts/`](contracts/README.md): reviewed OpenAPI artifacts and compatibility fixtures.
+- [`tests/`](tests/README.md): cross-module lifecycle/recovery scenarios; package tests remain with their packages.
+- [`docs/`](docs/README.md): public architecture and API documentation.
+- [`packaging/`](packaging/README.md): future installers and deployment definitions.
+
+Every reserved directory contains a README describing its ownership.
+
+See [contributing](CONTRIBUTING.md) for repository checks and [security](SECURITY.md) for reporting guidance.
+
+## Architectural boundaries
+
+- One authoritative Rust modular monolith per installation; no mandatory central relay or cloud account.
+- Pure domain policy and authority rules stay in `taviolo-core`.
+- Wire types stay independent of domain/persistence internals in `taviolo-api`.
+- Runtime adapters implement external interactions; they do not own scheduling, permissions or retention.
+- Clients use the versioned public API, never the server database.
+- Use the latest stable compatible tools/dependencies, pin tested resolutions and document compatibility exceptions.
+
+No platform-support or integration-compatibility claim is implied by a reserved directory.

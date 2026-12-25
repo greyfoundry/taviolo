@@ -1,0 +1,28 @@
+/.local/
+
+# Local secrets and private working material.
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+/.private/
+*.pem
+*.key
+
+# Generated dependencies and build products.
+**/target/
+**/node_modules/
+**/dist/
+**/build/
+.gradle/
+**/.gradle/
+**/DerivedData/
+
+# Local editor and operating-system files.
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
