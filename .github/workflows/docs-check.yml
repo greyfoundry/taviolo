@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
-      DOCS_SITE: https://greyfoundry.github.io/taviolo/
+      DOCS_SITE: https://greyfoundry.github.io/taviolo
       DOCS_REVISION: ${{ github.sha }}
     steps:
       - name: Check out source and documentation history

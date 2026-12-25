@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { siteSettings } from "./site-settings.mjs";
 
-const path = new URL(process.env.DOCS_SITE ?? "http://127.0.0.1/").pathname.replace(/\/?$/, "/");
-const baseURL = `http://127.0.0.1:4322${path}`;
+const { base } = siteSettings(process.env);
+const baseURL = `http://127.0.0.1:4322${base}`;
 
 export default defineConfig({
   testDir: "./tests",

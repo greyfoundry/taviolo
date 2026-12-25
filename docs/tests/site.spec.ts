@@ -1,6 +1,10 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { globSync } from "node:fs";
+import { siteSettings } from "../site-settings.mjs";
+
+const settings = siteSettings(process.env);
+const canonicalBase = settings.site ? `${settings.site}${settings.base}` : undefined;
 
 const routes = [
   "", "overview/", "status/", "architecture/", "developers/contributing/",
@@ -40,8 +44,8 @@ test("all public pages, same-origin links, assets, anchors and metadata work", a
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", expectedRobots);
     await expect(page.locator('meta[name="source-revision"]')).toHaveAttribute("content", process.env.DOCS_REVISION ?? "main");
     await expect(page.locator('meta[name="documentation-stream"]')).toHaveAttribute("content", "main");
-    if (process.env.DOCS_SITE) {
-      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new URL(route, process.env.DOCS_SITE).href);
+    if (canonicalBase) {
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new URL(route, canonicalBase).href);
     }
     ids.set(new URL(page.url()).pathname, await page.locator("[id]").evaluateAll(elements => elements.map(element => element.id)));
     for (const href of await page.locator("a[href]").evaluateAll(elements => elements.map(element => (element as HTMLAnchorElement).href))) {
