@@ -36,6 +36,7 @@ jobs:
         run: pnpm --dir docs install --frozen-lockfile --ignore-scripts
       - name: Check content and build configuration
         run: |
+          pnpm --dir docs peers check
           pnpm --dir docs check
           pnpm --dir docs test
       - name: Build a no-index pull-request artifact

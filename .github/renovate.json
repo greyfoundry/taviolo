@@ -19,6 +19,18 @@
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development tooling"
+    },
+    {
+      "description": "Remove this ceiling when Astro check supports TypeScript 7.",
+      "matchFileNames": ["docs/package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "Current Starlight uses Satteri 0.4; remove with its MDX override.",
+      "matchFileNames": ["docs/pnpm-workspace.yaml", "docs/package.json"],
+      "matchPackageNames": ["@astrojs/mdx", "@astrojs/starlight@0.43.4>@astrojs/mdx"],
+      "allowedVersions": "<8.2"
     }
   ],
   "lockFileMaintenance": {

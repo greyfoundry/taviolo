@@ -2,6 +2,8 @@
 packages:
   - .
 
+strictPeerDependencies: true
+
 overrides:
   # MDX 8.2 requires Satteri 0.5, but Starlight 0.43 uses Satteri 0.4.
   "@astrojs/starlight@0.43.4>@astrojs/mdx": 8.1.6
