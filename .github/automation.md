@@ -1,4 +1,4 @@
-# GitHub automation
+# Repository automation
 
 Repository CI and security workflows live in `workflows/`. Renovate manages dependency-version proposals; GitHub Dependabot handles vulnerability alerts and security-fix proposals.
 

@@ -64,3 +64,19 @@ test("accepts a link to the repository root directory", () => {
   const files = new Map([["README.md", "# Project\n[Root](./)\n"]]);
   assert.deepEqual(inspectRepository(files), []);
 });
+
+test("does not require a metadata README that would override the project overview", () => {
+  const files = new Map([
+    ["README.md", "# Project\n"],
+    [".github/automation.md", "# Automation\n"],
+  ]);
+  assert.deepEqual(inspectRepository(files), []);
+});
+
+test("rejects a metadata README that shadows the root project overview", () => {
+  const files = new Map([
+    ["README.md", "# Project\n"],
+    [".github/README.md", "# Automation\n"],
+  ]);
+  assert.ok(inspectRepository(files).some((issue) => issue.includes("repository overview")));
+});
