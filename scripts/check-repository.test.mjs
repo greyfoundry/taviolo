@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const command = fileURLToPath(new URL("./check-repository.mjs", import.meta.url));
+
+function fixture(run) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "taviolo-repository-check-"));
+  const git = (args, options = {}) => execFileSync("git", args, {
+    cwd: directory, encoding: "utf8", ...options,
+  }).trim();
+  try {
+    git(["init", "-q", "-b", "main"]);
+    fs.writeFileSync(path.join(directory, "README.md"), "# Project\n");
+    git(["add", "--", "README.md"]);
+    run({ directory, git });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("checks the indexed snapshot instead of reopening working-tree paths", () => {
+  fixture(({ directory }) => {
+    fs.writeFileSync(path.join(directory, "README.md"), "# Project\n[Broken](missing.md)\n");
+    const result = spawnSync(process.execPath, [command], { cwd: directory, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  });
+});
+
+test("rejects symbolic-link index entries without reading their filesystem target", () => {
+  fixture(({ directory, git }) => {
+    const object = git(["hash-object", "-w", "--stdin"], { input: "README.md" });
+    git(["update-index", "--add", "--cacheinfo", `120000,${object},linked-document`]);
+    const result = spawnSync(process.execPath, [command], { cwd: directory, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unsupported tracked file type/);
+  });
+});

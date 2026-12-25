@@ -1,0 +1,23 @@
+{
+  "name": "taviolo-repository-tools",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "pnpm lint:markdown && pnpm lint:javascript",
+    "lint:markdown": "markdownlint-cli2 \"**/*.md\"",
+    "lint:javascript": "eslint scripts/ eslint.config.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "check:repository": "node scripts/check-repository.mjs",
+    "check": "pnpm lint && pnpm test && pnpm check:repository"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "markdownlint-cli2": "0.25.0",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,18 +1,25 @@
 # Contributing
 
-Taviolo currently contains a directory skeleton and public ownership documentation. There is no runnable application, dependency lockfile, self-hosting package or application test suite yet.
+Taviolo currently contains a directory skeleton, public ownership documentation and repeatable repository tooling. There is no runnable application or self-hosting package yet.
 
 ## Repository checks
 
-With a current compatible Node.js installation, lint the Markdown using:
+Use the Node.js version in `.node-version` and the pnpm version in `package.json`:
 
 ```sh
-npx --yes markdownlint-cli2@0.25.0 "**/*.md"
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
 ```
 
-The repository configuration excludes local-only material. Review links and directory ownership alongside the lint result.
+The checks include Markdown/JavaScript lint, repository-tooling tests, local documentation links, tracked-file hygiene and workflow policy. CI also runs zizmor, dependency review and CodeQL. Repository checks are not application or platform-compatibility tests.
 
 Build commands, repeatable application tests, fixtures and CI checks must accompany their implementation and remain available in the repository. Do not claim compatibility or test success from directory placeholders.
+
+## Dependency updates
+
+Renovate is the version-update bot; Dependabot supplies vulnerability alerts and security-fix PRs. Maintainers must enable the Renovate App for this repository. Do not configure competing version-update bots.
+
+Actions and tooling are pinned, major updates remain separate, and updates are not automatically merged. Licence-policy checks will follow an explicit project licence decision.
 
 ## Boundaries
 

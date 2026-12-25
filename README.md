@@ -4,7 +4,7 @@ A local-first content control plane for discovery, subscriptions, acquisition, p
 
 ## Status
 
-This repository currently contains the directory skeleton and ownership READMEs. The application, clients and integrations are not implemented yet.
+This repository currently contains the directory skeleton, ownership READMEs and repository CI/security tooling. The application, clients and integrations are not implemented yet.
 
 ## Repository map
 
