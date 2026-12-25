@@ -1,0 +1,58 @@
+---
+title: Contributing
+description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
+---
+
+Start with the implementation state, not an assumed application build. Rust/client directories currently contain ownership READMEs; no content application is runnable.
+
+## Repository tooling
+
+From the repository root, use the Node version in `.node-version` and pnpm version in `package.json`:
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
+```
+
+This runs Markdown/JavaScript lint, tooling tests, tracked-file hygiene, repository links and workflow-policy checks. The repository checker reads the Git-index snapshot, so stage intended public changes before using it to verify a commit.
+
+GitHub additionally runs dependency review, zizmor and CodeQL. Renovate manages version updates; Dependabot handles security alerts/fixes. Do not add duplicate version-update bots.
+
+## Documentation development
+
+The documentation package has its own manifest, configuration and lockfile. It can be installed without the root package:
+
+```sh
+cd docs
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm dev
+```
+
+For validation and static preview:
+
+```sh
+pnpm check
+pnpm test
+pnpm build
+pnpm exec playwright install chromium
+pnpm test:browser
+pnpm preview
+```
+
+Browser tests serve the production build, not the development server. Pagefind's full index is generated during the build; use preview to test search accurately.
+
+From the repository root, `pnpm --dir docs <command>` runs the same package scripts.
+
+## Keep changes reviewable
+
+Run the relevant lint, tests and build before a commit. Add repeatable tests for new behaviour and error paths. Record actual results; do not infer runtime compatibility from dependency names or directory placeholders.
+
+Keep domain policy independent of runtime/UI frameworks. Adapters do not bypass authorisation, retention or durable execution semantics. Public APIs and migrations need reviewed compatibility together.
+
+Never commit credentials, personal content, private service responses or machine-specific configuration. Source, useful technical guides, tests and safe fixtures must remain usable without private tooling.
+
+## Licensing and reporting
+
+An original-code licence has not been selected. Contribution/distribution terms must be established before accepting external code contributions; no open-source licence grant is implied here.
+
+Report vulnerabilities through [the repository security policy](https://github.com/greyfoundry/taviolo/blob/main/SECURITY.md), not a public issue containing sensitive details.

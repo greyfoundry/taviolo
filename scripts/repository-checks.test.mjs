@@ -80,3 +80,34 @@ test("rejects a metadata README that shadows the root project overview", () => {
   ]);
   assert.ok(inspectRepository(files).some((issue) => issue.includes("repository overview")));
 });
+
+test("requires docs package ownership without rendered READMEs in framework directories", () => {
+  const files = new Map([
+    ["README.md", "# Project\n"],
+    ["docs/README.md", "# Documentation\n"],
+    ["docs/src/content/docs/index.mdx", "---\ntitle: Documentation\n---\n"],
+    ["docs/src/styles/custom.css", ""],
+    ["docs/tests/site.spec.ts", ""],
+  ]);
+  assert.deepEqual(inspectRepository(files), []);
+  files.delete("docs/README.md");
+  assert.ok(inspectRepository(files).some((issue) => issue.includes("docs/README.md")));
+});
+
+test("leaves authored website routes to built-site validation, not filesystem heuristics", () => {
+  const files = new Map([
+    ["README.md", "# Project\n"],
+    ["docs/README.md", "# Documentation\n"],
+    ["docs/src/content/docs/index.md", "---\ntitle: Documentation\n---\n[Status](./status/)\n"],
+  ]);
+  assert.deepEqual(inspectRepository(files), []);
+});
+
+test("website framework exceptions never permit private tracked content", () => {
+  const files = new Map([
+    ["README.md", "# Project\n"],
+    ["docs/README.md", "# Documentation\n"],
+    ["docs/src/content/docs/.local/secret.md", "private"],
+  ]);
+  assert.ok(inspectRepository(files).some((issue) => issue.includes("Private path")));
+});

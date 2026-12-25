@@ -1,0 +1,98 @@
+name: Deploy documentation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - .node-version
+      - .github/workflows/docs-deploy.yml
+      - .github/workflows/docs-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Validate production documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read # Read the existing site's canonical URL/base; no site creation.
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      DOCS_REVISION: ${{ github.sha }}
+    steps:
+      - name: Reject unapproved production refs
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production documentation can only deploy from main."
+            exit 1
+          fi
+      - name: Check out the selected source and history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read the actual Pages hosting metadata
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        with:
+          enablement: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install independent locked documentation dependencies
+        run: pnpm --dir docs install --frozen-lockfile --ignore-scripts
+      - name: Validate content and build configuration
+        run: |
+          pnpm --dir docs check
+          pnpm --dir docs test
+      - name: Build the production site
+        env:
+          DOCS_SITE: ${{ steps.pages.outputs.base_url }}
+          DOCS_PRODUCTION: "true"
+        run: pnpm --dir docs build
+      - name: Install the pinned browser runtime
+        run: pnpm --dir docs exec playwright install --with-deps chromium
+      - name: Verify the production artifact before upload
+        env:
+          DOCS_SITE: ${{ steps.pages.outputs.base_url }}
+          DOCS_PRODUCTION: "true"
+        run: pnpm --dir docs test:browser
+      - name: Upload only the public static output
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/dist
+
+  deploy:
+    name: Publish documentation
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Pages uses OIDC from this protected environment; no source executes here.
+    permissions:
+      pages: write # Publish only this run's validated static Pages artifact.
+      id-token: write # Pages authenticates this main-only environment through OIDC.
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the validated artifact
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Record deployment provenance
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          printf 'Source: `%s` on `%s`\n\nSite: %s\n' "$GITHUB_SHA" "$GITHUB_REF" "$PAGE_URL" >> "$GITHUB_STEP_SUMMARY"

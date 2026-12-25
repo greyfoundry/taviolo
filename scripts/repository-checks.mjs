@@ -37,10 +37,11 @@ export function inspectRepository(files) {
     }
     let directory = path.posix.dirname(file);
     while (directory !== ".") {
-      if (directory !== ".github") readmes.add(`${directory}/README.md`);
+      if (directory !== ".github" && !directory.startsWith("docs/")) readmes.add(`${directory}/README.md`);
       directory = path.posix.dirname(directory);
     }
-    if (!file.endsWith(".md")) continue;
+    // Website routes and anchors are checked against the built site, not source paths.
+    if (!file.endsWith(".md") || file.startsWith("docs/src/content/docs/")) continue;
     const prose = proseOnly(text);
     const links = [
       ...[...prose.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map((match) => match[1]),

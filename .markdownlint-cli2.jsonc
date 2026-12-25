@@ -2,12 +2,19 @@
   "config": {
     "MD013": false,
     "MD036": false,
-    "MD060": false
+    "MD060": false,
+    "MD033": {
+      "allowed_elements": ["p", "CardGrid", "LinkCard", "Tabs", "TabItem", "Steps"]
+    }
   },
   "ignores": [
     ".local/**",
     ".private/**",
     "**/node_modules/**",
-    "**/target/**"
+    "**/target/**",
+    "**/dist/**",
+    "**/.astro/**",
+    "**/playwright-report/**",
+    "**/test-results/**"
   ]
 }

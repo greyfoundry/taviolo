@@ -1,0 +1,143 @@
+:root {
+  --sl-font: "Public Sans Variable", "Segoe UI", sans-serif;
+  --sl-font-mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --sl-color-accent-low: #143a30;
+  --sl-color-accent: #53c49e;
+  --sl-color-accent-high: #b4ecd6;
+  --sl-color-white: #edf5f0;
+  --sl-color-gray-1: #d9e5df;
+  --sl-color-gray-2: #b2c7bd;
+  --sl-color-gray-3: #829b8e;
+  --sl-color-gray-4: #435b4e;
+  --sl-color-gray-5: #293b32;
+  --sl-color-gray-6: #1a2821;
+  --sl-color-black: #111b16;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 18.5rem;
+  --sl-text-h1: 2.65rem;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #e7f4ed;
+  --sl-color-accent: #08765a;
+  --sl-color-accent-high: #07543f;
+  --sl-color-white: #182a20;
+  --sl-color-gray-1: #2b4235;
+  --sl-color-gray-2: #435c4d;
+  --sl-color-gray-3: #526d5c;
+  --sl-color-gray-4: #a0b4a7;
+  --sl-color-gray-5: #d5e1d9;
+  --sl-color-gray-6: #f1f6f3;
+  --sl-color-gray-7: #f8fbf9;
+  --sl-color-black: #ffffff;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 4px;
+}
+
+a {
+  text-underline-offset: 0.2em;
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+}
+
+.site-title {
+  gap: 0.6rem;
+  font-size: 1.35rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.version-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  align-items: baseline;
+  color: var(--sl-color-white);
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.version-stage {
+  color: var(--sl-color-gray-2);
+  font-weight: 400;
+}
+
+.sidebar-content {
+  font-size: 0.9rem;
+}
+
+.sl-markdown-content {
+  line-height: 1.8;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+}
+
+.sl-markdown-content h2 {
+  margin-top: 2.5rem;
+}
+
+.sl-markdown-content a:not(.sl-link-button) {
+  font-weight: 550;
+}
+
+.sl-markdown-content .starlight-aside {
+  border-inline-start-width: 1px;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.sl-markdown-content .card {
+  border-radius: 0.8rem;
+}
+
+.sl-markdown-content .expressive-code {
+  margin-block: 1.6rem;
+}
+
+.sl-markdown-content .lead {
+  font-size: 1.2rem;
+  line-height: 1.65;
+  color: var(--sl-color-gray-1);
+}
+
+@media (max-width: 50rem) {
+  :root {
+    --sl-text-h1: 2.15rem;
+  }
+
+  .brand-lockup {
+    gap: 0.7rem;
+  }
+
+  .version-stage {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

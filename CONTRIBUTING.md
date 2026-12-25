@@ -1,6 +1,6 @@
 # Contributing
 
-Taviolo currently contains a directory skeleton, public ownership documentation and repeatable repository tooling. There is no runnable application or self-hosting package yet.
+Taviolo contains an application ownership skeleton, repeatable repository tooling and an independent documentation application. There is no runnable content application or self-hosting package yet.
 
 ## Repository checks
 
@@ -14,6 +14,10 @@ pnpm check
 The checks include Markdown/JavaScript lint, repository-tooling tests, local documentation links, tracked-file hygiene and workflow policy. CI also runs zizmor, dependency review and CodeQL. Repository checks are not application or platform-compatibility tests.
 
 Build commands, repeatable application tests, fixtures and CI checks must accompany their implementation and remain available in the repository. Do not claim compatibility or test success from directory placeholders.
+
+## Documentation
+
+See [the docs package](docs/README.md) for its independent installation, build, authoring and browser tests. Root checks lint authored Markdown/MDX; the docs suite checks rendered website routes, anchors, metadata and interaction rather than guessing framework URLs from source filenames.
 
 ## Dependency updates
 
