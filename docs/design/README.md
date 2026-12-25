@@ -17,7 +17,7 @@ Runtime adapters are grouped into sources, managed engines, external controllers
 
 Scheduling, permissions, retention and durable application semantics remain outside adapter implementations. A connector can support several capabilities without duplicated implementations.
 
-The current repository contains README placeholders only; these boundaries do not imply implemented functionality.
+Application package/client directories contain README placeholders only; repository-checking tools do not imply implemented application functionality.
 
 ## Domain identities
 
