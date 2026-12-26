@@ -51,6 +51,17 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      - name: Resolve the secure Pages URL
+        id: canonical_pages
+        env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { pagesSiteUrl } from './docs/pages-site.mjs';
+          const site = pagesSiteUrl(process.env.PAGES_BASE_URL, process.env.GITHUB_REPOSITORY);
+          appendFileSync(process.env.GITHUB_OUTPUT, `site=${site}\n`);
+          NODE
       - name: Install independent locked documentation dependencies
         run: pnpm --dir docs install --frozen-lockfile --ignore-scripts
       - name: Validate content and build configuration
@@ -60,14 +71,14 @@ jobs:
           pnpm --dir docs test
       - name: Build the production site
         env:
-          DOCS_SITE: ${{ steps.pages.outputs.base_url }}
+          DOCS_SITE: ${{ steps.canonical_pages.outputs.site }}
           DOCS_PRODUCTION: "true"
         run: pnpm --dir docs build
       - name: Install the pinned browser runtime
         run: pnpm --dir docs exec playwright install --with-deps chromium
       - name: Verify the production artifact before upload
         env:
-          DOCS_SITE: ${{ steps.pages.outputs.base_url }}
+          DOCS_SITE: ${{ steps.canonical_pages.outputs.site }}
           DOCS_PRODUCTION: "true"
         run: pnpm --dir docs test:browser
       - name: Upload only the public static output

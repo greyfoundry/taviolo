@@ -102,6 +102,42 @@ test("actions are immutable and shell scripts do not interpolate event expressio
   }
 });
 
+test("production Pages URL metadata is canonicalized before build and browser validation", () => {
+  const job = new Map(workflows()).get("docs-deploy.yml").jobs.build;
+  const requireCanonical = candidate => {
+    const index = candidate.steps.findIndex(step => step.id === "canonical_pages");
+    assert.ok(index >= 0, "missing secure Pages URL resolution");
+    const resolver = candidate.steps[index];
+    assert.equal(resolver.if, undefined);
+    assert.equal(resolver["continue-on-error"], undefined);
+    assert.equal(resolver.env.PAGES_BASE_URL, "${{ steps.pages.outputs.base_url }}");
+    assert.match(resolver.run, /pagesSiteUrl/);
+    assert.match(resolver.run, /process\.env\.GITHUB_REPOSITORY/);
+    assert.match(resolver.run, /process\.env\.GITHUB_OUTPUT/);
+    for (const command of ["pnpm --dir docs build", "pnpm --dir docs test:browser"]) {
+      const consumerIndex = candidate.steps.findIndex(step => step.run?.trim() === command);
+      assert.ok(consumerIndex > index, "URL resolution must precede every production consumer");
+      assert.equal(candidate.steps[consumerIndex].env.DOCS_SITE, "${{ steps.canonical_pages.outputs.site }}");
+    }
+  };
+  requireCanonical(job);
+  for (const change of ["missing", "conditional", "raw-build", "raw-browser", "late"]) {
+    const candidate = structuredClone(job);
+    const resolver = candidate.steps.find(step => step.id === "canonical_pages");
+    if (change === "missing") candidate.steps = candidate.steps.filter(step => step !== resolver);
+    if (change === "conditional") resolver.if = "false";
+    if (change === "raw-build" || change === "raw-browser") {
+      const command = change === "raw-build" ? "pnpm --dir docs build" : "pnpm --dir docs test:browser";
+      candidate.steps.find(step => step.run?.trim() === command).env.DOCS_SITE = "${{ steps.pages.outputs.base_url }}";
+    }
+    if (change === "late") {
+      candidate.steps = candidate.steps.filter(step => step !== resolver);
+      candidate.steps.push(resolver);
+    }
+    assert.throws(() => requireCanonical(candidate), undefined, change);
+  }
+});
+
 test("required repository CI validates the pinned Rust library and its dependency boundary", () => {
   const workflow = new Map(workflows()).get("ci.yml");
   const commands = workflow.jobs.checks.steps.map((step) => step.run ?? "").join("\n");
