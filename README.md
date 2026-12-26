@@ -4,7 +4,7 @@ A local-first content control plane for discovery, subscriptions, acquisition, p
 
 ## Status
 
-This repository contains initial dependency-free Rust core rules, the application ownership skeleton, repository CI/security tooling and an independent Astro/Starlight documentation application. There is no runnable content application, client or integration yet.
+This repository contains initial dependency-free Rust core rules, independent draft wire DTOs/schema components, repository CI/security tooling and an Astro/Starlight documentation application. There is no runnable content application, endpoint, client or integration yet.
 
 ## Repository map
 

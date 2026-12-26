@@ -33,9 +33,11 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run repository checks
         run: pnpm check
-      - name: Validate the pinned pure Rust library
+      - name: Validate the pinned Rust libraries
         run: |
+          rustup toolchain install --no-self-update
           rustup show
+          cargo fetch --locked
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked --offline -- -D warnings
           cargo test --workspace --all-targets --locked --offline

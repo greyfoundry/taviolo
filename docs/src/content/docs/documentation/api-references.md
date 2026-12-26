@@ -3,11 +3,20 @@ title: API reference strategy
 description: Where future OpenAPI and rustdoc inputs belong and when authoritative generated references will be enabled.
 ---
 
-There are **no implemented API endpoints or complete OpenAPI document yet**. The initial core crate has locally generated rustdoc, but no hosted package reference. This page defines the integration boundary; it is not an endpoint reference.
+There are **no implemented API endpoints or complete endpoint contract yet**. Initial core/API crates have locally generated rustdoc, but no hosted package reference. This page defines the integration boundary; it is not an endpoint reference.
 
 ## OpenAPI and Scalar
 
 Versioned wire DTOs/schema belong to `crates/taviolo-api/`. Runtime routing and transport mapping belong to `crates/taviolo-runtime/src/http/`. Reviewed generated artifacts belong to `contracts/openapi/`.
+
+The current `v1-components.json` snapshot contains only draft `Capabilities` and `Problem` response schemas. It has no routes or stability guarantee. Generate and check it from the repository root after fetching locked dependencies:
+
+```sh
+cargo run -p taviolo-api --example schema --locked --offline > contracts/openapi/v1-components.json
+cargo test -p taviolo-api --test wire --locked --offline
+```
+
+Tests compare deterministic generated output to the reviewed snapshot and check required fields, wire names and integer bounds. Deserialisation checks representation, not runtime request authority or HTTP semantics.
 
 When complete real artifacts exist, validate them against actual routes and compatibility fixtures before integrating Scalar. Render the reviewed artifact rather than maintaining a separate hand-written endpoint catalogue.
 

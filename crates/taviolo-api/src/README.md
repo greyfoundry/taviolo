@@ -1,5 +1,5 @@
 # API source
 
-Reserved for versioned transport models and schema exports, independent of core and runtime implementation.
+Versioned transport models and schema exports, independent of core and runtime implementation.
 
-README-only placeholder; no API is implemented or declared stable.
+`v1` contains initial draft response DTOs; `components_schema` derives their OpenAPI components. No routes, runtime mapping or stable compatibility guarantee are implemented.

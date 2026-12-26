@@ -1,0 +1,71 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Taviolo draft wire components",
+    "description": "Draft response components only. No endpoints or stable API contract.",
+    "version": "0.1.0"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Capabilities": {
+        "type": "object",
+        "description": "Capability response shape; no endpoint or capability is implemented by it.",
+        "required": [
+          "api_major",
+          "capabilities"
+        ],
+        "properties": {
+          "api_major": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Represented API major; clients must separately decide compatibility.",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Open vocabulary so future capability names do not break older clients."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "Draft problem-details response, including diagnostic extension fields.\n\nRuntime mapping must supply safe text and a valid HTTP status. This wire\nshape neither authenticates a request nor validates those semantics.",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "request_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable application error code."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "Opaque request correlation identifier, never a credential."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Problem type identifier, serialised as the standard `type` member."
+          }
+        }
+      }
+    }
+  }
+}

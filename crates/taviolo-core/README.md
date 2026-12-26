@@ -9,9 +9,10 @@ The first implementation is a dependency-free library:
 
 These are pure rule proofs, not authentication, complete authorisation, profile persistence or runtime concurrency enforcement. Numeric identity handles are internal inputs, not a wire or durable identity format.
 
-From the repository root with the pinned Rust toolchain:
+From the repository root with the pinned Rust toolchain and locked workspace dependencies fetched:
 
 ```sh
+cargo fetch --locked
 cargo test -p taviolo-core --all-targets --locked --offline
 cargo test -p taviolo-core --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
