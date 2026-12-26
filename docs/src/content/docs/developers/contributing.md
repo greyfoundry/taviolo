@@ -185,7 +185,13 @@ Run `cargo test -p taviolo-runtime --test local_sessions --locked --offline` and
 
 ## Browser session transport
 
-Run `cargo test -p taviolo-runtime --test browser_auth --locked --offline`, the runtime HTTP unit fixtures and the API session/wire suites. `BrowserAuth` drives real native login/cookie replay/logout, discovery, reset/revocation/expiry and safe storage errors through an in-process router. Fixtures cover origin/custom-header/Host/proxy/JSON/body limits and clone-shared rate/concurrency admission; maintained fake clocks and Tokio paused time avoid timing sleeps. Regenerate/review component schemas after DTO changes. Cookie debug sensitivity and fixed metadata protect diagnostics; actual TLS/listener and real-browser qualification remain separate gates. See [browser mapping contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/http/README.md).
+Run `cargo test -p taviolo-runtime --test browser_auth --locked --offline`, the runtime HTTP unit fixtures and the API session/wire suites. `BrowserAuth` drives real native login/cookie replay/logout, discovery, reset/revocation/expiry and safe storage errors through an in-process router. Fixtures cover origin/custom-header/Host/proxy/JSON/body limits and clone-shared rate/concurrency admission; maintained fake clocks and Tokio paused time avoid timing sleeps. Regenerate/review component schemas after DTO changes. Cookie debug sensitivity and fixed metadata protect diagnostics; real-browser qualification remains a separate gate. See [browser mapping contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/http/README.md).
+
+## Native TLS listener
+
+Run `cargo test -p taviolo-runtime --test tls_server --locked --offline` and the runtime HTTP unit suite. `BrowserServer` hosts only native-backed `BrowserAuth` routes over Rustls/Tokio and Hyper HTTP/1.1. Real TCP fixtures use generated certificates with normal trust/hostname verification; they exercise login/logout/revocation, plaintext denial, parser/router bounds, capacity recovery, cancellation, graceful drain and separate StoreOwner shutdown. Paused-time duplex cases verify handshake/header/request/drain deadlines without timing sleeps. Tests change no global trust store. Windows connection-refusal observation uses a bounded deadline appropriate to its TCP behavior.
+
+`TlsIdentity` checks bounded regular-file PEM and certificate/key consistency with maintained safe defaults; operators still provide appropriate chain trust, hostname coverage, renewal and permissions. This adapter does not add a server CLI, full deployment configuration, HTTP/2/upgrades or real-browser cookie qualification. See [native listener contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/http/README.md#native-tls-listener).
 
 ## Keep changes reviewable
 

@@ -3,7 +3,7 @@ title: API reference strategy
 description: Where future OpenAPI and rustdoc inputs belong and when authoritative generated references will be enabled.
 ---
 
-Browser session routes are implemented and tested in-process through the runtime's `BrowserAuth` mapping. TLS/listener composition and a complete hosted endpoint contract remain separate work. Core/API crates have locally generated rustdoc, but no hosted package reference. This page defines the reference integration boundary.
+Browser session routes are implemented through the runtime's `BrowserAuth` mapping and exercised over the native `BrowserServer` TLS listener. Server CLI/configuration and a complete hosted endpoint contract remain separate work. Core/API crates have locally generated rustdoc, but no hosted package reference. This page defines the reference integration boundary.
 
 ## OpenAPI and Scalar
 
