@@ -170,6 +170,38 @@ fn unconfirmed_native_close_retains_root_until_process_exit() {
 }
 
 #[test]
+fn failed_native_commit_replaces_connection_before_queued_work() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(2).unwrap()).unwrap();
+    let client = owner.client();
+    let release = pause(&client, ProbeMode::FailNextCommit);
+    let failed_key = ProvisioningKey::parse("failed-commit").unwrap();
+    let later_key = ProvisioningKey::parse("after-connection-recovery").unwrap();
+    let mut failed = Box::pin(client.provision_local_scope(&failed_key));
+    let mut later = Box::pin(client.provision_local_scope(&later_key));
+    assert!(poll_once(failed.as_mut()).is_pending());
+    assert!(poll_once(later.as_mut()).is_pending());
+    release.send(()).unwrap();
+    assert_eq!(
+        block_on(failed),
+        Err(RequestError::Operation(AuthorityError::OutcomeUnknown))
+    );
+    // A reused connection still has the failing TEMP trigger. Only confirmed
+    // close and fresh connection establishment make this queued work succeed.
+    assert_eq!(block_on(later).unwrap().principal.0, 1);
+    block_on(owner.shutdown()).unwrap();
+    let guard = StateAuthority::try_acquire(root.path()).unwrap();
+    drop(guard);
+    let retry =
+        super::super::local_authority::provision_local_scope(root.path(), &failed_key).unwrap();
+    assert_eq!(retry.principal.0, 2);
+    let later =
+        super::super::local_authority::provision_local_scope(root.path(), &later_key).unwrap();
+    assert_eq!(later.principal.0, 1);
+}
+
+#[test]
 #[ignore = "IPC entry point explicitly run by retained live-store failure parents"]
 fn failure_child() {
     let root = std::env::var_os("TAVIOLO_STORE_TEST_ROOT").unwrap();

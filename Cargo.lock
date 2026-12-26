@@ -1840,6 +1840,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "tower-sessions-core",
+ "tracing",
  "url",
  "wait-timeout",
  "zeroize",

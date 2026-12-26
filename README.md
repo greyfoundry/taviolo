@@ -4,7 +4,7 @@ A local-first content control plane for discovery, subscriptions, acquisition, p
 
 ## Status
 
-This repository contains initial dependency-free Rust core rules, independent draft wire DTOs/schema components, local-state ownership, bounded SQLite preparation and trusted-local authority records, repository CI/security tooling and an Astro/Starlight documentation application. Store operations audit the native runtime/policy and return only after acknowledged connection closure.
+This repository contains initial dependency-free Rust core rules, independent draft wire DTOs/schema components, local-state ownership, bounded SQLite preparation and trusted-local authority records, repository CI/security tooling and an Astro/Starlight documentation application. Offline operations return after acknowledged connection closure. The installation-owned store audits current state at startup, serves typed requests on one connection and acknowledges final closure at shutdown.
 
 [Bootstrap configuration](crates/taviolo-runtime/src/configuration/README.md) supports strict JSON validation and bounded loading from explicit operator-controlled files/readers. The [offline commands](crates/taviolo/README.md) separate `check-config` validation from `prepare-state` database preparation. Diagnostics omit supplied paths/values; no automatic discovery, environment merging or execution-limit enforcement is implemented.
 
