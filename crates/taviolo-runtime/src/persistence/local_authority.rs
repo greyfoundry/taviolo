@@ -39,7 +39,7 @@ impl fmt::Debug for ProvisioningKey {
     }
 }
 
-/// Committed local identities, returned only after acknowledged store closure.
+/// Committed local identities, returned after acknowledged connection closure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProvisionedScope {
     /// Local principal handle, not an authenticated caller assertion.
@@ -151,18 +151,11 @@ pub fn check_local_authority(
     action: Action,
     operator_permits: bool,
 ) -> Result<bool, AuthorityError> {
-    if !operator_permits || local_id(principal.0).is_none() || local_id(library.0).is_none() {
+    let Some(operation) = AuthorityOperation::check(principal, library, action, operator_permits)
+    else {
         return Ok(false);
-    }
-    match sqlite::run_authority(
-        root,
-        AuthorityOperation::Check {
-            principal,
-            library,
-            action,
-            operator_permits,
-        },
-    )? {
+    };
+    match sqlite::run_authority(root, operation)? {
         AuthorityOutcome::Allowed(allowed) => Ok(allowed),
         _ => Err(AuthorityError::Integrity),
     }
@@ -183,17 +176,10 @@ pub fn revoke_local_grant(
     library: LibraryId,
     action: Action,
 ) -> Result<bool, AuthorityError> {
-    if local_id(principal.0).is_none() || local_id(library.0).is_none() {
+    let Some(operation) = AuthorityOperation::revoke(principal, library, action) else {
         return Ok(false);
-    }
-    match sqlite::run_authority(
-        root,
-        AuthorityOperation::Revoke {
-            principal,
-            library,
-            action,
-        },
-    )? {
+    };
+    match sqlite::run_authority(root, operation)? {
         AuthorityOutcome::Revoked(removed) => Ok(removed),
         _ => Err(AuthorityError::Integrity),
     }
@@ -218,6 +204,40 @@ pub(super) enum AuthorityOutcome {
     Provisioned(ProvisionedScope),
     Allowed(bool),
     Revoked(bool),
+}
+
+impl AuthorityOperation {
+    pub(super) fn check(
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+        operator_permits: bool,
+    ) -> Option<Self> {
+        if !operator_permits || local_id(principal.0).is_none() || local_id(library.0).is_none() {
+            return None;
+        }
+        Some(Self::Check {
+            principal,
+            library,
+            action,
+            operator_permits,
+        })
+    }
+
+    pub(super) fn revoke(
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+    ) -> Option<Self> {
+        if local_id(principal.0).is_none() || local_id(library.0).is_none() {
+            return None;
+        }
+        Some(Self::Revoke {
+            principal,
+            library,
+            action,
+        })
+    }
 }
 
 fn local_id(value: u128) -> Option<i64> {

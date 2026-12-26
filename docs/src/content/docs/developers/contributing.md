@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, full profile inheritance or live database session API is implied.
+These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. The typed installation-owned store below adds local clients; server/authentication, full profile inheritance and public SQL/session access remain separate work.
 
 ### Runtime ownership fixtures
 
@@ -151,6 +151,19 @@ pnpm preview
 Browser tests serve the production build, not the development server. Pagefind's full index is generated during the build; use preview to test search accurately.
 
 From the repository root, `pnpm --dir docs <command>` runs the same package scripts.
+
+## Installation-owned store
+
+```sh
+cargo test -p taviolo-runtime --test live_store --locked --offline
+cargo test -p taviolo-runtime --lib persistence::store --locked --offline
+```
+
+`StoreOwner::open(root, queue_capacity: NonZeroU16)` synchronously validates current prepared state and retains the installation's root authority. Use its cloneable `StoreClient` for the existing typed local authority/profile operations. Startup never creates/migrates a database; each operation awaits connection closure before delivering copied results. No raw SQL/pool escapes, and these privileged local clients authenticate no caller.
+
+The queue is bounded: `Busy` means no admission, while `Unavailable` can follow a committed operation whose output was lost. Inspect or retry the identical key/tuple after any required restart. Unpolled requests have no effects; cancellation after admission cannot abandon SQL/close. `shutdown().await` drains admitted work and acknowledges cleanup; dropping the owner or shutdown future signals cleanup without awaiting it. Client clones cannot prolong root ownership afterward. Unconfirmed closure or panic fails closed and can retain ownership until process exit.
+
+Eight public cases and seven actual-worker unit cases cover ownership, scope/profile semantics, current-only startup, bounded admission, abandoned delivery, shutdown cancellation, native cleanup and child-isolated retention/recovery. See the [store contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#installation-owned-store). This is a prerequisite to authentication/session and durable execution work, not a runnable content server.
 
 ## Keep changes reviewable
 

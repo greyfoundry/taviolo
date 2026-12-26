@@ -11,7 +11,7 @@ taviolo-core = { path = "../taviolo-core" }
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "migrate"] }
-tokio = { version = "=1.55.0", default-features = false, features = ["rt"] }
+tokio = { version = "=1.55.0", default-features = false, features = ["rt", "sync"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.192"

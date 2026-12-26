@@ -84,6 +84,17 @@ Thirteen ordinary cases cover exact immutable retry after later edits/reopen, co
 
 These tests do not authenticate a remote caller, implement profile inheritance/presets or certify an explanation as a future effect permit. The adjacent owner unit fixture also commits a real profile while the result receiver is abandoned, proving ownership remains until acknowledged connection closure and that same-target recovery works afterward.
 
+## Installation-owned store
+
+```sh
+cargo test -p taviolo-runtime --test live_store --locked --offline
+cargo test -p taviolo-runtime --lib persistence::store --locked --offline
+```
+
+Eight public consumer cases cover idle ownership/exclusion, shared exact grants/revoke/replay, immutable profiles/current ceilings, current-only missing/pending-state refusal without migration, shutdown/reopen/stale clients, unpolled mutations, redacted recoverable domain failures and independent roots.
+
+Seven owner unit cases use actual SQLite connections and the production worker/controller. Native-connection checkpoints deterministically fill the queue, abandon a queued mutation, cancel shutdown and check that root remains owned until cleanup. Startup receiver abandonment and poisoned admission fail closed. Parent-bounded child fixtures inject panic or missing native close acknowledgement: queued work must be rejected, ownership must remain while the child lives, and kill/reap must permit reacquisition. Injection is test-only; no public callback, SQL or fault command exists. These fixtures are not proof of a real filesystem/native-close failure on every platform.
+
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
@@ -103,4 +114,4 @@ Discovery must find exactly one case and execution must report one passing test.
 
 CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
 
-Future live-store, authentication/persisted configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
+Future authentication/persisted configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.

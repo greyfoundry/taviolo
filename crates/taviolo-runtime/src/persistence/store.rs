@@ -1,0 +1,375 @@
+//! Installation-owned local state with bounded, typed asynchronous requests.
+//!
+//! This interface is privileged in-process composition, not authentication.
+//! Requests finish after their SQLite connections close; the installation root
+//! stays owned until shutdown. All paths require an already-current database.
+
+use super::local_authority::{
+    AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
+};
+use super::local_profiles::{
+    ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome, ProfileSnapshot,
+    ProfileStoreError,
+};
+use super::{DatabaseError, sqlite};
+use std::fmt;
+use std::num::NonZeroU16;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use taviolo_core::security::{Action, LibraryId, PrincipalId};
+use tokio::sync::{mpsc, oneshot};
+
+/// Redacted startup/shutdown failures, without source paths or raw SQL errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreError {
+    /// Exclusive state ownership could not be acquired.
+    Ownership,
+    /// A worker thread or local async runtime could not be initialized.
+    HostThread,
+    /// A filesystem, connection or query operation failed.
+    Storage,
+    /// Native identity, settings or current migration history is incompatible.
+    Integrity,
+    /// Connection closure is unconfirmed; ownership remains until process exit.
+    ShutdownUnconfirmed,
+    /// Worker completion is unconfirmed; restart may be required.
+    WorkerPanicked,
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Ownership => "state store ownership failed",
+            Self::HostThread => "state store worker initialization failed",
+            Self::Storage => "state store storage failed",
+            Self::Integrity => "state store is incompatible",
+            Self::ShutdownUnconfirmed => {
+                "state store shutdown unconfirmed; process restart required"
+            }
+            Self::WorkerPanicked => "state store worker panicked; process restart may be required",
+        })
+    }
+}
+impl std::error::Error for StoreError {}
+
+impl From<DatabaseError> for StoreError {
+    fn from(error: DatabaseError) -> Self {
+        match error {
+            DatabaseError::Ownership(_) => Self::Ownership,
+            DatabaseError::HostThread(_) => Self::HostThread,
+            DatabaseError::Sqlite(_) => Self::Storage,
+            DatabaseError::ShutdownUnconfirmed => Self::ShutdownUnconfirmed,
+            DatabaseError::WorkerPanicked => Self::WorkerPanicked,
+            DatabaseError::NativeMismatch
+            | DatabaseError::ConfigurationMismatch
+            | DatabaseError::ForeignDatabase
+            | DatabaseError::Migration(_)
+            | DatabaseError::Integrity => Self::Integrity,
+        }
+    }
+}
+
+/// A typed request failure. Unavailable delivery never proves no commit occurred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestError<E> {
+    /// The bounded queue was full; this request was not admitted.
+    Busy,
+    /// Admission or result delivery is unavailable; inspect/retry the same tuple.
+    Unavailable,
+    /// The domain operation failed after acknowledged connection closure.
+    Operation(E),
+    /// Connection closure was unconfirmed; restart the process before retrying.
+    ShutdownUnconfirmed,
+}
+
+impl<E: fmt::Display> fmt::Display for RequestError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Busy => f.write_str("state store request queue is full"),
+            Self::Unavailable => {
+                f.write_str("state store request unavailable; inspect or retry the same operation")
+            }
+            Self::Operation(error) => write!(f, "state store operation failed: {error}"),
+            Self::ShutdownUnconfirmed => {
+                f.write_str("state store shutdown unconfirmed; process restart required")
+            }
+        }
+    }
+}
+impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
+
+pub(super) enum Command {
+    Authority(
+        AuthorityOperation,
+        oneshot::Sender<Result<AuthorityOutcome, RequestError<AuthorityError>>>,
+    ),
+    Profile(
+        ProfileOperation,
+        oneshot::Sender<Result<ProfileOutcome, RequestError<ProfileStoreError>>>,
+    ),
+    Shutdown,
+    #[cfg(test)]
+    NativeProbe(NativeProbe),
+}
+
+struct Admission {
+    sender: mpsc::Sender<Command>,
+    shutdown: Option<mpsc::OwnedPermit<Command>>,
+    accepting: bool,
+}
+
+/// Sole shutdown owner for an installation. Dropping signals cleanup; it does
+/// not wait for acknowledgement. Retain this value for the server lifetime.
+///
+/// ```compile_fail
+/// use taviolo_runtime::persistence::store::StoreOwner;
+/// fn duplicate(owner: &StoreOwner) -> StoreOwner { owner.clone() }
+/// ```
+pub struct StoreOwner {
+    admission: Arc<Mutex<Admission>>,
+    completion: Option<oneshot::Receiver<Result<(), StoreError>>>,
+}
+
+/// Cloneable privileged local client, containing neither credentials nor SQL.
+#[derive(Clone)]
+pub struct StoreClient {
+    admission: Arc<Mutex<Admission>>,
+}
+
+impl StoreOwner {
+    /// Starts ownership and validates current state without creating/migrating.
+    ///
+    /// This is synchronous startup; async composition needs a blocking boundary.
+    /// `queue_capacity` bounds queued work, excluding one executing request and
+    /// the separately reserved shutdown slot. No unbounded admission waiters.
+    ///
+    /// # Errors
+    ///
+    /// Incompatible state is never upgraded here. Unconfirmed native closure
+    /// retains ownership until process exit, including failed startup.
+    pub fn open(root: &Path, queue_capacity: NonZeroU16) -> Result<Self, StoreError> {
+        let (sender, receiver) = mpsc::channel(usize::from(queue_capacity.get()) + 1);
+        let shutdown = sender
+            .clone()
+            .try_reserve_owned()
+            .map_err(|_| StoreError::HostThread)?;
+        let admission = Arc::new(Mutex::new(Admission {
+            sender,
+            shutdown: Some(shutdown),
+            accepting: true,
+        }));
+        let (ready_send, ready) = std::sync::mpsc::channel();
+        let (complete, completion) = oneshot::channel();
+        sqlite::start_store(root, receiver, ready_send, complete)?;
+        ready.recv().map_err(|_| StoreError::WorkerPanicked)??;
+        Ok(Self {
+            admission,
+            completion: Some(completion),
+        })
+    }
+
+    /// Returns a client whose clones cannot prolong ownership after shutdown.
+    pub fn client(&self) -> StoreClient {
+        StoreClient {
+            admission: Arc::clone(&self.admission),
+        }
+    }
+
+    fn signal_shutdown(&self) {
+        // Poison rejects request admission; cleanup must still be signalled.
+        let mut admission = self
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        admission.accepting = false;
+        if let Some(permit) = admission.shutdown.take() {
+            drop(permit.send(Command::Shutdown));
+        }
+    }
+
+    /// Stops admission, drains accepted work and awaits acknowledged cleanup.
+    ///
+    /// Cancelling this future never cancels worker cleanup. A future dropped
+    /// before its first poll still drops the owner and signals shutdown.
+    ///
+    /// # Errors
+    ///
+    /// Unconfirmed close/panic can retain ownership until process exit. Never
+    /// delete locks/sidecars or start a second store to work around this.
+    pub async fn shutdown(mut self) -> Result<(), StoreError> {
+        self.signal_shutdown();
+        self.completion
+            .take()
+            .expect("completion belongs to owner")
+            .await
+            .map_err(|_| StoreError::WorkerPanicked)?
+    }
+}
+impl Drop for StoreOwner {
+    fn drop(&mut self) {
+        self.signal_shutdown();
+    }
+}
+
+impl StoreClient {
+    fn enqueue<E>(&self, command: Command) -> Result<(), RequestError<E>> {
+        let admission = self
+            .admission
+            .lock()
+            .map_err(|_| RequestError::Unavailable)?;
+        if !admission.accepting {
+            return Err(RequestError::Unavailable);
+        }
+        admission
+            .sender
+            .try_send(command)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => RequestError::Busy,
+                mpsc::error::TrySendError::Closed(_) => RequestError::Unavailable,
+            })
+    }
+
+    async fn authority(
+        &self,
+        operation: AuthorityOperation,
+    ) -> Result<AuthorityOutcome, RequestError<AuthorityError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Authority(operation, reply))?;
+        result.await.map_err(|_| RequestError::Unavailable)?
+    }
+
+    async fn profile(
+        &self,
+        operation: ProfileOperation,
+    ) -> Result<ProfileOutcome, RequestError<ProfileStoreError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Profile(operation, reply))?;
+        result.await.map_err(|_| RequestError::Unavailable)?
+    }
+
+    /// Provisions/replays a trusted-local scope in current state. This neither
+    /// authenticates a caller nor restores a grant revoked after provisioning.
+    ///
+    /// # Errors
+    /// Busy means no admission. After unavailable/uncertain output, inspect or
+    /// retry the identical key; cancellation after admission can follow commit.
+    pub async fn provision_local_scope(
+        &self,
+        key: &ProvisioningKey,
+    ) -> Result<ProvisionedScope, RequestError<AuthorityError>> {
+        match self
+            .authority(AuthorityOperation::Provision(key.clone()))
+            .await?
+        {
+            AuthorityOutcome::Provisioned(scope) => Ok(scope),
+            _ => Err(RequestError::Operation(AuthorityError::Integrity)),
+        }
+    }
+
+    /// Observes exact current scope/operator restrictions; never an effect permit.
+    /// Impossible IDs and operator denial return false without admission.
+    ///
+    /// # Errors
+    /// Unavailable, storage and incompatible state fail closed.
+    pub async fn check_local_authority(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+        operator_permits: bool,
+    ) -> Result<bool, RequestError<AuthorityError>> {
+        let Some(operation) =
+            AuthorityOperation::check(principal, library, action, operator_permits)
+        else {
+            return Ok(false);
+        };
+        match self.authority(operation).await? {
+            AuthorityOutcome::Allowed(value) => Ok(value),
+            _ => Err(RequestError::Operation(AuthorityError::Integrity)),
+        }
+    }
+
+    /// Revokes precisely one grant, preserving immutable retry receipts.
+    /// Impossible IDs return false without admission.
+    ///
+    /// # Errors
+    /// Inspect/retry the same grant after uncertain outcomes or lost delivery.
+    pub async fn revoke_local_grant(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+    ) -> Result<bool, RequestError<AuthorityError>> {
+        let Some(operation) = AuthorityOperation::revoke(principal, library, action) else {
+            return Ok(false);
+        };
+        match self.authority(operation).await? {
+            AuthorityOutcome::Revoked(value) => Ok(value),
+            _ => Err(RequestError::Operation(AuthorityError::Integrity)),
+        }
+    }
+
+    /// Appends/replays the same immutable library/key/target/value operation.
+    ///
+    /// # Errors
+    /// Scalar/tuple errors precede admission. After uncertain/lost output, retry
+    /// the identical tuple and contents, never advance the expected revision.
+    pub async fn revise_local_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        expected_revision: u64,
+        parallelism: u16,
+    ) -> Result<ProfileSnapshot, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::revise(library, key, expected_revision, parallelism)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::Revised(snapshot) => Ok(snapshot),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+
+    /// Explains an exact revision against this call's current operator ceiling.
+    /// No history, grant or future permission is changed by the copied result.
+    ///
+    /// # Errors
+    /// Invalid scalar policy precedes admission; unknown selections fail closed.
+    pub async fn explain_local_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        revision: u64,
+        explicit_parallelism: Option<u16>,
+        operator_ceiling: u16,
+    ) -> Result<ProfileExplanation, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::explain(
+            library,
+            key,
+            revision,
+            explicit_parallelism,
+            operator_ceiling,
+        )
+        .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::Explained(explanation) => Ok(explanation),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) struct NativeProbe {
+    pub entered: std::sync::mpsc::Sender<()>,
+    pub release: std::sync::mpsc::Receiver<()>,
+    pub mode: ProbeMode,
+}
+#[cfg(test)]
+pub(super) enum ProbeMode {
+    Close,
+    Panic,
+    Unconfirmed,
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

@@ -169,22 +169,8 @@ pub fn revise_local_profile(
     expected_revision: u64,
     parallelism: u16,
 ) -> Result<ProfileSnapshot, ProfileStoreError> {
-    let library = local_library(library)?;
-    let target = i64::try_from(expected_revision)
-        .ok()
-        .and_then(|value| value.checked_add(1))
-        .ok_or(ProfileStoreError::InvalidRequest)?;
-    let parallelism =
-        NonZeroU16::new(parallelism).ok_or(ProfileStoreError::Policy(ProfileError::Zero))?;
-    match sqlite::run_profile(
-        root,
-        ProfileOperation::Revise {
-            library,
-            key: key.clone(),
-            target,
-            parallelism,
-        },
-    )? {
+    let operation = ProfileOperation::revise(library, key, expected_revision, parallelism)?;
+    match sqlite::run_profile(root, operation)? {
         ProfileOutcome::Revised(snapshot) => Ok(snapshot),
         ProfileOutcome::Explained(_) => Err(ProfileStoreError::Integrity),
     }
@@ -208,25 +194,14 @@ pub fn explain_local_profile(
     explicit_parallelism: Option<u16>,
     operator_ceiling: u16,
 ) -> Result<ProfileExplanation, ProfileStoreError> {
-    let library = local_library(library)?;
-    let revision = i64::try_from(revision)
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or(ProfileStoreError::InvalidRequest)?;
-    // Validate known policy errors before any I/O. The stored preference must
-    // still be read and checked if there is no explicit replacement.
-    resolve_parallelism(1, explicit_parallelism, operator_ceiling)
-        .map_err(ProfileStoreError::Policy)?;
-    match sqlite::run_profile(
-        root,
-        ProfileOperation::Explain {
-            library,
-            key: key.clone(),
-            revision,
-            explicit_parallelism,
-            operator_ceiling,
-        },
-    )? {
+    let operation = ProfileOperation::explain(
+        library,
+        key,
+        revision,
+        explicit_parallelism,
+        operator_ceiling,
+    )?;
+    match sqlite::run_profile(root, operation)? {
         ProfileOutcome::Explained(explanation) => Ok(explanation),
         ProfileOutcome::Revised(_) => Err(ProfileStoreError::Integrity),
     }
@@ -258,6 +233,53 @@ pub(super) enum ProfileOperation {
 pub(super) enum ProfileOutcome {
     Revised(ProfileSnapshot),
     Explained(ProfileExplanation),
+}
+
+impl ProfileOperation {
+    pub(super) fn revise(
+        library: LibraryId,
+        key: &ProfileKey,
+        expected_revision: u64,
+        parallelism: u16,
+    ) -> Result<Self, ProfileStoreError> {
+        let library = local_library(library)?;
+        let target = i64::try_from(expected_revision)
+            .ok()
+            .and_then(|value| value.checked_add(1))
+            .ok_or(ProfileStoreError::InvalidRequest)?;
+        let parallelism =
+            NonZeroU16::new(parallelism).ok_or(ProfileStoreError::Policy(ProfileError::Zero))?;
+        Ok(Self::Revise {
+            library,
+            key: key.clone(),
+            target,
+            parallelism,
+        })
+    }
+
+    pub(super) fn explain(
+        library: LibraryId,
+        key: &ProfileKey,
+        revision: u64,
+        explicit_parallelism: Option<u16>,
+        operator_ceiling: u16,
+    ) -> Result<Self, ProfileStoreError> {
+        let library = local_library(library)?;
+        let revision = i64::try_from(revision)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(ProfileStoreError::InvalidRequest)?;
+        // Read the stored preference too; this only rejects known scalar errors.
+        resolve_parallelism(1, explicit_parallelism, operator_ceiling)
+            .map_err(ProfileStoreError::Policy)?;
+        Ok(Self::Explain {
+            library,
+            key: key.clone(),
+            revision,
+            explicit_parallelism,
+            operator_ceiling,
+        })
+    }
 }
 
 async fn read(

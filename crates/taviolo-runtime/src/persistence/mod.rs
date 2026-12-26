@@ -5,6 +5,7 @@ pub mod local_authority;
 pub mod local_profiles;
 mod migrations;
 mod sqlite;
+pub mod store;
 
 pub use authority::{OwnershipError, StateAuthority};
 pub use sqlite::{DatabaseError, DatabaseReport, prepare_database};

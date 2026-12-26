@@ -30,7 +30,7 @@ Existing regular, non-link files receive read-only native/format/history checks 
 
 Every write connection verifies foreign keys on, WAL, FULL synchronous mode, a 1000 ms busy timeout, `trusted_schema=OFF` and a 1000-page WAL autocheckpoint. Native checks verify the exact SQLite version/source identity, compile options, real temporary FTS5 behaviour and denied SQL extension loading. Postchecks verify complete compatible history, application identity, `quick_check` and foreign keys. The timeout/autocheckpoint are initial policy, not latency or WAL-growth guarantees.
 
-`DatabaseError` display text excludes paths, SQL and configuration. Its sources retain diagnostic details and must not be sent to untrusted clients. Async callers need an appropriate blocking boundary. This is preparation/offline-administration infrastructure, not a live store, backup mechanism or power-loss/platform certification.
+`DatabaseError` display text excludes paths, SQL and configuration. Its sources retain diagnostic details and must not be sent to untrusted clients. Async callers need an appropriate blocking boundary. Preparation itself returns no live store and is not a backup mechanism or power-loss/platform certification.
 
 ## Trusted-local authority
 
@@ -61,5 +61,17 @@ Zero expects a previously absent chain; an edit targets exactly `expected_revisi
 Both APIs require an existing fully current database and exclusive ownership. They do not create or migrate state; use explicit preparation first. Missing exact selections return `NotFound`; invalid IDs/revision bounds and known scalar-policy failures are rejected before state I/O. `ProfileStoreError` retains no key/path/SQL or underlying source chain. Statement failures roll back, commit/rollback uncertainty returns `OutcomeUnknown`, and unconfirmed closure retains ownership until process exit. After any required restart, retry the **same library/key/expected revision and complete desired value**. Advancing the expected revision is a new edit, not recovery from lost output.
 
 Database migration 3 introduces profile schema 1 while preserving migrations 1/2. The [offline CLI](../../../taviolo/README.md) exposes explicit revision and explanation commands using the current configuration ceiling. This bounded runtime API does not add inheritance, presets, remote authorization, secrets, live execution or profile deletion.
+
+## Installation-owned store
+
+`store::StoreOwner::open(root, queue_capacity: NonZeroU16)` synchronously acquires the same root authority and validates an existing fully current database. It never prepares, creates or migrates state. Async server composition must perform this startup at a blocking boundary. Keep the non-Clone owner for the installation lifetime and use `owner.client()` for cloneable privileged in-process clients. Do not separately acquire `StateAuthority` around it or invoke the offline root-acquiring APIs while it owns that root.
+
+The client's asynchronous `provision_local_scope`, `check_local_authority`, `revoke_local_grant`, `revise_local_profile` and `explain_local_profile` use the same arguments/domain rules as the offline functions except for the root. Each request audits current state, executes its typed operation and awaits connection closure before returning copied results. Root ownership continues while idle and between requests. Store provisioning requires current state too; only explicit offline preparation/provisioning can initialize or upgrade a database.
+
+Queue capacity bounds waiting requests, excluding one executing operation and a reserved shutdown slot. Admission happens when a request future is polled. `RequestError::Busy` means no admission; retry with application backpressure. Dropping an unpolled request has no effects. Cancelling after admission cannot cancel SQL or cleanup and may discard a committed result. `Unavailable` never proves that no commit occurred: inspect or retry the same key/tuple and contents. Domain errors are wrapped in `Operation`; fixed diagnostics retain no paths, keys, SQL or raw error sources.
+
+`owner.shutdown().await` stops admission, drains accepted FIFO work and acknowledges the shared owner's resource/guard decision. Cloned clients cannot keep ownership alive afterward. Owner Drop signals the same cleanup without awaiting it; dropping an unpolled/cancelled shutdown future still signals cleanup. That acknowledgement covers database/lock cleanup, not an operating-system thread join. An unconfirmed connection stops the worker before another request and retains root authority until process exit; panic can do the same. Queued delivery fails closed. Never delete locks or SQLite sidecars to recover.
+
+This interface authenticates no caller. A grant check or profile explanation remains an observation, not permission for a later effect. Authentication/session storage, credentials, catalogue/job repositories and durable effect-time authorization remain separate work.
 
 See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.
