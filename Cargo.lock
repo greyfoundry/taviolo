@@ -1116,6 +1116,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "taviolo"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "taviolo-runtime",
+ "tempfile",
+ "wait-timeout",
+]
+
+[[package]]
 name = "taviolo-api"
 version = "0.1.0"
 dependencies = [
