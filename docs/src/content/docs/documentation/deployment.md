@@ -11,7 +11,9 @@ The configured repository target is `https://greyfoundry.github.io/taviolo/`. A 
 
 The documentation deployment workflow runs for relevant changes on `main`: authored content, configuration, assets, dependencies, tests and deployment/validation workflows.
 
-It performs a frozen independent install, checks, tests and production build. The deployment runs only after successful validation. GitHub's Pages metadata supplies the actual canonical URL and base path.
+It performs a frozen independent install, checks, tests and production build. The deployment runs only after successful validation. GitHub's Pages metadata supplies the actual host and base path.
+
+The workflow resolves that metadata to a secure canonical URL before both the production build and browser validation. For the repository's own `owner.github.io` host and matching project path, HTTP metadata becomes HTTPS; [GitHub Pages serves these domains over HTTPS](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https). HTTP metadata for other owners, project paths or custom domains is rejected. Already secure custom-domain URLs retain their host/path. Credentials, query strings, fragments, unexpected ports and malformed metadata are refused. This does not change Pages settings or remove the build's independent HTTPS requirement.
 
 Production publication is limited to `main` by both workflow validation and the `github-pages` environment's branch policy. Production deployments are serialised; a failed build cannot replace a healthy site.
 
@@ -40,7 +42,7 @@ There is no external deployment token. Read-only jobs install/build/test; only t
 The production workflow supplies:
 
 - `DOCS_PRODUCTION=true`: requires a secure explicit host URL and makes production indexable.
-- `DOCS_SITE`: the Pages `base_url`, including the project path.
+- `DOCS_SITE`: the validated HTTPS Pages URL, including the project path.
 - `DOCS_REVISION`: the exact checked-out commit.
 
 Local and PR builds are no-index. To test project-path behaviour locally, set `DOCS_SITE` to a local URL with that path and rebuild; do not set the production flag for an HTTP preview.
