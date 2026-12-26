@@ -1,6 +1,7 @@
 //! Bounded preparation using a worker-owned authority and acknowledged closure.
 
 use super::local_authority::{self, AuthorityError, AuthorityOperation, AuthorityOutcome};
+use super::local_profiles::{self, ProfileOperation, ProfileOutcome, ProfileStoreError};
 use super::migrations;
 use super::{OwnershipError, StateAuthority};
 use sqlx::migrate::{MigrateError, Migration, Migrator};
@@ -252,6 +253,43 @@ impl From<OwnerError<AuthorityError>> for AuthorityError {
     }
 }
 
+pub(super) fn run_profile(
+    root: &Path,
+    operation: ProfileOperation,
+) -> Result<ProfileOutcome, ProfileStoreError> {
+    let access = match &operation {
+        ProfileOperation::Revise { .. } => DatabaseAccess::WriteCurrent,
+        ProfileOperation::Explain { .. } => DatabaseAccess::ReadCurrent,
+    };
+    let task = start_owner(root, move |root, lifecycle| {
+        let history = migrations::embedded();
+        migrations::validate(&history)?;
+        let manifest = Migrator::with_migrations(history);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|_| ProfileStoreError::HostThread)?;
+        runtime.block_on(async {
+            let (mut connection, _) = open_owned(root, lifecycle, &manifest, access).await?;
+            let outcome = local_profiles::apply(&mut connection, operation).await;
+            close_after(connection, Ok(()), lifecycle).await?;
+            outcome
+        })
+    })?;
+    task.wait().map_err(Into::into)
+}
+
+impl From<OwnerError<ProfileStoreError>> for ProfileStoreError {
+    fn from(error: OwnerError<Self>) -> Self {
+        match error {
+            OwnerError::Ownership(_) => Self::Ownership,
+            OwnerError::HostThread(_) => Self::HostThread,
+            OwnerError::Operation(error) => error,
+            OwnerError::ShutdownUnconfirmed => Self::ShutdownUnconfirmed,
+            OwnerError::WorkerPanicked => Self::WorkerPanicked,
+        }
+    }
+}
+
 fn database_exists(path: &Path) -> Result<bool, DatabaseError> {
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -487,6 +525,85 @@ mod tests {
     use wait_timeout::ChildExt;
 
     const DEADLINE: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn real_profile_commit_keeps_ownership_until_close_with_an_abandoned_waiter() {
+        use super::local_authority::ProvisioningKey;
+        use super::local_profiles::ProfileKey;
+
+        for abandon in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let scope = local_authority::provision_local_scope(
+                root.path(),
+                &ProvisioningKey::parse("first").unwrap(),
+            )
+            .unwrap();
+            let (committed, ready) = mpsc::channel();
+            let (permit, close) = mpsc::channel();
+            let task = start_owner(root.path(), move |root, lifecycle| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                let manifest = Migrator::with_migrations(migrations::embedded());
+                runtime.block_on(async {
+                    let (mut connection, _) =
+                        open_owned(root, lifecycle, &manifest, DatabaseAccess::WriteCurrent)
+                            .await?;
+                    let outcome = local_profiles::apply(
+                        &mut connection,
+                        ProfileOperation::Revise {
+                            library: scope.library.0 as i64,
+                            key: ProfileKey::parse("normal").unwrap(),
+                            target: 1,
+                            parallelism: std::num::NonZeroU16::new(3).unwrap(),
+                        },
+                    )
+                    .await;
+                    assert!(matches!(&outcome, Ok(ProfileOutcome::Revised(_))));
+                    committed.send(()).unwrap();
+                    let permitted = close.recv_timeout(DEADLINE);
+                    close_after(connection, Ok(()), lifecycle).await?;
+                    permitted.map_err(|_| ProfileStoreError::Storage)?;
+                    outcome
+                })
+            })
+            .unwrap();
+            ready.recv_timeout(DEADLINE).unwrap();
+            let OwnerTask { worker, result } = task;
+            let result = if abandon {
+                drop(result);
+                None
+            } else {
+                Some(result)
+            };
+            let contended = matches!(
+                StateAuthority::try_acquire(root.path()),
+                Err(OwnershipError::AlreadyOwned)
+            );
+            permit.send(()).unwrap();
+            worker.join().unwrap();
+            assert!(
+                contended,
+                "a committed profile does not release an unclosed connection"
+            );
+            if let Some(result) = result {
+                assert!(matches!(
+                    result.recv_timeout(DEADLINE).unwrap(),
+                    Ok(ProfileOutcome::Revised(_))
+                ));
+            }
+            let repeated = local_profiles::revise_local_profile(
+                root.path(),
+                scope.library,
+                &ProfileKey::parse("normal").unwrap(),
+                0,
+                3,
+            )
+            .unwrap();
+            assert_eq!(repeated.revision, 1);
+            assert_eq!(repeated.parallelism.get(), 3);
+        }
+    }
 
     #[test]
     fn real_authority_commit_holds_ownership_until_close_even_if_waiter_leaves() {

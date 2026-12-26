@@ -10,6 +10,8 @@ This repository contains initial dependency-free Rust core rules, independent dr
 
 `provision-local-scope --config <path> --request-key <key>` atomically creates local principal/library/read-grant records. Same-key retry returns the same IDs without restoring revoked permissions. Runtime also provides fresh exact grant checks and revoke under the existing owner lifecycle; these are trusted-local operations, not authentication or a live service.
 
+Runtime also stores immutable library-scoped parallelism revisions, with exact-target retry and explanations against a current operator ceiling. These are trusted-local library APIs over prepared database version 3; profile CLI commands, inheritance and execution enforcement remain future work. See [profile semantics](crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
+
 There is no content service, live store/pool, durable execution kernel, endpoint, client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
 
 ## Repository map

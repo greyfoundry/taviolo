@@ -21,7 +21,7 @@ Create the explicit UTF-8 JSON file using the [bootstrap format](../taviolo-runt
 
 `provision-local-scope` validates its explicit retry key and the complete configuration, then atomically creates one local principal/library/catalogue-read grant and retry receipt. The root must already exist; the store can be prepared/upgraded. Success prints only copied local principal/library IDs after acknowledged closure, not the key or state path.
 
-Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 2 is separate from JSON configuration schema 1.
+Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 3 is separate from JSON configuration schema 1.
 
 Commit can precede an output or close failure. After any required restart, retry the same root/key; do not change keys, delete receipts, reset identity allocation or remove state files as recovery. The runtime's exact permission-check/revoke operations are trusted-local library APIs, not additional CLI commands or remote authorization endpoints. See [authority semantics and limits](../taviolo-runtime/src/persistence/README.md#trusted-local-authority).
 

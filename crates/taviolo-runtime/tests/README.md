@@ -48,7 +48,7 @@ cargo test -p taviolo-runtime --lib persistence::sqlite::tests --locked --offlin
 
 Injected cases cover acquisition-before-open, an abandoned result receiver, confirmed release and fail-closed retention after open/close failure or unwind. Every attempted connection needs its own close acknowledgement; unconfirmed success is also rejected. Retained-lock cases run only in isolated children: parents observe the typed failure and contention while the child stays alive, then kill/reap it and reacquire.
 
-The same controller hosts preparation and trusted-local authority operations. Real-policy-error and committed-authority cases verify awaited SQLx closure/reacquisition, including an abandoned result receiver. Fake acknowledgements remain explicitly separate from those native operations.
+The same controller hosts preparation, trusted-local authority and profile operations. Real-policy-error, committed-authority and committed-profile cases verify awaited SQLx closure/reacquisition, including an abandoned result receiver. Fake acknowledgements remain explicitly separate from those native operations.
 
 ## Public preparation and migrations
 
@@ -60,7 +60,7 @@ Sixteen ordinary bootstrap cases cover the report and real identity/ledger, idem
 
 The ignored `bootstrap_child` is IPC plumbing explicitly executed by the ordinary parents. The writer fixture deliberately bypasses authority to inject SQLite contention; a separate contender must return a classified busy source within the parent process deadline, confirm closure and reacquire authority before reporting. No sleep-based timing or millisecond performance SLO is asserted.
 
-Adjacent migration unit tests use the same preparation path with test-owned histories: invalid manifests, changed embedded checksums, missing applied prefixes and failed next-migration rollback/reopen followed by corrected recovery. Actual v1-to-v2 upgrade preserves the first checksum; older manifests refuse the new version. These do not add a public arbitrary-SQL interface, backup/restore or power-loss proof.
+Adjacent migration unit tests use the same preparation path with test-owned histories: invalid manifests, changed embedded checksums, missing applied prefixes and failed next-migration rollback/reopen followed by corrected recovery. Actual v1/v2 upgrades preserve earlier checksums; older manifests refuse unknown later versions. These do not add a public arbitrary-SQL interface, backup/restore or power-loss proof.
 
 ## Trusted-local authority
 
@@ -73,6 +73,16 @@ Eighteen ordinary cases cover durable keyed provisioning/retry, multiple princip
 `local_authority_child` is explicitly invoked by ordinary parents, not silently skipped behavior. Each child has a 20-second parent deadline with kill/reap cleanup, and its result must show exactly one passing fixture. A malformed real database proves failed-open retained ownership until that process exits. The private owner unit case pauses a real committed operation before close and verifies contention even if its receiver is abandoned.
 
 These tests use the actual public/shared production paths. They do not authenticate client-supplied principals, authorize an effect after the check, certify restored/cloned ID history or establish a supported-platform/durability claim.
+
+## Immutable local profiles
+
+```sh
+cargo test -p taviolo-runtime --test local_profiles --locked --offline
+```
+
+Thirteen ordinary cases cover exact immutable retry after later edits/reopen, conflicting contents/stale heads/gaps, library/key/case/revision separation, current ceiling and explicit replacement, fail-before-I/O bounds, safe diagnostics and exclusive/current-state requirements. Actual SQLx fixtures exercise statement rollback, failed deferred-FK commit with acknowledged closure before retry, schema immutability/replacement/sequential/key/FK constraints and refusal of v2 until explicit migration3 preparation, preserving earlier checksums and authority records.
+
+These tests do not authenticate a remote caller, implement profile inheritance/presets or certify an explanation as a future effect permit. The adjacent owner unit fixture also commits a real profile while the result receiver is abandoned, proving ownership remains until acknowledged connection closure and that same-target recovery works afterward.
 
 ## Process fixtures
 
