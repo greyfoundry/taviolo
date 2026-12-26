@@ -1,6 +1,8 @@
 //! Browser session HTTP mapping for an explicitly secured host composition.
-//! No listener or implicit TLS/proxy trust is installed by this module.
+//! BrowserAuth binds nothing; BrowserServer supplies explicit native TLS hosting.
 mod policy;
+mod server;
+mod tls;
 use crate::credentials::{
     CredentialError, LoginName, Password,
     sessions::{SessionError, SessionService, SessionToken},
@@ -22,6 +24,7 @@ use governor::{
     state::{InMemoryState, direct::NotKeyed},
 };
 use policy::{Policy, Rejection};
+pub use server::{BrowserServer, ServerError};
 use std::{
     error::Error,
     fmt,
@@ -37,6 +40,7 @@ use taviolo_api::v1::{
     session::{SessionLogin, SessionStatus},
 };
 use time::OffsetDateTime;
+pub use tls::{TlsError, TlsIdentity};
 use tokio::sync::Semaphore;
 
 const COOKIE_NAME: &str = "__Host-taviolo-session";

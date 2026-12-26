@@ -7,8 +7,8 @@ use super::local_sessions;
 use super::migrations;
 use super::store::{Command, RequestError, StoreError};
 use super::{OwnershipError, StateAuthority};
-use crate::credentials::sessions::{SessionError, SessionOutcome};
-use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
+use crate::credentials::CredentialError;
+use crate::credentials::sessions::SessionError;
 use sqlx::migrate::{MigrateError, Migration, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{ConnectOptions, Connection, SqliteConnection};
@@ -331,107 +331,97 @@ pub(super) fn start_store(
                 .build()
                 .map_err(DatabaseError::HostThread)?;
             runtime.block_on(async {
-                let (connection, _) =
-                    open_owned(root, lifecycle, &manifest, DatabaseAccess::ReadCurrent).await?;
-                close_after(connection, Ok(()), lifecycle).await
-            })?;
-            if started.send(Ok(())).is_err() {
-                return Ok(());
-            }
-            while let Some(command) = requests.blocking_recv() {
-                match command {
-                    Command::Session(operation, reply) => {
-                        let outcome = runtime.block_on(async {
-                            let (mut connection, _) = open_owned(
-                                root,
-                                lifecycle,
-                                &manifest,
-                                DatabaseAccess::WriteCurrent,
-                            )
-                            .await?;
-                            let outcome: Result<SessionOutcome, SessionError> =
-                                local_sessions::apply(&mut connection, operation).await;
-                            close_after(connection, Ok(()), lifecycle).await?;
-                            outcome
-                        });
-                        finish_store_request(lifecycle, reply, outcome)?;
-                    }
-                    Command::Credential(operation, reply) => {
-                        let access = if matches!(
-                            operation,
-                            CredentialOperation::Set { .. } | CredentialOperation::Revoke { .. }
-                        ) {
-                            DatabaseAccess::WriteCurrent
-                        } else {
-                            DatabaseAccess::ReadCurrent
-                        };
-                        let outcome = runtime.block_on(async {
-                            let (mut connection, _) =
-                                open_owned(root, lifecycle, &manifest, access).await?;
-                            let outcome: Result<CredentialOutcome, CredentialError> =
-                                local_credentials::apply(&mut connection, operation).await;
-                            close_after(connection, Ok(()), lifecycle).await?;
-                            outcome
-                        });
-                        finish_store_request(lifecycle, reply, outcome)?;
-                    }
-                    Command::Shutdown => {
-                        requests.close();
-                        return Ok(());
-                    }
-                    Command::Authority(operation, reply) => {
-                        let access = if matches!(operation, AuthorityOperation::Check { .. }) {
-                            DatabaseAccess::ReadCurrent
-                        } else {
-                            DatabaseAccess::WriteCurrent
-                        };
-                        let outcome = runtime.block_on(authority_owned(
-                            root, lifecycle, &manifest, access, operation,
-                        ));
-                        finish_store_request(lifecycle, reply, outcome)?;
-                    }
-                    Command::Profile(operation, reply) => {
-                        let access = if matches!(operation, ProfileOperation::Explain { .. }) {
-                            DatabaseAccess::ReadCurrent
-                        } else {
-                            DatabaseAccess::WriteCurrent
-                        };
-                        let outcome = runtime
-                            .block_on(profile_owned(root, lifecycle, &manifest, access, operation));
-                        finish_store_request(lifecycle, reply, outcome)?;
-                    }
-                    #[cfg(test)]
-                    Command::NativeProbe(probe) => {
-                        let (connection, _) = runtime.block_on(open_owned(
-                            root,
-                            lifecycle,
-                            &manifest,
-                            DatabaseAccess::ReadCurrent,
-                        ))?;
-                        probe.entered.send(()).expect("native probe observer");
-                        probe
-                            .release
-                            .recv_timeout(Duration::from_secs(20))
-                            .expect("native probe release deadline");
-                        match probe.mode {
-                            super::store::ProbeMode::Close => {
-                                runtime.block_on(close_after(connection, Ok(()), lifecycle))?
-                            }
-                            super::store::ProbeMode::Panic => {
-                                panic!("injected live store unwind with native connection")
-                            }
-                            super::store::ProbeMode::Unconfirmed => {
-                                drop(connection);
-                                let (reply, _result) = tokio::sync::oneshot::channel();
-                                // Inject missing close acknowledgement into the
-                                // same terminal/delivery gate as real requests.
-                                finish_store_request::<(), ()>(lifecycle, reply, Ok(()))?;
-                            }
+                let mut connection = open_store_connection(root, lifecycle, &manifest).await?;
+                if started.send(Ok(())).is_err() {
+                    return close_after(connection, Ok(()), lifecycle).await;
+                }
+                while let Some(command) = requests.recv().await {
+                    let (failed, uncertain) = match command {
+                        Command::Session(operation, reply) => {
+                            let outcome = local_sessions::apply(&mut connection, operation).await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(SessionError::OutcomeUnknown)),
+                            );
+                            finish_store_request(lifecycle, reply, outcome)?;
+                            state
                         }
+                        Command::Credential(operation, reply) => {
+                            let outcome =
+                                local_credentials::apply(&mut connection, operation).await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(CredentialError::OutcomeUnknown)),
+                            );
+                            finish_store_request(lifecycle, reply, outcome)?;
+                            state
+                        }
+                        Command::Shutdown => {
+                            requests.close();
+                            break;
+                        }
+                        Command::Authority(operation, reply) => {
+                            let outcome = local_authority::apply(&mut connection, operation).await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(AuthorityError::OutcomeUnknown)),
+                            );
+                            finish_store_request(lifecycle, reply, outcome)?;
+                            state
+                        }
+                        Command::Profile(operation, reply) => {
+                            let outcome = local_profiles::apply(&mut connection, operation).await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(ProfileStoreError::OutcomeUnknown)),
+                            );
+                            finish_store_request(lifecycle, reply, outcome)?;
+                            state
+                        }
+                        #[cfg(test)]
+                        Command::NativeProbe(probe) => {
+                            probe.entered.send(()).expect("native probe observer");
+                            probe
+                                .release
+                                .recv_timeout(Duration::from_secs(20))
+                                .expect("native probe release deadline");
+                            match probe.mode {
+                                super::store::ProbeMode::Close => {}
+                                super::store::ProbeMode::FailNextCommit => {
+                                    sqlx::raw_sql(
+                                        "CREATE TEMP TRIGGER fail_store_commit
+                                        AFTER INSERT ON main.authority_provisioning BEGIN
+                                        INSERT INTO authority_grants(principal_id,library_id,action)
+                                        VALUES(NEW.principal_id,9223372036854775807,2); END;
+                                        PRAGMA defer_foreign_keys=ON;",
+                                    )
+                                    .execute(&mut connection)
+                                    .await?;
+                                }
+                                super::store::ProbeMode::Panic => {
+                                    panic!("injected live store unwind with native connection")
+                                }
+                                super::store::ProbeMode::Unconfirmed => {
+                                    drop(connection);
+                                    // Deliberately skip native close acknowledgement.
+                                    return Err(DatabaseError::ShutdownUnconfirmed);
+                                }
+                            }
+                            continue;
+                        }
+                    };
+                    // A possibly active transaction is never reused. Ordinary
+                    // domain failures with acknowledged rollback stay usable.
+                    if uncertain
+                        || connection.is_in_transaction()
+                        || (failed && connection.ping().await.is_err())
+                    {
+                        close_after(connection, Ok(()), lifecycle).await?;
+                        connection = open_store_write_connection(root, lifecycle).await?;
                     }
                 }
-            }
-            Ok(())
+                close_after(connection, Ok(()), lifecycle).await
+            })
         },
         move |outcome: Result<(), OwnerError<DatabaseError>>| {
             // run_owned has already released or deliberately retained authority.
@@ -452,16 +442,49 @@ pub(super) fn start_store(
     Ok(())
 }
 
+async fn open_store_connection(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+    manifest: &Migrator,
+) -> Result<SqliteConnection, DatabaseError> {
+    // Full read-only admission precedes any write admission. The installation
+    // keeps authority and a stable local root throughout this handoff.
+    let (admission, _) = open_owned(root, lifecycle, manifest, DatabaseAccess::ReadCurrent).await?;
+    close_after(admission, Ok(()), lifecycle).await?;
+    open_store_write_connection(root, lifecycle).await
+}
+
+async fn open_store_write_connection(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+) -> Result<SqliteConnection, DatabaseError> {
+    let path = root.join("state.sqlite3");
+    if !database_exists(&path)? {
+        return Err(sqlx::Error::Io(std::io::ErrorKind::NotFound.into()).into());
+    }
+    lifecycle.connection_attempted();
+    let mut connection = write_options(&path)
+        .create_if_missing(false)
+        .connect()
+        .await?;
+    match audit_policy(&mut connection, true).await {
+        Ok(()) => Ok(connection),
+        Err(error) => close_after(connection, Err(error), lifecycle).await,
+    }
+}
+
 fn finish_store_request<T, E>(
     lifecycle: &ConnectionLifecycle,
     reply: tokio::sync::oneshot::Sender<Result<T, RequestError<E>>>,
     outcome: Result<T, E>,
 ) -> Result<(), DatabaseError> {
-    if lifecycle.unconfirmed != 0 {
+    if lifecycle.unconfirmed != 1 {
         let _ = reply.send(Err(RequestError::ShutdownUnconfirmed));
         return Err(DatabaseError::ShutdownUnconfirmed);
     }
-    // Abandoned result delivery never cancels the operation or its cleanup.
+    // The one live connection remains owned until shutdown. Replies acknowledge
+    // the typed operation, not connection closure. Abandoned delivery never
+    // cancels admitted work or final cleanup.
     let _ = reply.send(outcome.map_err(RequestError::Operation));
     Ok(())
 }
