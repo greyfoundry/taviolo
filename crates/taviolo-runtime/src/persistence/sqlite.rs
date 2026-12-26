@@ -3,6 +3,7 @@
 use super::local_authority::{self, AuthorityError, AuthorityOperation, AuthorityOutcome};
 use super::local_profiles::{self, ProfileOperation, ProfileOutcome, ProfileStoreError};
 use super::migrations;
+use super::store::{Command, RequestError, StoreError};
 use super::{OwnershipError, StateAuthority};
 use sqlx::migrate::{MigrateError, Migration, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
@@ -232,10 +233,7 @@ pub(super) fn run_authority(
             .build()
             .map_err(|_| AuthorityError::HostThread)?;
         runtime.block_on(async {
-            let (mut connection, _) = open_owned(root, lifecycle, &manifest, access).await?;
-            let outcome = local_authority::apply(&mut connection, operation).await;
-            close_after(connection, Ok(()), lifecycle).await?;
-            outcome
+            authority_owned(root, lifecycle, &manifest, access, operation).await
         })
     })?;
     task.wait().map_err(Into::into)
@@ -268,12 +266,8 @@ pub(super) fn run_profile(
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .map_err(|_| ProfileStoreError::HostThread)?;
-        runtime.block_on(async {
-            let (mut connection, _) = open_owned(root, lifecycle, &manifest, access).await?;
-            let outcome = local_profiles::apply(&mut connection, operation).await;
-            close_after(connection, Ok(()), lifecycle).await?;
-            outcome
-        })
+        runtime
+            .block_on(async { profile_owned(root, lifecycle, &manifest, access, operation).await })
     })?;
     task.wait().map_err(Into::into)
 }
@@ -288,6 +282,149 @@ impl From<OwnerError<ProfileStoreError>> for ProfileStoreError {
             OwnerError::WorkerPanicked => Self::WorkerPanicked,
         }
     }
+}
+
+async fn authority_owned(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+    manifest: &Migrator,
+    access: DatabaseAccess,
+    operation: AuthorityOperation,
+) -> Result<AuthorityOutcome, AuthorityError> {
+    let (mut connection, _) = open_owned(root, lifecycle, manifest, access).await?;
+    let outcome = local_authority::apply(&mut connection, operation).await;
+    close_after(connection, Ok(()), lifecycle).await?;
+    outcome
+}
+
+async fn profile_owned(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+    manifest: &Migrator,
+    access: DatabaseAccess,
+    operation: ProfileOperation,
+) -> Result<ProfileOutcome, ProfileStoreError> {
+    let (mut connection, _) = open_owned(root, lifecycle, manifest, access).await?;
+    let outcome = local_profiles::apply(&mut connection, operation).await;
+    close_after(connection, Ok(()), lifecycle).await?;
+    outcome
+}
+
+pub(super) fn start_store(
+    root: &Path,
+    mut requests: tokio::sync::mpsc::Receiver<Command>,
+    started: mpsc::Sender<Result<(), StoreError>>,
+    completed: tokio::sync::oneshot::Sender<Result<(), StoreError>>,
+) -> Result<(), StoreError> {
+    let startup_failure = started.clone();
+    let worker = spawn_owner(
+        root,
+        move |root, lifecycle| {
+            let history = migrations::embedded();
+            migrations::validate(&history)?;
+            let manifest = Migrator::with_migrations(history);
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .map_err(DatabaseError::HostThread)?;
+            runtime.block_on(async {
+                let (connection, _) =
+                    open_owned(root, lifecycle, &manifest, DatabaseAccess::ReadCurrent).await?;
+                close_after(connection, Ok(()), lifecycle).await
+            })?;
+            if started.send(Ok(())).is_err() {
+                return Ok(());
+            }
+            while let Some(command) = requests.blocking_recv() {
+                match command {
+                    Command::Shutdown => {
+                        requests.close();
+                        return Ok(());
+                    }
+                    Command::Authority(operation, reply) => {
+                        let access = if matches!(operation, AuthorityOperation::Check { .. }) {
+                            DatabaseAccess::ReadCurrent
+                        } else {
+                            DatabaseAccess::WriteCurrent
+                        };
+                        let outcome = runtime.block_on(authority_owned(
+                            root, lifecycle, &manifest, access, operation,
+                        ));
+                        finish_store_request(lifecycle, reply, outcome)?;
+                    }
+                    Command::Profile(operation, reply) => {
+                        let access = if matches!(operation, ProfileOperation::Explain { .. }) {
+                            DatabaseAccess::ReadCurrent
+                        } else {
+                            DatabaseAccess::WriteCurrent
+                        };
+                        let outcome = runtime
+                            .block_on(profile_owned(root, lifecycle, &manifest, access, operation));
+                        finish_store_request(lifecycle, reply, outcome)?;
+                    }
+                    #[cfg(test)]
+                    Command::NativeProbe(probe) => {
+                        let (connection, _) = runtime.block_on(open_owned(
+                            root,
+                            lifecycle,
+                            &manifest,
+                            DatabaseAccess::ReadCurrent,
+                        ))?;
+                        probe.entered.send(()).expect("native probe observer");
+                        probe
+                            .release
+                            .recv_timeout(Duration::from_secs(20))
+                            .expect("native probe release deadline");
+                        match probe.mode {
+                            super::store::ProbeMode::Close => {
+                                runtime.block_on(close_after(connection, Ok(()), lifecycle))?
+                            }
+                            super::store::ProbeMode::Panic => {
+                                panic!("injected live store unwind with native connection")
+                            }
+                            super::store::ProbeMode::Unconfirmed => {
+                                drop(connection);
+                                let (reply, _result) = tokio::sync::oneshot::channel();
+                                // Inject missing close acknowledgement into the
+                                // same terminal/delivery gate as real requests.
+                                finish_store_request::<(), ()>(lifecycle, reply, Ok(()))?;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
+        },
+        move |outcome: Result<(), OwnerError<DatabaseError>>| {
+            // run_owned has already released or deliberately retained authority.
+            let outcome = outcome
+                .map_err(DatabaseError::from)
+                .map_err(StoreError::from);
+            if let Err(error) = outcome {
+                let _ = startup_failure.send(Err(error));
+            }
+            let _ = completed.send(outcome);
+        },
+    )
+    .map_err(DatabaseError::from)
+    .map_err(StoreError::from)?;
+    // Worker cleanup is independent of API handle/future lifetime. Completion
+    // acknowledges database/authority cleanup, not an operating-system join.
+    drop(worker);
+    Ok(())
+}
+
+fn finish_store_request<T, E>(
+    lifecycle: &ConnectionLifecycle,
+    reply: tokio::sync::oneshot::Sender<Result<T, RequestError<E>>>,
+    outcome: Result<T, E>,
+) -> Result<(), DatabaseError> {
+    if lifecycle.unconfirmed != 0 {
+        let _ = reply.send(Err(RequestError::ShutdownUnconfirmed));
+        return Err(DatabaseError::ShutdownUnconfirmed);
+    }
+    // Abandoned result delivery never cancels the operation or its cleanup.
+    let _ = reply.send(outcome.map_err(RequestError::Operation));
+    Ok(())
 }
 
 fn database_exists(path: &Path) -> Result<bool, DatabaseError> {
@@ -476,17 +613,33 @@ where
     E: Send + 'static,
     F: FnOnce(&Path, &mut ConnectionLifecycle) -> Result<T, E> + Send + 'static,
 {
-    let authority = StateAuthority::try_acquire(root).map_err(OwnerError::Ownership)?;
     let (send, result) = mpsc::channel();
-    let worker = thread::Builder::new()
+    let worker = spawn_owner(root, operation, move |outcome| {
+        // An abandoned receiver does not cancel the owner or its cleanup.
+        let _ = send.send(outcome);
+    })?;
+    Ok(OwnerTask { worker, result })
+}
+
+fn spawn_owner<T, E, F, D>(
+    root: &Path,
+    operation: F,
+    deliver: D,
+) -> Result<JoinHandle<()>, OwnerError<E>>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+    F: FnOnce(&Path, &mut ConnectionLifecycle) -> Result<T, E> + Send + 'static,
+    D: FnOnce(Result<T, OwnerError<E>>) + Send + 'static,
+{
+    let authority = StateAuthority::try_acquire(root).map_err(OwnerError::Ownership)?;
+    thread::Builder::new()
         .name("taviolo-database".into())
         .spawn(move || {
             let result = run_owned(authority, operation);
-            // An abandoned receiver does not cancel the owner or its cleanup.
-            let _ = send.send(result);
+            deliver(result);
         })
-        .map_err(OwnerError::HostThread)?;
-    Ok(OwnerTask { worker, result })
+        .map_err(OwnerError::HostThread)
 }
 
 fn run_owned<T, E>(

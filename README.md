@@ -12,7 +12,9 @@ This repository contains initial dependency-free Rust core rules, independent dr
 
 Runtime also stores immutable library-scoped parallelism revisions, with exact-target retry and explanations against a current operator ceiling. Offline `revise-local-profile` and `explain-local-profile` consume these trusted-local APIs over prepared database version 3. Inheritance, presets and execution enforcement remain future work. See [profile semantics](crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
 
-There is no content service, live store/pool, durable execution kernel, endpoint, client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
+An [installation-owned store](crates/taviolo-runtime/src/persistence/README.md#installation-owned-store) retains root ownership for a running process and provides bounded typed asynchronous clients for those authority/profile operations. It requires current prepared state, closes each operation's connections before result delivery and drains admitted work during acknowledged shutdown.
+
+There is no content service, public database pool, durable execution kernel, endpoint, application client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
 
 ## Repository map
 

@@ -12,7 +12,9 @@ SQLx 0.9.1 uses bundled SQLite 3.54.1 through compatible `libsqlite3-sys` 0.40.0
 
 [`persistence::local_profiles`](src/persistence/README.md#immutable-local-profile-revisions) stores immutable library-scoped parallelism revisions and explains an exact revision against a current operator ceiling, including explicit replacement. Same-target identical retries return the original snapshot after later edits. Database version 3 preserves the earlier migrations; bootstrap JSON and profile values each retain independent version 1. Profile operations require current prepared state. The thin offline CLI consumes these APIs; an inheritance/preset engine or execution admission remains future work.
 
-There is no live store/pool, catalogue/job repository, durable execution kernel, server, authentication or external adapter implementation. Local IDs/grants do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
+[`persistence::store`](src/persistence/README.md#installation-owned-store) provides a non-Clone installation owner and cloneable typed asynchronous clients. It requires an already-current database, retains root ownership while idle, bounds queued requests and drains admitted work on shutdown. Each request reuses the audited connection/transaction/acknowledged-close path; no connection/pool or raw SQL escapes. Dropping a caller cannot cancel admitted database cleanup.
+
+Catalogue/job repositories, a durable execution kernel, server, authentication and external adapters remain future work. Local IDs/grants do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
 ## Checks
 
