@@ -14,14 +14,15 @@ Taviolo is in **foundation development**. There is no released content applicati
 - This independent Astro/Starlight documentation application, with local static search and light/dark navigation.
 - A dependency-free Rust core library with scoped-grant matching and parallelism-ceiling validation, plus integration tests and rustdoc examples.
 - Independent draft capability/problem response DTOs and a deterministic OpenAPI 3.1 component snapshot, without endpoints.
+- A runtime state-directory ownership guard for cooperating processes in a trusted, stable local directory, with cross-process tests and compile-fail lifetime/Clone examples.
 
-The [contributor guide](../developers/contributing/) lists the real commands. Repository and documentation tests are not application-runtime or platform-support tests.
+The [contributor guide](../developers/contributing/) lists the real commands. The ownership suite exercises filesystem coordination only; repository and documentation tests do not establish runtime or platform support. The Windows file-symlink fixture requires a separate explicit CI invocation, not just a passing default suite.
 
 ## Design direction, not working features
 
 The Rust modular monolith, native/managed/external providers, durable execution, SQLite ownership, library management, self-hosted delivery and device synchronisation are architectural direction.
 
-Beyond those core rules and draft DTOs, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. No downloader, managed component manager, database kernel, public endpoint or integration is advertised as working.
+Beyond those core rules, draft DTOs and filesystem ownership, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. The guard does not certify permissions, network filesystems or database durability. No downloader, managed component manager, database kernel, public endpoint or integration is advertised as working.
 
 ## Still evidence-gated
 

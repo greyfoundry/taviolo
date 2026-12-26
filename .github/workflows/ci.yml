@@ -44,6 +44,39 @@ jobs:
           cargo test --workspace --doc --locked --offline
           test "$(cargo tree -p taviolo-core --prefix none --locked --offline | wc -l)" -eq 1
 
+  runtime-ownership:
+    name: Runtime ownership (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the active pinned toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Fetch the locked graph
+        run: cargo fetch --locked
+      - name: Lint the actual platform code
+        run: cargo clippy -p taviolo-runtime --all-targets --locked --offline -- -D warnings
+      - name: Test state ownership and rustdoc
+        run: cargo test -p taviolo-runtime --locked --offline
+      - name: Require the Windows file-symlink rejection fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cases = cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@($cases | Where-Object { $_ -eq 'windows_file_symlink_is_rejected: test' }).Count -ne 1) {
+            throw 'Expected exactly one Windows file-symlink test'
+          }
+          cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected
+          exit $LASTEXITCODE
+
   workflow-security:
     name: Workflow security
     runs-on: ubuntu-latest

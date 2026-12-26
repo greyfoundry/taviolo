@@ -30,7 +30,12 @@ test("workflows use bounded hosted jobs and unprivileged triggers", () => {
     }
     assert.equal(workflow.permissions.contents, "read", `${file}: default token scope`);
     for (const [name, job] of Object.entries(workflow.jobs)) {
-      assert.equal(job["runs-on"], "ubuntu-latest", `${file}/${name}: runner`);
+      if (file === "ci.yml" && name === "runtime-ownership") {
+        assert.equal(job["runs-on"], "${{ matrix.os }}", `${file}/${name}: runner`);
+        assert.deepEqual(job.strategy.matrix.os, ["ubuntu-latest", "windows-latest"]);
+      } else {
+        assert.equal(job["runs-on"], "ubuntu-latest", `${file}/${name}: runner`);
+      }
       assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30, `${file}/${name}: timeout`);
       for (const [scope, permission] of Object.entries(job.permissions ?? {})) {
         if (permission !== "write") continue;
@@ -121,4 +126,43 @@ test("CodeQL scans actual Rust sources alongside Actions and JavaScript", () => 
   for (const name of ["actions", "javascript-typescript", "rust"]) {
     assert.ok(language.includes(name), `${name}: missing analysis`);
   }
+});
+
+test("runtime ownership has exact platform and mandatory Windows link gates", () => {
+  const workflow = new Map(workflows()).get("ci.yml");
+  assert.ok(Object.hasOwn(workflow.on, "pull_request"));
+  assert.ok(!workflow.on.pull_request?.paths);
+  const job = workflow.jobs["runtime-ownership"];
+  assert.ok(job, "runtime-ownership job is missing");
+  assert.equal(job.if, undefined);
+  assert.equal(job["runs-on"], "${{ matrix.os }}");
+  assert.deepEqual(job.strategy, {
+    "fail-fast": false,
+    matrix: { os: ["ubuntu-latest", "windows-latest"] },
+  });
+  assert.equal(job["timeout-minutes"], 15);
+  assert.equal(job["continue-on-error"], undefined);
+  assert.equal(job.environment, undefined);
+  assert.ok(Object.values(job.permissions ?? {}).every(value => value === "read"));
+  const commands = job.steps.map(step => step.run ?? "").join("\n");
+  assert.ok(commands.includes("rustup toolchain install --no-self-update"));
+  assert.ok(commands.includes("cargo fetch --locked"));
+  assert.ok(commands.indexOf("cargo fetch --locked") < commands.indexOf("cargo clippy"));
+  assert.ok(commands.includes("cargo clippy -p taviolo-runtime --all-targets --locked --offline -- -D warnings"));
+  assert.ok(commands.includes("cargo test -p taviolo-runtime --locked --offline"));
+  const link = job.steps.find(step => step.name === "Require the Windows file-symlink rejection fixture");
+  assert.equal(link?.if, "runner.os == 'Windows'");
+  assert.equal(link.shell, "pwsh");
+  const command = "cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected";
+  assert.equal(link.run, [
+    `$cases = ${command} --list`,
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "if (@($cases | Where-Object { $_ -eq 'windows_file_symlink_is_rejected: test' }).Count -ne 1) {",
+    "  throw 'Expected exactly one Windows file-symlink test'",
+    "}",
+    command,
+    "exit $LASTEXITCODE",
+    "",
+  ].join("\n"));
+  assert.ok(job.steps.every(step => step["continue-on-error"] === undefined));
 });
