@@ -48,7 +48,7 @@ cargo test -p taviolo-runtime --lib persistence::sqlite::tests --locked --offlin
 
 Injected cases cover acquisition-before-open, an abandoned result receiver, confirmed release and fail-closed retention after open/close failure or unwind. Every attempted connection needs its own close acknowledgement; unconfirmed success is also rejected. Retained-lock cases run only in isolated children: parents observe the typed failure and contention while the child stays alive, then kill/reap it and reacquire.
 
-The same controller now hosts production preparation. An additional real-policy-error case verifies awaited SQLx closure and reacquisition; fake acknowledgements remain explicitly separate from those native operations.
+The same controller hosts preparation and trusted-local authority operations. Real-policy-error and committed-authority cases verify awaited SQLx closure/reacquisition, including an abandoned result receiver. Fake acknowledgements remain explicitly separate from those native operations.
 
 ## Public preparation and migrations
 
@@ -60,13 +60,25 @@ Sixteen ordinary bootstrap cases cover the report and real identity/ledger, idem
 
 The ignored `bootstrap_child` is IPC plumbing explicitly executed by the ordinary parents. The writer fixture deliberately bypasses authority to inject SQLite contention; a separate contender must return a classified busy source within the parent process deadline, confirm closure and reacquire authority before reporting. No sleep-based timing or millisecond performance SLO is asserted.
 
-Adjacent migration unit tests use the same private preparation path with test-owned histories: invalid manifests, changed embedded checksums, missing applied prefixes and failed second migration rollback/reopen followed by corrected recovery. These do not add a public arbitrary-SQL interface, domain schema, backup/restore or power-loss proof.
+Adjacent migration unit tests use the same preparation path with test-owned histories: invalid manifests, changed embedded checksums, missing applied prefixes and failed next-migration rollback/reopen followed by corrected recovery. Actual v1-to-v2 upgrade preserves the first checksum; older manifests refuse the new version. These do not add a public arbitrary-SQL interface, backup/restore or power-loss proof.
+
+## Trusted-local authority
+
+```sh
+cargo test -p taviolo-runtime --test local_authority --locked --offline
+```
+
+Eighteen ordinary cases cover durable keyed provisioning/retry, multiple principals/libraries, exact action/scope/operator checks, idempotent revoke without regrant, current-only reads/revokes, v1 upgrade, foreign/dirty/future history refusal, source-free diagnostics, actual statement/commit failures and full rollback, ID exhaustion/non-reuse, strict schema/FK/key constraints and independent-process restart/revocation.
+
+`local_authority_child` is explicitly invoked by ordinary parents, not silently skipped behavior. Each child has a 20-second parent deadline with kill/reap cleanup, and its result must show exactly one passing fixture. A malformed real database proves failed-open retained ownership until that process exits. The private owner unit case pauses a real committed operation before close and verifies contention even if its receiver is abandoned.
+
+These tests use the actual public/shared production paths. They do not authenticate client-supplied principals, authorize an effect after the check, certify restored/cloned ID history or establish a supported-platform/durability claim.
 
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
 
-The owner-lifecycle and bootstrap tests likewise invoke their ignored child entries explicitly. Do not run every ignored case indiscriminately: children require parent-owned fixtures and IPC setup.
+The owner-lifecycle, bootstrap and local-authority tests likewise invoke their ignored child entries explicitly. Do not run every ignored case indiscriminately: children require parent-owned fixtures and IPC setup.
 
 ## Mandatory Windows file-link gate
 
