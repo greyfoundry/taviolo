@@ -367,6 +367,16 @@ pub struct SessionService {
     context: Arc<()>,
 }
 impl SessionService {
+    /// Minimal local-password discovery, not remote provisioning or account inventory.
+    ///
+    /// # Errors
+    /// Current-state failures return fixed diagnostics.
+    pub async fn password_setup_needed(&self) -> Result<bool, SessionError> {
+        self.credentials
+            .password_setup_needed()
+            .await
+            .map_err(Into::into)
+    }
     /// Selects a fixed lifetime of whole seconds in 1..=30days; no idle renewal.
     ///
     /// # Errors

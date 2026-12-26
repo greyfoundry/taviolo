@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Taviolo draft wire components",
-    "description": "Draft response components only. No endpoints or stable API contract.",
+    "description": "Draft wire components only. No endpoint definitions or stable API contract.",
     "version": "0.1.0"
   },
   "paths": {},
@@ -29,6 +29,13 @@
               "type": "string"
             },
             "description": "Open vocabulary so future capability names do not break older clients."
+          },
+          "local_password_setup_needed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Local operator password setup is needed; never an invitation to remote setup."
           }
         }
       },
@@ -63,6 +70,52 @@
           "type": {
             "type": "string",
             "description": "Problem type identifier, serialised as the standard `type` member."
+          }
+        }
+      },
+      "SessionLogin": {
+        "type": "object",
+        "description": "Strict bounded login request. Bounds use UTF-8 bytes; syntax is checked by runtime.",
+        "required": [
+          "login_name",
+          "password"
+        ],
+        "properties": {
+          "login_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The runtime accepts at most1024 UTF-8 bytes, including decoded escapes.",
+            "writeOnly": true,
+            "maxLength": 1024,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "SessionStatus": {
+        "type": "object",
+        "description": "Browser session observation, containing no bearer or principal inventory.",
+        "required": [
+          "authenticated"
+        ],
+        "properties": {
+          "authenticated": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fixed server UTC expiration in Unix seconds, present only when authenticated.",
+            "maximum": 253402300799,
+            "minimum": 0
           }
         }
       }

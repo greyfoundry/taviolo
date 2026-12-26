@@ -73,7 +73,7 @@ fn schema_exports_only_real_draft_components_and_no_endpoints() {
     let schemas = schema["components"]["schemas"].as_object().unwrap();
     assert_eq!(
         schemas.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["Capabilities", "Problem"]
+        ["Capabilities", "Problem", "SessionLogin", "SessionStatus"]
     );
     assert_eq!(schema["paths"], json!({}));
     assert!(schema.get("servers").is_none());

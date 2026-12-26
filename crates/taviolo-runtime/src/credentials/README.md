@@ -18,7 +18,7 @@ Only the current verifier is retained in logical credential records. Old SQLite 
 
 Credential changes require current prepared database version 5 and use the existing acknowledged-close owner boundary. They never initialize/migrate state implicitly or alter resource grants. Lost output can follow commit: inspect the current revision before choosing recovery; automatically advancing an expected revision is a new reset, not a retry. Fixed errors retain no passwords, handles, PHC strings, SQL or raw sources.
 
-The [offline commands](../../../taviolo/README.md#local-password-administration) set/revoke/inspect under existing OS authority, accepting passwords from bounded piped stdin only. No password belongs in argv, configuration, manifests, job records or logs. Network login transport, CSRF/TLS, remote abuse controls, device/API credentials and scoped external-provider references are not implemented by this module.
+The [offline commands](../../../taviolo/README.md#local-password-administration) set/revoke/inspect under existing OS authority, accepting passwords from bounded piped stdin only. No password belongs in argv, configuration, manifests, job records or logs. TLS/listener composition, complete remote abuse controls, device/API credentials and scoped external-provider references are not implemented by this module.
 
 ## Native authenticated sessions
 

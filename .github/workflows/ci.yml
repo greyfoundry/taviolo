@@ -69,6 +69,8 @@ jobs:
         run: cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
       - name: Test offline composition
         run: cargo test -p taviolo --locked --offline
+      - name: Test API wire inputs and schemas
+        run: cargo test -p taviolo-api --locked --offline
       - name: Require the Windows file-symlink rejection fixture
         if: runner.os == 'Windows'
         shell: pwsh

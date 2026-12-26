@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 utoipa.workspace = true
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 serde_json.workspace = true

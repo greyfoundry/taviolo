@@ -28,7 +28,9 @@ The [contributor guide](../developers/contributing/) lists the real commands. Ru
 
 Preparation returns copied observations, not a live connection or pool. Unconfirmed establishment/closure or worker unwind can retain authority until process exit; restart rather than deleting state files. SQLx 0.9.1 uses compatible `libsqlite3-sys` 0.40.0 with bundled SQLite 3.54.1, not the incompatible newer 0.41.0 native line. These checks are not power-loss, backup/restore or supported-platform certification.
 
-- Native authenticated sessions through `SessionService`: persisted login/restore/logout, absolute expiry, current credential-generation and scoped-grant checks. Stale requests cannot recreate logged-out sessions; bounded maintenance preserves active sessions. Database5 preserves existing credentials/history. Browser transport and device/API authentication remain separate work.
+- Native authenticated sessions through `SessionService`: persisted login/restore/logout, absolute expiry, current credential-generation and scoped-grant checks. Stale requests cannot recreate logged-out sessions; bounded maintenance preserves active sessions. Database5 preserves existing credentials/history. Browser mapping is implemented separately; TLS hosting and device/API authentication remain separate work.
+
+- Browser session HTTP mapping through `BrowserAuth`: discovery/login/status/logout consume native sessions with explicit origin/authority/secure-cookie policy, global admission, bounded body reads and fixed error metadata. Actual router tests run in-process; TLS/listener hosting and real browser enforcement remain separate gates.
 
 ## Design direction, not working features
 

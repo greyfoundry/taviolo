@@ -1,8 +1,10 @@
 # API v1 models
 
-Initial draft response models for a future first public API major:
+Draft wire models for a future first public API major:
 
-- `Capabilities`: represented API major and open capability-name list.
+- `Capabilities`: represented API major, open capability-name list and optional local-password setup signal.
 - `Problem`: standard `type` member with title/status and code/request-id extensions.
+- `SessionLogin`: strict request with bounded owned login/password inputs and redacted Debug; decoded byte bounds precede runtime syntax/authentication checks.
+- `SessionStatus`: authenticated state and optional fixed expiry, with no bearer or principal inventory.
 
-Serde tolerates additive response fields while rejecting missing required fields and invalid representations. Semantic version/status/text validation and request authority belong to actual runtime operations. These DTOs are not request commands or evidence of implemented endpoints. Compatibility review is required before stability is promised.
+Serde tolerates additive response fields while rejecting missing required fields and invalid representations. Login requests reject additional and duplicate fields. Semantic version/status/text validation and request authority belong to actual runtime operations. The [browser transport](../../../taviolo-runtime/src/http/README.md) consumes the session DTOs; the component schema declares no routes or stable API compatibility promise.

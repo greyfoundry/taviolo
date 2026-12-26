@@ -3,13 +3,13 @@ title: API reference strategy
 description: Where future OpenAPI and rustdoc inputs belong and when authoritative generated references will be enabled.
 ---
 
-There are **no implemented API endpoints or complete endpoint contract yet**. Initial core/API crates have locally generated rustdoc, but no hosted package reference. This page defines the integration boundary; it is not an endpoint reference.
+Browser session routes are implemented and tested in-process through the runtime's `BrowserAuth` mapping. TLS/listener composition and a complete hosted endpoint contract remain separate work. Core/API crates have locally generated rustdoc, but no hosted package reference. This page defines the reference integration boundary.
 
 ## OpenAPI and Scalar
 
 Versioned wire DTOs/schema belong to `crates/taviolo-api/`. Runtime routing and transport mapping belong to `crates/taviolo-runtime/src/http/`. Reviewed generated artifacts belong to `contracts/openapi/`.
 
-The current `v1-components.json` snapshot contains only draft `Capabilities` and `Problem` response schemas. It has no routes or stability guarantee. Generate and check it from the repository root after fetching locked dependencies:
+The current `v1-components.json` snapshot contains draft `Capabilities`, `Problem`, `SessionStatus` and strict `SessionLogin` schemas. It has no routes or stability guarantee. Generate and check it from the repository root after fetching locked dependencies:
 
 ```sh
 cargo run -p taviolo-api --example schema --locked --offline > contracts/openapi/v1-components.json
