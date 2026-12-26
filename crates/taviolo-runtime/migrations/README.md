@@ -19,3 +19,5 @@ Each migration and its essential ledger entry share a transaction. Earlier commi
 Never edit applied migration SQL or ledger checksums as an upgrade/repair strategy. No downgrade, restore procedure, operator-data deletion or power-loss guarantee is introduced.
 
 Current database version is 4; bootstrap configuration and stored profile values each use their independent version 1. Actual v1/v2 stores upgrade without changing earlier migration bytes/history. Older manifests refuse unknown later versions rather than downgrading them. Profile reads/writes require current history and do not perform upgrades themselves. Never delete receipts or reset `sqlite_sequence` to manufacture an upgrade/retry.
+
+Migration 5 adds immutable native authenticated session bindings with absolute expiry, retaining migrations 1-4 and existing credential records unchanged. Session operations require current prepared state; only explicit preparation migrates it.

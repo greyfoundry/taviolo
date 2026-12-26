@@ -14,6 +14,9 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-toki
 tokio = { version = "=1.55.0", default-features = false, features = ["rt", "sync"] }
 password-auth = { version = "=2.0.0", default-features = false, features = ["argon2"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+tower-sessions-core = { version = "=0.15.0", default-features = false }
+async-trait = "=0.1.92"
+time = { version = "=0.3.55", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.192"

@@ -4,6 +4,7 @@
 //! network endpoint or later resource permission is created by verification.
 
 mod password_work;
+pub mod sessions;
 use crate::persistence::store::{RequestError, StoreClient, StoreError, StoreOwner};
 use password_work::PasswordWork;
 use std::fmt;
