@@ -5,6 +5,8 @@ description: Taviolo's intended modular boundaries, capability providers, data o
 
 Taviolo's intended architecture is **one authoritative Rust modular monolith**, with independently replaceable clients. The application is not implemented yet; this page states the boundaries implementation must preserve.
 
+The [runtime and worker coordination ADR](../decisions/runtime-and-coordination/) records the current Rust production choice, resource ownership and conditions for reconsidering a BEAM component.
+
 ## Four responsibility seams
 
 - **`taviolo-core`:** framework-independent domain types, invariants, authority, policy and application operations.
