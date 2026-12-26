@@ -61,8 +61,9 @@ impl OwnershipError {
 /// audit or repair permissions, certify network filesystems, detect arbitrary
 /// hard links or protect against a process bypassing the ownership protocol.
 ///
-/// Dropping the guard closes its handle and releases ownership. The persistent
-/// `instance.lock` file is never deleted, replaced or interpreted as a PID file.
+/// Dropping the guard closes its handle, explicitly unlocking first on Unix so
+/// a descriptor inherited during process spawning cannot prolong ownership.
+/// The persistent `instance.lock` file is never deleted or treated as a PID file.
 /// Keep the guard alive until every associated state-store user has closed.
 ///
 /// The guard cannot be cloned:
@@ -89,6 +90,14 @@ impl OwnershipError {
 pub struct StateAuthority {
     _lock: File,
     root: PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for StateAuthority {
+    fn drop(&mut self) {
+        // fork can share the file description until exec; close remains fallback.
+        let _ = self._lock.unlock();
+    }
 }
 
 impl StateAuthority {
@@ -157,6 +166,25 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn guard_drop_releases_a_duplicated_open_file_description() {
+        let root = tempfile::tempdir().unwrap();
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        // Models the shared file description inherited between fork and exec.
+        let inherited = guard._lock.try_clone().unwrap();
+        drop(guard);
+        let next = StateAuthority::try_acquire(root.path())
+            .expect("an inherited description must not prolong dropped ownership");
+        drop(inherited);
+        assert!(matches!(
+            StateAuthority::try_acquire(root.path()),
+            Err(OwnershipError::AlreadyOwned)
+        ));
+        drop(next);
+        let _last = StateAuthority::try_acquire(root.path()).unwrap();
+    }
 
     #[test]
     fn only_actual_contention_becomes_already_owned() {
