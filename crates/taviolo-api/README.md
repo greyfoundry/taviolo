@@ -2,7 +2,9 @@
 
 Owns versioned wire DTOs, problem details, capabilities and schema generation.
 
-The initial `v1` module contains draft `Capabilities` and `Problem` response DTOs. Unknown response fields and capability names are tolerated; required fields and integer representations are checked by Serde. Runtime authority and semantic HTTP validation are not implemented by deserialisation.
+The `v1` module contains draft `Capabilities`, `Problem` and `SessionStatus` responses plus the strict `SessionLogin` request. Unknown response fields and capability names are tolerated; requests reject unknown/duplicate fields and bound decoded UTF-8 inputs. Runtime authority and semantic HTTP validation are separate from deserialisation.
+
+Password request values use an owned zeroizing wrapper with redacted Debug and no Clone/Display/serialization. Explicit byte transfer moves the allocation into the recipient's secret boundary. This does not erase transport/parser/caller copies or cover process abort. The optional discovery setup flag reveals no account names or counts. Runtime [browser mapping](../taviolo-runtime/src/http/README.md) consumes these independent DTOs.
 
 Does not depend on core domain types, database rows, runtime authority or transport frameworks. No endpoints or stable API major are declared.
 

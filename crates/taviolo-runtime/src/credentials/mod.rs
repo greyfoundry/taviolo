@@ -258,6 +258,7 @@ pub(crate) struct Candidate {
     pub verifier: Verifier,
 }
 pub(crate) enum CredentialOperation {
+    AnyActive,
     Set {
         principal: i64,
         name: LoginName,
@@ -280,6 +281,7 @@ pub(crate) enum CredentialOperation {
     },
 }
 pub(crate) enum CredentialOutcome {
+    ActivePresent(bool),
     Status(Option<CredentialStatus>),
     Candidate(Option<Candidate>),
     Confirmed(bool),
@@ -310,6 +312,21 @@ pub struct CredentialService {
     after_verify: Arc<std::sync::Mutex<Option<VerifyCheckpoint>>>,
 }
 impl CredentialService {
+    /// Reports only whether local operator password setup/recovery is required.
+    /// This privileged discovery observation reveals no account names or counts.
+    ///
+    /// # Errors
+    /// Unavailable/current-state failures deny; no implicit setup is performed.
+    pub async fn password_setup_needed(&self) -> Result<bool, CredentialError> {
+        match self
+            .store
+            .credentials(CredentialOperation::AnyActive)
+            .await?
+        {
+            CredentialOutcome::ActivePresent(active) => Ok(!active),
+            _ => Err(CredentialError::Integrity),
+        }
+    }
     /// Creates a shared 1..=16 worker budget and an unusable dummy verifier.
     /// This synchronous startup performs hashing; async hosts need a blocking
     /// startup boundary. No real account/password is created by this method.

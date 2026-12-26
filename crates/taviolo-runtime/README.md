@@ -16,7 +16,7 @@ SQLx 0.9.1 uses bundled SQLite 3.54.1 through compatible `libsqlite3-sys` 0.40.0
 
 [`credentials::CredentialService`](src/credentials/README.md) binds local password verifiers to existing principals, performs bounded password work outside SQLite and rechecks active credential revisions after successful verification. Reset/revoke/re-enable cannot reuse an older verified observation. The offline CLI sets/revokes/inspects using bounded piped password input and value-free diagnostics. Database version 5 preserves prior state/history; no default account or password is created.
 
-Native authenticated sessions are implemented through the [session service](src/credentials/README.md#native-authenticated-sessions): persisted absolute expiry, checked credential generations, logout without stale-save resurrection and current scoped permission checks. Browser transport and device/API credentials remain separate work.
+Native authenticated sessions are implemented through the [session service](src/credentials/README.md#native-authenticated-sessions): persisted absolute expiry, checked credential generations, logout without stale-save resurrection and current scoped permission checks. Browser route mapping is implemented separately; TLS hosting and device/API credentials remain separate work.
 
 Catalogue/job repositories, a durable execution kernel, server, network login/session/device/API access and external adapters remain future work. Local IDs/grants alone do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
@@ -31,3 +31,5 @@ cargo test -p taviolo-runtime --locked --offline
 ```
 
 The default command includes unit tests, integration tests and compile-fail rustdoc examples. See [test fixtures](tests/README.md) for process coordination and the mandatory additional Windows file-symlink command.
+
+[http::BrowserAuth](src/http/README.md) provides actual in-process browser session routes over the native service and independent API DTOs. It enforces origin/authority/cookie/body/admission boundaries and safe problem responses. It binds no listener and trusts no forwarding headers; explicit TLS/proxy hosting, device/API credentials and external secrets remain separate work.

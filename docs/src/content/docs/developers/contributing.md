@@ -183,6 +183,10 @@ The actual fixtures include synthetic stored-format compatibility, binding/trans
 
 Run `cargo test -p taviolo-runtime --test local_sessions --locked --offline` and the runtime unit suite. `SessionService` consumes maintained library session identity/lifecycle APIs through the existing owned store. Actual fixtures cover persistence, password-reset/revocation invalidation, independent logout/save races, absolute expiry, current grants, bounded retention/maintenance, collision handling, immutable bindings and fixed statement/deferred-commit errors. Migration5 preserves credentials and migrations1-4. The native interface needs no loopback HTTP; cookie/CSRF/TLS, remote abuse controls and device/API access remain separate gates. See [session semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/credentials/README.md#native-authenticated-sessions).
 
+## Browser session transport
+
+Run `cargo test -p taviolo-runtime --test browser_auth --locked --offline`, the runtime HTTP unit fixtures and the API session/wire suites. `BrowserAuth` drives real native login/cookie replay/logout, discovery, reset/revocation/expiry and safe storage errors through an in-process router. Fixtures cover origin/custom-header/Host/proxy/JSON/body limits and clone-shared rate/concurrency admission; maintained fake clocks and Tokio paused time avoid timing sleeps. Regenerate/review component schemas after DTO changes. Cookie debug sensitivity and fixed metadata protect diagnostics; actual TLS/listener and real-browser qualification remain separate gates. See [browser mapping contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/http/README.md).
+
 ## Keep changes reviewable
 
 Run the relevant lint, tests and build before a commit. Add repeatable tests for new behaviour and error paths. Record actual results; do not infer runtime compatibility from dependency names or directory placeholders.

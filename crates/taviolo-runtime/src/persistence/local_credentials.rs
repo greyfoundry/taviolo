@@ -23,6 +23,10 @@ pub(super) async fn apply(
     operation: CredentialOperation,
 ) -> Result<CredentialOutcome, CredentialError> {
     match operation {
+        CredentialOperation::AnyActive => {
+            let active = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_password_credentials WHERE hash_schema=1 AND password_hash IS NOT NULL)").fetch_one(connection).await?;
+            Ok(CredentialOutcome::ActivePresent(active))
+        }
         CredentialOperation::Find { name } => {
             let row: Option<(i64, i64, i64, String)> = sqlx::query_as("SELECT principal_id, revision, hash_schema, password_hash FROM local_password_credentials WHERE login_name=? AND password_hash IS NOT NULL")
                 .bind(&name.0).fetch_optional(connection).await?;

@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod session;
 
 /// Capability response shape; no endpoint or capability is implemented by it.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -15,6 +16,9 @@ pub struct Capabilities {
     pub api_major: u16,
     /// Open vocabulary so future capability names do not break older clients.
     pub capabilities: Vec<String>,
+    /// Local operator password setup is needed; never an invitation to remote setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_password_setup_needed: Option<bool>,
 }
 
 /// Draft problem-details response, including diagnostic extension fields.
