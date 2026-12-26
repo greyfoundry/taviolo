@@ -1,8 +1,8 @@
 //! Installation-owned local state with bounded, typed asynchronous requests.
 //!
 //! This interface is privileged in-process composition, not authentication.
-//! Requests finish after their SQLite connections close; the installation root
-//! stays owned until shutdown. All paths require an already-current database.
+//! Requests acknowledge typed operations on one owned connection; final native
+//! closure and root release are acknowledged by shutdown. State must be current.
 
 use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
@@ -78,7 +78,7 @@ pub enum RequestError<E> {
     Busy,
     /// Admission or result delivery is unavailable; inspect/retry the same tuple.
     Unavailable,
-    /// The domain operation failed after acknowledged connection closure.
+    /// The domain operation failed; uncertainty requires connection replacement.
     Operation(E),
     /// Connection closure was unconfirmed; restart the process before retrying.
     ShutdownUnconfirmed,
@@ -401,6 +401,7 @@ pub(super) struct NativeProbe {
 #[cfg(test)]
 pub(super) enum ProbeMode {
     Close,
+    FailNextCommit,
     Panic,
     Unconfirmed,
 }
