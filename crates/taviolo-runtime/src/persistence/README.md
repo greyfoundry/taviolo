@@ -48,6 +48,18 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 2 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Authentication, sessions, scoped credentials, profile revisions and effect-time authorization remain separate work.
+Database version 3 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Authentication, sessions, scoped credentials and effect-time authorization remain separate work.
+
+## Immutable local profile revisions
+
+`local_profiles::revise_local_profile(root, library, &ProfileKey, expected_revision, parallelism)` stores one nonzero 16-bit desired parallelism value per immutable revision. A chain belongs to one existing library and case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`. Keys have redacted Debug; local IDs and names are storage selectors, not authenticated caller claims.
+
+Zero expects a previously absent chain; an edit targets exactly `expected_revision + 1`. The expected revision must fit below the signed 64-bit maximum. Inside one immediate transaction, an identical existing target returns its original snapshot even after later edits. Different target contents, stale heads or gaps conflict without replacing history. A new edit uses the observed head, even if its desired value repeats an older value. The schema also rejects updates, deletes, replacement and nonsequential inserts.
+
+`explain_local_profile(root, library, &key, revision, explicit_parallelism, operator_ceiling)` selects an exact positive revision. Core policy chooses the explicit replacement or stored value and checks the **current** ceiling without clamping. An old stored value can exceed a tightened ceiling; a valid explicit replacement may fit. Explanation returns the stored snapshot, effective value, source and current ceiling. It is copied data after closure, not permission, a reservation or concurrency enforcement.
+
+Both APIs require an existing fully current database and exclusive ownership. They do not create or migrate state; use explicit preparation first. Missing exact selections return `NotFound`; invalid IDs/revision bounds and known scalar-policy failures are rejected before state I/O. `ProfileStoreError` retains no key/path/SQL or underlying source chain. Statement failures roll back, commit/rollback uncertainty returns `OutcomeUnknown`, and unconfirmed closure retains ownership until process exit. After any required restart, retry the **same library/key/expected revision and complete desired value**. Advancing the expected revision is a new edit, not recovery from lost output.
+
+Database migration 3 introduces profile schema 1 while preserving migrations 1/2. The [offline CLI](../../../taviolo/README.md) exposes explicit revision and explanation commands using the current configuration ceiling. This bounded runtime API does not add inheritance, presets, remote authorization, secrets, live execution or profile deletion.
 
 See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.

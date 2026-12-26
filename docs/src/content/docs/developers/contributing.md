@@ -104,13 +104,28 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 2 is independent of bootstrap JSON version 1.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 3 is independent of bootstrap JSON version 1.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
 Eighteen ordinary runtime authority cases cover exact scope/action/revoke boundaries, retries/restart, constraints, ID exhaustion, v1 upgrade/refusal and actual statement/commit rollback. The additional CLI suite has nine portable cases plus native non-text-key rejection on each OS. Unit tests also verify ownership through a real committed operation with an abandoned waiter and same-key recovery after output rejection. Full existing CI commands include these suites; no new check contexts or privileges are added.
 
-No server, remote authentication/session/credential subsystem, persisted profiles, live database pool, restore/incarnation safety or supported-platform claim follows from these operations. See [authority policy and failure semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#trusted-local-authority).
+No server, remote authentication/session/credential subsystem, live database pool, restore/incarnation safety or supported-platform claim follows from these operations. See [authority policy and failure semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#trusted-local-authority).
+
+## Immutable local profiles
+
+```sh
+cargo test -p taviolo-runtime --test local_profiles --locked --offline
+cargo test -p taviolo --test local_profile_commands --locked --offline
+cargo run -p taviolo --locked --offline -- revise-local-profile --config operator.json --library 1 --profile-key normal --expected-revision 0 --parallelism 3
+cargo run -p taviolo --locked --offline -- explain-local-profile --config operator.json --library 1 --profile-key normal --revision 1 --parallelism 2
+```
+
+Runtime can append immutable library-scoped parallelism revisions and explain an exact revision against a currently supplied ceiling. Identical retry returns the addressed snapshot even after later edits; stale/gapped edits and changed target contents conflict. An explicit explanation value replaces the stored preference without changing history or silently clamping. Both APIs require an existing current database; explicit preparation upgrades to database3 while preserving migrations1/2, and profile values retain independent schema1.
+
+Use the actual library handle returned by provisioning; `1` is illustrative. CLI numbers must be canonical ASCII decimal without signs, whitespace or leading zeros. Only expected revision0 is valid as zero; other IDs/revisions and parallelism must be positive within local storage bounds. Malformed syntax returns2, invalid values/operation failures1, and success0. Paths and profile keys never print; explanations read the ceiling from the current validated configuration, not stored history. A failed output write can follow commit: after any required restart, retry the same expected revision and complete desired contents rather than advancing to a new edit.
+
+Thirteen ordinary runtime cases exercise replay, exact selections, bounds, policy, statement rollback, failed commit, immutable schema constraints and explicit v2 upgrade with preserved earlier checksums/data. The CLI suite adds ten portable cases plus native non-text-key/numeric rejection on each OS; output-rejection unit coverage includes recovery after a later edit. The shared owner fixture checks real committed-profile closure with an abandoned waiter. These are trusted-local APIs, not remote authentication; presets/inheritance and execution enforcement remain future work. See [profile API and recovery semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
 
 ## Documentation development
 

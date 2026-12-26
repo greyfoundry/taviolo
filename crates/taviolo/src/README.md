@@ -2,4 +2,6 @@
 
 `main.rs` parses native OS arguments for help, `check-config`, `prepare-state` and `provision-local-scope --config <path> --request-key <key>`. It delegates loading/preparation/provisioning to runtime, prints only safe Display diagnostics/copied observations and chooses explicit exit statuses. Configuration paths remain native; retry keys must be supported ASCII without lossy conversion.
 
+`revise-local-profile` and `explain-local-profile` add explicit library/key/revision selection and canonical decimal arguments. Runtime owns immutable history and current-ceiling policy; explanation obtains that ceiling from the current validated configuration. Values/keys are validated before loading where possible. Output rejection after commit must retry the same target and contents. These commands add no direct core/SQLx dependency or remote authority boundary.
+
 No listener, raw SQL/connection handling, second settings authority or scheduler belongs here. Business policy stays in core and effects in runtime.
