@@ -4,4 +4,4 @@ packages:
 
 overrides:
   # GHSA-238p-pmpm-9mq7. Remove when the parent accepts a patched renderer.
-  micromark-extension-math@3.1.0>katex: 0.19.1
+  micromark-extension-math@3.1.0>katex: 0.19.2
