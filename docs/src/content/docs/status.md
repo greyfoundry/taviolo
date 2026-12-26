@@ -9,6 +9,7 @@ Taviolo is in **foundation development**. There is no released content applicati
 
 - Public monorepo with documented ownership boundaries.
 - Repeatable repository checks, lint and tests.
+- Original code and documentation under Apache 2.0, with Greyfoundry/original-source attribution in the project's notice and explicit contribution terms. Third-party licences remain separate.
 - GitHub Actions validation, workflow-security auditing, dependency review and CodeQL for actual JavaScript/Actions sources.
 - Dependency update configuration and vulnerability reporting guidance.
 - This independent Astro/Starlight documentation application, with local static search and light/dark navigation.
@@ -38,7 +39,6 @@ Beyond those core rules, draft DTOs, ownership, preparation, trusted-local autho
 - Clean-machine and complete offline installation.
 - Native BitTorrent versus managed or external transfer providers.
 - Process/network containment, crash recovery, storage durability and physical-device offline behaviour.
-- Original-code licensing and contribution/distribution terms.
 
 There is no supported-platform or integration-compatibility matrix yet. A successful documentation build does not establish one.
 
