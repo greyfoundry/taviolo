@@ -166,3 +166,27 @@ test("runtime ownership has exact platform and mandatory Windows link gates", ()
   ].join("\n"));
   assert.ok(job.steps.every(step => step["continue-on-error"] === undefined));
 });
+
+test("runtime CI cannot narrow away native, bootstrap or owner lifecycle tests", () => {
+  const workflow = new Map(workflows()).get("ci.yml");
+  const job = workflow.jobs["runtime-ownership"];
+  const command = "cargo test -p taviolo-runtime --locked --offline";
+  const assertCompleteSuite = (candidate) => {
+    const step = candidate.steps.find(step => step.run?.trim() === command);
+    assert.ok(step, "runtime CI must run the complete package suite");
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  };
+  assertCompleteSuite(job);
+  for (const filter of [
+    " --test sqlite_contract",
+    " --test database_bootstrap",
+    " --test state_authority",
+    " --lib",
+    " -- --ignored",
+  ]) {
+    const narrowed = structuredClone(job);
+    narrowed.steps.find(step => step.run?.trim() === command).run += filter;
+    assert.throws(() => assertCompleteSuite(narrowed), /complete package suite/, filter);
+  }
+});
