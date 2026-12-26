@@ -8,10 +8,12 @@ Additional Unix cases use a non-UTF8 filename and an explicit source symlink. Th
 
 `local_profile_commands.rs` adds ten portable actual-binary cases for immutable retry after later edits/restart, library/key-case selection, conflicts/exact missing selections, current configuration ceilings and explicit replacement, grammar/ranges/keys before effects, owned/missing/unprepared roots, native relative Unicode config and real failed-open retained ownership through process exit. An additional case on each OS rejects native non-text profile keys and numeric arguments without lossy conversion.
 
-Children have a 20-second parent deadline with kill/reap cleanup on failure. They receive no stdin and emit only bounded command output. Three adjacent binary unit tests inject rejected output and require a fixed error instead of a panic; lost provisioning output must recover the same IDs, and lost profile output must recover the original revision even after a later edit.
+`local_password_commands.rs` adds eight actual-binary cases for setup/inspect/revoke/checked re-enable across restarts, missing-state refusal, bounded piped password lines, grammar/scalars/login validation before effects, ownership, native Unicode config paths and non-text argument rejection. The command accepts no password argument, and diagnostics/metadata never echo a plaintext, login, verifier or path. Five binary units include rejected password output followed by safe inspection/conflict and terminal-input refusal without reading a secret.
+
+Existing children have a 20-second parent deadline with kill/reap cleanup; password-command children allow 30 seconds and receive bounded piped synthetic input. All emit bounded output. Lost provisioning output recovers the same IDs; lost profile output recovers the original revision even after a later edit. Lost password output can follow commit and requires inspecting current metadata instead of automatically advancing the checked revision.
 
 ```sh
 cargo test -p taviolo --locked --offline
 ```
 
-The existing runtime OS matrix also runs this complete package on Linux/Windows. These are offline composition checks, not service/authentication, host-isolation, installation or power-loss support certification.
+The existing runtime OS matrix also runs this complete package on Linux/Windows. These are offline composition checks, not network-session authentication, host-isolation, installation or power-loss support certification.

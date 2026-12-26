@@ -43,7 +43,7 @@ test("rejects symbolic-link index entries without reading their filesystem targe
 
 test("migration bytes remain LF with Windows checkout conversion", () => {
   const attributes = fs.readFileSync(new URL("../.gitattributes", import.meta.url));
-  for (const filename of ["0001_database_identity.sql", "0002_local_authority.sql", "0003_local_profiles.sql"]) {
+  for (const filename of ["0001_database_identity.sql", "0002_local_authority.sql", "0003_local_profiles.sql", "0004_password_credentials.sql"]) {
     const relative = `crates/taviolo-runtime/migrations/${filename}`;
     const migration = fs.readFileSync(new URL(`../${relative}`, import.meta.url));
     assert.equal(migration.includes(13), false, "embedded migration must use LF");

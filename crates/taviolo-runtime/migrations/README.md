@@ -8,7 +8,9 @@ One embedded forward-only format history, applied under exclusive state-director
 
 SQLx `_sqlx_migrations` is the sole version/checksum ledger, not a second `user_version` history. The manifest is embedded without runtime directory reads or macros. Versions must be positive and strictly ordered; duplicate versions, reversible/down migrations and nontransactional directives are refused.
 
-Migration SQL has an explicit LF checkout policy so embedded checksum bytes remain identical across platforms, including Windows checkouts with automatic CRLF conversion enabled. A disposable Git fixture verifies all three actual migrations and detects conversion when that policy is removed.
+`0004_password_credentials.sql` adds one current scheme-1 password verifier per existing principal, with a unique reserved case-sensitive login binding and positive checked revision. Revocation clears the logical verifier; reset/re-enable advances the revision. Constraints/triggers reject binding reassignment, deletion, replacement and revision reset/gaps. The password service generates/verifies outside SQLite and confirms active revision after verification. No plaintext password, session record, default account or resource grant is added by this migration.
+
+Migration SQL has an explicit LF checkout policy so embedded checksum bytes remain identical across platforms, including Windows checkouts with automatic CRLF conversion enabled. A disposable Git fixture verifies all four actual migrations and detects conversion when that policy is removed.
 
 Existing history is inspected read-only before write admission. Ledger admission matches the pinned SQLx definition after ASCII whitespace/case normalization with token separators retained, including constraints, and rejects extra ledger triggers/indexes. A type named `PRIMARYKEY` is not a `PRIMARY KEY` constraint. Driver updates must review this compatibility boundary. Dirty, missing, future or changed history is refused, never silently skipped or repaired.
 
@@ -16,4 +18,4 @@ Each migration and its essential ledger entry share a transaction. Earlier commi
 
 Never edit applied migration SQL or ledger checksums as an upgrade/repair strategy. No downgrade, restore procedure, operator-data deletion or power-loss guarantee is introduced.
 
-Current database version is 3; bootstrap configuration and stored profile values each use their independent version 1. Actual v1/v2 stores upgrade without changing earlier migration bytes/history. Older manifests refuse unknown later versions rather than downgrading them. Profile reads/writes require current history and do not perform upgrades themselves. Never delete receipts or reset `sqlite_sequence` to manufacture an upgrade/retry.
+Current database version is 4; bootstrap configuration and stored profile values each use their independent version 1. Actual v1/v2 stores upgrade without changing earlier migration bytes/history. Older manifests refuse unknown later versions rather than downgrading them. Profile reads/writes require current history and do not perform upgrades themselves. Never delete receipts or reset `sqlite_sequence` to manufacture an upgrade/retry.

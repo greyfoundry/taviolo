@@ -12,6 +12,7 @@ use super::local_profiles::{
     ProfileStoreError,
 };
 use super::{DatabaseError, sqlite};
+use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
 use std::fmt;
 use std::num::NonZeroU16;
 use std::path::Path;
@@ -99,6 +100,10 @@ impl<E: fmt::Display> fmt::Display for RequestError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
 
 pub(super) enum Command {
+    Credential(
+        CredentialOperation,
+        oneshot::Sender<Result<CredentialOutcome, RequestError<CredentialError>>>,
+    ),
     Authority(
         AuthorityOperation,
         oneshot::Sender<Result<AuthorityOutcome, RequestError<AuthorityError>>>,
@@ -212,6 +217,19 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    pub(crate) async fn credentials(
+        &self,
+        operation: CredentialOperation,
+    ) -> Result<CredentialOutcome, CredentialError> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Credential(operation, reply))
+            .map_err(CredentialError::from)?;
+        result
+            .await
+            .map_err(|_| CredentialError::Unavailable)?
+            .map_err(CredentialError::from)
+    }
+
     fn enqueue<E>(&self, command: Command) -> Result<(), RequestError<E>> {
         let admission = self
             .admission

@@ -104,7 +104,7 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 3 is independent of bootstrap JSON version 1.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 4 is independent of bootstrap JSON version 1.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
@@ -121,7 +121,7 @@ cargo run -p taviolo --locked --offline -- revise-local-profile --config operato
 cargo run -p taviolo --locked --offline -- explain-local-profile --config operator.json --library 1 --profile-key normal --revision 1 --parallelism 2
 ```
 
-Runtime can append immutable library-scoped parallelism revisions and explain an exact revision against a currently supplied ceiling. Identical retry returns the addressed snapshot even after later edits; stale/gapped edits and changed target contents conflict. An explicit explanation value replaces the stored preference without changing history or silently clamping. Both APIs require an existing current database; explicit preparation upgrades to database3 while preserving migrations1/2, and profile values retain independent schema1.
+Runtime can append immutable library-scoped parallelism revisions and explain an exact revision against a currently supplied ceiling. Identical retry returns the addressed snapshot even after later edits; stale/gapped edits and changed target contents conflict. An explicit explanation value replaces the stored preference without changing history or silently clamping. Both APIs require an existing current database; explicit preparation upgrades to database4 while preserving migrations1/2/3, and profile values retain independent schema1.
 
 Use the actual library handle returned by provisioning; `1` is illustrative. CLI numbers must be canonical ASCII decimal without signs, whitespace or leading zeros. Only expected revision0 is valid as zero; other IDs/revisions and parallelism must be positive within local storage bounds. Malformed syntax returns2, invalid values/operation failures1, and success0. Paths and profile keys never print; explanations read the ceiling from the current validated configuration, not stored history. A failed output write can follow commit: after any required restart, retry the same expected revision and complete desired contents rather than advancing to a new edit.
 
@@ -164,6 +164,20 @@ cargo test -p taviolo-runtime --lib persistence::store --locked --offline
 The queue is bounded: `Busy` means no admission, while `Unavailable` can follow a committed operation whose output was lost. Inspect or retry the identical key/tuple after any required restart. Unpolled requests have no effects; cancellation after admission cannot abandon SQL/close. `shutdown().await` drains admitted work and acknowledges cleanup; dropping the owner or shutdown future signals cleanup without awaiting it. Client clones cannot prolong root ownership afterward. Unconfirmed closure or panic fails closed and can retain ownership until process exit.
 
 Eight public cases and seven actual-worker unit cases cover ownership, scope/profile semantics, current-only startup, bounded admission, abandoned delivery, shutdown cancellation, native cleanup and child-isolated retention/recovery. See the [store contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#installation-owned-store). This is a prerequisite to authentication/session and durable execution work, not a runnable content server.
+
+## Local password credentials
+
+```sh
+cargo test -p taviolo-runtime --test local_credentials --locked --offline
+cargo test -p taviolo-runtime --lib credentials::tests --locked --offline
+cargo test -p taviolo --test local_password_commands --locked --offline
+```
+
+`CredentialService` binds an exact local login handle to an existing principal, hashes/verifies with maintained primitives outside the database actor and rechecks the active credential revision after successful verification. Reset/revoke/re-enable during verification invalidates the older observation; library grants remain separate. Shared service clones bound expensive work, and abandoned result delivery cannot free an active work slot prematurely. An authenticated identity observation is not a session or later effect permit.
+
+Offline `set-local-password`, `revoke-local-password` and `inspect-local-password` require current prepared database4 and existing OS authority. Set reads one bounded password line from piped stdin only, never a password argument or config field; terminal input is refused. Exact expected revisions fence changes. Lost output can follow commit: inspect current metadata before recovery rather than automatically advancing the expected revision. Success/error output omits passwords, handles, paths and verifiers.
+
+The actual fixtures include synthetic stored-format compatibility, binding/transition constraints, ignored writes, statement rollback, deferred commit failure, work cancellation/limits and password-reset/revocation/shutdown races. Migration4 preserves the first three migration checksums, principals and profiles. See [credential API and limits](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/credentials/README.md) and [offline input/recovery](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md#local-password-administration). Sessions/device/API authentication, network protections and external credential references remain separate work.
 
 ## Keep changes reviewable
 

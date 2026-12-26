@@ -29,6 +29,15 @@ pub(super) fn embedded() -> Vec<Migration> {
             SqlStr::from_static(include_str!("../../migrations/0003_local_profiles.sql")),
             false,
         ),
+        Migration::new(
+            4,
+            "password credentials".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(include_str!(
+                "../../migrations/0004_password_credentials.sql"
+            )),
+            false,
+        ),
     ]
 }
 
@@ -229,7 +238,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let identity = embedded()[0].clone();
         prepare_with(root.path(), vec![identity.clone()]).unwrap();
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 3);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -258,7 +267,7 @@ mod tests {
             prepare_with(root.path(), vec![identity]),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 3);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
     }
 
     #[test]
@@ -271,7 +280,7 @@ mod tests {
                 .schema_version,
             2
         );
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 3);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
         assert!(matches!(
             prepare_with(root.path(), old_history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(3)))
@@ -280,13 +289,74 @@ mod tests {
     }
 
     #[test]
+    fn v3_upgrades_credentials_without_rewriting_profiles_or_prior_history() {
+        let root = tempfile::tempdir().unwrap();
+        let history = embedded()[..3].to_vec();
+        let original: Vec<_> = history
+            .iter()
+            .map(|entry| entry.checksum.to_vec())
+            .collect();
+        prepare_with(root.path(), history.clone()).unwrap();
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(guard.root().join("state.sqlite3"))
+                .connect()
+                .await
+                .unwrap();
+            sqlx::raw_sql("INSERT INTO authority_principals DEFAULT VALUES; INSERT INTO authority_libraries DEFAULT VALUES; INSERT INTO authority_grants VALUES(1,1,1); INSERT INTO authority_provisioning VALUES('preserved',1,1); INSERT INTO local_profile_revisions VALUES(1,'preserved',1,1,3);").execute(&mut connection).await.unwrap();
+            connection.close().await.unwrap();
+        });
+        drop(guard);
+        assert!(matches!(
+            crate::persistence::store::StoreOwner::open(
+                root.path(),
+                std::num::NonZeroU16::new(1).unwrap()
+            ),
+            Err(crate::persistence::store::StoreError::Integrity)
+        ));
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(guard.root().join("state.sqlite3"))
+                .read_only(true)
+                .connect()
+                .await
+                .unwrap();
+            let checksums: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT checksum FROM _sqlx_migrations WHERE version<=3 ORDER BY version",
+            )
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(checksums, original);
+            let parallelism: i64 = sqlx::query_scalar("SELECT parallelism FROM local_profile_revisions WHERE library_id=1 AND profile_key='preserved' AND revision=1").fetch_one(&mut connection).await.unwrap();
+            assert_eq!(parallelism, 3);
+            let credential_count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM local_password_credentials")
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(credential_count, 0);
+            connection.close().await.unwrap();
+        });
+        drop(guard);
+        assert!(matches!(
+            prepare_with(root.path(), history),
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(4)))
+        ));
+    }
+
+    #[test]
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 3);
+        assert_eq!(history.len(), 4);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
+        assert_eq!(history[3].version, 4);
         assert!(
             history
                 .iter()
@@ -336,7 +406,7 @@ mod tests {
             prepare_with(root.path(), changed),
             Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 3);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
     }
 
     #[test]
@@ -344,7 +414,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut history = embedded();
         history.push(migration(
-            4,
+            5,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
         ));
         prepare_with(root.path(), history.clone()).unwrap();
@@ -379,7 +449,7 @@ mod tests {
                     .fetch_all(&mut connection)
                     .await
                     .unwrap();
-            assert_eq!(versions, [2, 3, 4]);
+            assert_eq!(versions, [2, 3, 4, 5]);
             connection.close().await.unwrap();
         });
     }
@@ -389,7 +459,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut failing = embedded();
         failing.push(migration(
-            4,
+            5,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
              INSERT INTO fixture VALUES (1);
              INSERT INTO absent_fixture VALUES (1);",
@@ -398,7 +468,7 @@ mod tests {
             prepare_with(root.path(), failing),
             Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
                 _,
-                4
+                5
             )))
         ));
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
@@ -410,12 +480,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 3);
+            assert_eq!(rows, 4);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
@@ -427,16 +497,16 @@ mod tests {
         drop(authority);
         let mut corrected = embedded();
         corrected.push(migration(
-            4,
+            5,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
         ));
         assert_eq!(
             prepare_with(root.path(), corrected).unwrap().schema_version,
-            4
+            5
         );
         assert!(matches!(
             prepare_database(root.path()),
-            Err(DatabaseError::Migration(MigrateError::VersionMissing(4)))
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(5)))
         ));
         let _next = StateAuthority::try_acquire(root.path()).unwrap();
     }

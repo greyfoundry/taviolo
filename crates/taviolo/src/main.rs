@@ -4,10 +4,14 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use taviolo_runtime::configuration::{BootstrapConfig, ConfigLoadError};
+use taviolo_runtime::credentials::{
+    CredentialError, LoginName, Password, PrincipalId, inspect_local_password,
+    revoke_local_password, set_local_password,
+};
 use taviolo_runtime::persistence::local_authority::{
     AuthorityError, ProvisioningKey, provision_local_scope,
 };
@@ -25,6 +29,10 @@ const USAGE: &str = "usage:
   taviolo revise-local-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n> --parallelism <n>
+  taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
+  taviolo revoke-local-password --config <path> --principal <id> --expected-revision <n>
+  taviolo inspect-local-password --config <path> --principal <id>
+  set-local-password reads one bounded password line from piped stdin only
 ";
 
 enum Failure {
@@ -33,6 +41,8 @@ enum Failure {
     Database(DatabaseError),
     Authority(AuthorityError),
     Profile(ProfileStoreError),
+    Credential(CredentialError),
+    PasswordTerminal,
     Output,
 }
 
@@ -44,6 +54,8 @@ impl fmt::Display for Failure {
             Self::Database(error) => write!(f, "{error}"),
             Self::Authority(error) => write!(f, "{error}"),
             Self::Profile(error) => write!(f, "{error}"),
+            Self::Credential(error) => write!(f, "{error}"),
+            Self::PasswordTerminal => f.write_str("password input must come from piped stdin"),
             Self::Output => f.write_str("offline command output failed"),
         }
     }
@@ -154,6 +166,16 @@ fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failur
             .map_err(|_| Failure::Output);
     }
     if arguments.first().is_some_and(|command| {
+        matches!(
+            command.to_str(),
+            Some("set-local-password" | "revoke-local-password" | "inspect-local-password")
+        )
+    }) {
+        let input = io::stdin();
+        let terminal = input.is_terminal();
+        return execute_password(arguments, output, input.lock(), terminal);
+    }
+    if arguments.first().is_some_and(|command| {
         command == "revise-local-profile" || command == "explain-local-profile"
     }) {
         return execute_profile(arguments, output);
@@ -199,6 +221,104 @@ fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failur
     }
 }
 
+fn credential_decimal<T: std::str::FromStr>(value: &OsStr) -> Result<T, Failure> {
+    decimal(value).map_err(|error| match error {
+        Failure::Profile(ProfileStoreError::InvalidRequest) => {
+            Failure::Credential(CredentialError::InvalidRequest)
+        }
+        other => other,
+    })
+}
+
+fn execute_password(
+    arguments: &[OsString],
+    output: &mut impl Write,
+    input: impl Read,
+    terminal: bool,
+) -> Result<(), Failure> {
+    let [command, flag, source, principal_flag, principal, tail @ ..] = arguments else {
+        return Err(Failure::Usage);
+    };
+    if flag != "--config" || principal_flag != "--principal" {
+        return Err(Failure::Usage);
+    }
+    let (login, expected) = match (command.to_str(), tail) {
+        (Some("set-local-password"), [login_flag, login, revision_flag, revision])
+            if login_flag == "--login-name" && revision_flag == "--expected-revision" =>
+        {
+            (Some(login), Some(revision))
+        }
+        (Some("revoke-local-password"), [revision_flag, revision])
+            if revision_flag == "--expected-revision" =>
+        {
+            (None, Some(revision))
+        }
+        (Some("inspect-local-password"), []) => (None, None),
+        _ => return Err(Failure::Usage),
+    };
+    let principal = PrincipalId(credential_decimal(principal)?);
+    let expected: Option<u64> = expected
+        .map(|value| credential_decimal(value))
+        .transpose()?;
+    if principal.0 == 0
+        || principal.0 > i64::MAX as u128
+        || expected.is_some_and(|value| {
+            value > i64::MAX as u64
+                || (login.is_some() && value == i64::MAX as u64)
+                || (login.is_none() && value == 0)
+        })
+    {
+        return Err(Failure::Credential(CredentialError::InvalidRequest));
+    }
+    let login = login
+        .map(|value| {
+            value
+                .to_str()
+                .ok_or(Failure::Credential(CredentialError::InvalidLoginName))
+                .and_then(|value| LoginName::parse(value).map_err(Failure::Credential))
+        })
+        .transpose()?;
+    let password = if login.is_some() {
+        if terminal {
+            return Err(Failure::PasswordTerminal);
+        }
+        Some(Password::from_reader(input).map_err(Failure::Credential)?)
+    } else {
+        None
+    };
+    let config = BootstrapConfig::from_file(Path::new(source)).map_err(Failure::Configuration)?;
+    let (verb, status) = match (login, expected, password) {
+        (Some(login), Some(expected), Some(password)) => (
+            "set",
+            Some(
+                set_local_password(config.state_root(), principal, &login, expected, password)
+                    .map_err(Failure::Credential)?,
+            ),
+        ),
+        (None, Some(expected), None) => (
+            "revoked",
+            Some(
+                revoke_local_password(config.state_root(), principal, expected)
+                    .map_err(Failure::Credential)?,
+            ),
+        ),
+        (None, None, None) => (
+            "credential",
+            inspect_local_password(config.state_root(), principal).map_err(Failure::Credential)?,
+        ),
+        _ => return Err(Failure::Usage),
+    };
+    match status {
+        Some(status) => writeln!(
+            output,
+            "local password {verb}: revision {}, enabled {}",
+            status.revision, status.enabled
+        ),
+        None => writeln!(output, "local password credential: absent"),
+    }
+    .map_err(|_| Failure::Output)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match execute(&arguments, &mut io::stdout().lock()) {
@@ -233,6 +353,94 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn terminal_password_entry_is_rejected_before_secret_or_config_reading() {
+        struct NeverRead;
+        impl Read for NeverRead {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("terminal secret input must not be read");
+            }
+        }
+        let arguments: Vec<OsString> = [
+            "set-local-password",
+            "--config",
+            "missing.json",
+            "--principal",
+            "1",
+            "--login-name",
+            "user",
+            "--expected-revision",
+            "0",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+        assert!(matches!(
+            execute_password(&arguments, &mut Vec::new(), NeverRead, true),
+            Err(Failure::PasswordTerminal)
+        ));
+    }
+
+    #[test]
+    fn rejected_password_output_preserves_commit_and_requires_inspection() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("state");
+        std::fs::create_dir(&root).unwrap();
+        let source = directory.path().join("operator.json");
+        std::fs::write(
+            &source,
+            serde_json::to_vec(
+                &serde_json::json!({"schema_version":1,"state_root":root,"max_parallelism":4}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        provision_local_scope(&root, &ProvisioningKey::parse("initial").unwrap()).unwrap();
+        let arguments = [
+            OsString::from("set-local-password"),
+            "--config".into(),
+            source.into_os_string(),
+            "--principal".into(),
+            "1".into(),
+            "--login-name".into(),
+            "synthetic-user".into(),
+            "--expected-revision".into(),
+            "0".into(),
+        ];
+        assert!(matches!(
+            execute_password(
+                &arguments,
+                &mut RejectOutput,
+                &b"synthetic password\n"[..],
+                false
+            ),
+            Err(Failure::Output)
+        ));
+        assert_eq!(
+            inspect_local_password(&root, PrincipalId(1))
+                .unwrap()
+                .unwrap()
+                .revision,
+            1
+        );
+        assert!(matches!(
+            execute_password(
+                &arguments,
+                &mut Vec::new(),
+                &b"synthetic password\n"[..],
+                false
+            ),
+            Err(Failure::Credential(CredentialError::Conflict))
+        ));
+        assert_eq!(
+            inspect_local_password(&root, PrincipalId(1))
+                .unwrap()
+                .unwrap()
+                .revision,
+            1
+        );
     }
 
     #[test]
