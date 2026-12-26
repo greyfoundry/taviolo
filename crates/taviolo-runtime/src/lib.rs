@@ -4,4 +4,5 @@
 
 #![forbid(unsafe_code)]
 
+pub mod configuration;
 pub mod persistence;
