@@ -69,7 +69,7 @@ fn empty_directory_prepares_real_identity_and_history_then_releases() {
     let report = prepare_database(root.path()).unwrap();
     assert_eq!(report.sqlite_version, "3.54.1");
     assert_eq!(report.sqlite_source_id, SOURCE_ID);
-    assert_eq!(report.schema_version, 4);
+    assert_eq!(report.schema_version, 5);
     assert!(report.compile_options.iter().any(|o| o == "ENABLE_FTS5"));
     assert!(report.compile_options.iter().any(|o| o == "THREADSAFE=1"));
     assert!(report.compile_options.windows(2).all(|w| w[0] <= w[1]));
@@ -95,7 +95,7 @@ fn empty_directory_prepares_real_identity_and_history_then_releases() {
             "SELECT group_concat(name) FROM
              (SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY name)"
         ),
-        "_sqlx_migrations,authority_grants,authority_libraries,authority_principals,authority_provisioning,local_password_credentials,local_password_credentials_initial,local_password_credentials_no_delete,local_password_credentials_transition,local_profile_revisions,local_profile_revisions_no_delete,local_profile_revisions_no_update,local_profile_revisions_sequential"
+        "_sqlx_migrations,authority_grants,authority_libraries,authority_principals,authority_provisioning,local_authenticated_sessions,local_password_credentials,local_password_credentials_initial,local_password_credentials_no_delete,local_password_credentials_transition,local_profile_revisions,local_profile_revisions_no_delete,local_profile_revisions_no_update,local_profile_revisions_sequential,local_sessions_expiry,local_sessions_immutable,local_sessions_principal_expiry"
     );
 }
 
@@ -105,13 +105,13 @@ fn repeated_preparation_is_idempotent_and_accepts_root_aliases() {
     let first = prepare_database(root.path()).unwrap();
     let second = prepare_database(&root.path().join(".")).unwrap();
     assert_eq!(first.sqlite_source_id, second.sqlite_source_id);
-    assert_eq!(second.schema_version, 4);
+    assert_eq!(second.schema_version, 5);
     assert_eq!(
         value(
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "4"
+        "5"
     );
 }
 
@@ -170,13 +170,13 @@ fn foreign_databases_are_refused_before_wal_or_format_stamping() {
 fn known_empty_ledger_can_recover_an_unapplied_first_migration() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path(), LEDGER);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 5);
     assert_eq!(
         value(
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "4"
+        "5"
     );
 }
 
@@ -249,7 +249,7 @@ fn dirty_and_future_history_are_refused_without_repair() {
     for sql in [
         "UPDATE _sqlx_migrations SET success=0 WHERE version=1;",
         "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time)
-         SELECT 5,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
+         SELECT 6,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
     ] {
         let root = tempfile::tempdir().unwrap();
         prepare_database(root.path()).unwrap();
@@ -304,7 +304,7 @@ fn empty_or_triggered_known_history_is_refused() {
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "4"
+        "5"
     );
 }
 
@@ -357,7 +357,7 @@ fn competing_writer_returns_classified_busy_within_process_deadline() {
     // Leave a legitimate pending second migration, rather than a read-only no-op.
     fixture(
         root.path(),
-        "DROP TABLE local_password_credentials; DROP TABLE local_profile_revisions; DROP TABLE authority_provisioning; DROP TABLE authority_grants;
+        "DROP TABLE local_authenticated_sessions; DROP TABLE local_password_credentials; DROP TABLE local_profile_revisions; DROP TABLE authority_provisioning; DROP TABLE authority_grants;
          DROP TABLE authority_libraries; DROP TABLE authority_principals;
          DELETE FROM _sqlx_migrations WHERE version>=2;",
     );
@@ -367,7 +367,7 @@ fn competing_writer_returns_classified_busy_within_process_deadline() {
     contender.expect("BUSY");
     contender.reap(true);
     writer.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 5);
 }
 
 #[test]
@@ -455,7 +455,7 @@ fn independent_process_authority_prevents_database_creation() {
     ));
     assert!(!root.path().join("state.sqlite3").exists());
     child.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 4);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 5);
 }
 
 #[test]

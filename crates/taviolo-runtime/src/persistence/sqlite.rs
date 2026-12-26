@@ -3,9 +3,11 @@
 use super::local_authority::{self, AuthorityError, AuthorityOperation, AuthorityOutcome};
 use super::local_credentials;
 use super::local_profiles::{self, ProfileOperation, ProfileOutcome, ProfileStoreError};
+use super::local_sessions;
 use super::migrations;
 use super::store::{Command, RequestError, StoreError};
 use super::{OwnershipError, StateAuthority};
+use crate::credentials::sessions::{SessionError, SessionOutcome};
 use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
 use sqlx::migrate::{MigrateError, Migration, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
@@ -338,6 +340,22 @@ pub(super) fn start_store(
             }
             while let Some(command) = requests.blocking_recv() {
                 match command {
+                    Command::Session(operation, reply) => {
+                        let outcome = runtime.block_on(async {
+                            let (mut connection, _) = open_owned(
+                                root,
+                                lifecycle,
+                                &manifest,
+                                DatabaseAccess::WriteCurrent,
+                            )
+                            .await?;
+                            let outcome: Result<SessionOutcome, SessionError> =
+                                local_sessions::apply(&mut connection, operation).await;
+                            close_after(connection, Ok(()), lifecycle).await?;
+                            outcome
+                        });
+                        finish_store_request(lifecycle, reply, outcome)?;
+                    }
                     Command::Credential(operation, reply) => {
                         let access = if matches!(
                             operation,
