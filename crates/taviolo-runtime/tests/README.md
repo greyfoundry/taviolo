@@ -20,11 +20,23 @@ cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
 
 Both cases are ordinary nonignored tests over disposable local databases. SQLx and Tokio are currently test-only dependencies. These native contracts do not implement or verify a production database owner, preparation API, migration history, cancellation-safe shutdown or power-loss durability.
 
+## Owner lifecycle controller
+
+The adjacent `persistence::sqlite` unit tests exercise a private owner-thread controller with injected open/close acknowledgements:
+
+```sh
+cargo test -p taviolo-runtime --lib persistence::sqlite::tests --locked --offline
+```
+
+Ten nonignored cases cover acquisition-before-open, an abandoned result receiver, confirmed release and fail-closed retention after open/close failure or unwind. Every attempted connection needs its own close acknowledgement; unconfirmed success is also rejected. Retained-lock cases run only in isolated children: parents observe the typed failure and contention while the child stays alive, then kill/reap it and reacquire.
+
+The controller currently compiles only in tests. This is not real SQLx shutdown, a production preparation API or cancellation-safe database integration.
+
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
 
-Do not run every ignored case indiscriminately: the child requires the parent-owned fixture and IPC setup.
+The owner-lifecycle unit tests likewise invoke their ignored `owner_lifecycle_child` IPC entry explicitly. Do not run every ignored case indiscriminately: both children require parent-owned fixtures and IPC setup.
 
 ## Mandatory Windows file-link gate
 
