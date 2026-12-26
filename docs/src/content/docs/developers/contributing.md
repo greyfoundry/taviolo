@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema, trusted-local-state ownership, bounded SQLite preparation and strict bootstrap settings validation exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
+Start with the implementation state, not an assumed content-service build. Rust core rules, independent draft DTOs/schema, state ownership, bounded SQLite preparation, bootstrap validation/loading and explicit offline commands exist. Other runtime modules/clients remain ownership placeholders. No content service is runnable.
 
 ## Repository tooling
 
@@ -76,7 +76,23 @@ cargo test -p taviolo-runtime --test bootstrap_configuration --locked --offline
 
 Twelve ordinary cases exercise the strict operator JSON parser: required schema version, native absolute state root and nonzero parallelism ceiling; unknown/duplicate fields, wrong types and malformed input; 65536-byte input bound, redacted diagnostics and no state effects. The existing full runtime CI command includes this suite on both platforms.
 
-See [configuration usage and JSON example](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/configuration/README.md). Parsed values have read-only accessors; errors keep no raw input/parser source and Debug redacts the state root. Parsing neither loads configuration files nor creates/acquires state, opens SQLite, starts a listener or enforces execution limits. Authentication, presets and persisted profiles remain separate work.
+See [configuration usage and JSON example](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/configuration/README.md). Parsed values have read-only accessors; errors keep no raw input/parser source and Debug redacts the root. `from_json` has no I/O; the explicit reader/file loaders below remain separate from preparation, authentication, presets and persisted profiles.
+
+### Bounded loading and offline commands
+
+```sh
+cargo test -p taviolo-runtime --test bootstrap_loading --locked --offline
+cargo test -p taviolo --locked --offline
+cargo run -p taviolo --locked --offline -- --help
+cargo run -p taviolo --locked --offline -- check-config --config operator.json
+cargo run -p taviolo --locked --offline -- prepare-state --config operator.json
+```
+
+Create the explicit JSON file using the linked format first. Reader/file loaders consume at most the 65536-byte document budget plus one byte, reject read errors after a valid prefix and check the opened file's regular-file metadata. The operator controls the source and keeps it stable; selected symlinks/aliases follow the file. There is no automatic discovery/environment merging, permission certification, atomic snapshot or underlying I/O deadline.
+
+`check-config` only loads/validates, without creating/acquiring state. `prepare-state` validates first and invokes existing owned SQLite preparation on a pre-existing trusted local root; it prints copied observations and exits, not a listener or live session. Exit statuses are 0 for success/help, 2 for syntax and 1 for operational errors. Diagnostics omit supplied paths/values and raw error sources.
+
+The complete CLI package runs in the existing Linux/Windows runtime matrix without narrowing runtime coverage or changing required contexts. Eleven portable command cases cover grammar, effects, authority, limits/privacy and native Unicode paths, plus an output-error unit. Unix adds non-UTF8/source-alias cases; Linux adds actual FIFO rejection through a child with a kill/reap deadline. See [offline command usage](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md).
 
 ## Documentation development
 

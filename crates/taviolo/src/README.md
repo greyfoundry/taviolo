@@ -1,5 +1,5 @@
 # Entry-point source
 
-Reserved for executable startup, command parsing and composition of runtime capabilities.
+`main.rs` parses native OS arguments for `--help`, `check-config --config <path>` and `prepare-state --config <path>`. It delegates bounded loading/preparation to runtime, prints only safe Display diagnostics/copied observations and chooses explicit exit statuses.
 
-Keep business policy in core and effects in runtime. README-only placeholder.
+No listener, raw SQL/connection handling, second settings authority or scheduler belongs here. Business policy stays in core and effects in runtime.
