@@ -9,7 +9,7 @@ Owns state-directory authority and bounded SQLite preparation. The runtime packa
 - Keep the non-Clone guard alive until every associated state-store user has closed. Its `root()` path is borrowed from the guard, not independent ownership authority.
 - The lock handle is private; there is no early unlock or raw-handle accessor.
 - Existing lock bytes are preserved and never interpreted as a PID or stale-lock record.
-- Dropping the guard releases the handle. Never unlink, rotate, replace or clean up `instance.lock`, even after release: different file objects could otherwise allow independent owners.
+- Dropping the guard releases the handle. On Unix it explicitly unlocks before closing so a descriptor inherited between fork and exec cannot prolong dropped ownership; closing remains the fallback if unlocking fails. Never unlink, rotate, replace or clean up `instance.lock`, even after release: different file objects could otherwise allow independent owners.
 - Unix requests mode `0600` for a new lock file, subject to a stricter umask. Existing permissions are not repaired. Windows disallows delete sharing while the handle is open.
 
 ## Errors and limits

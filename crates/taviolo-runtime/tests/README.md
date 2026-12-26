@@ -10,6 +10,8 @@ cargo test -p taviolo-runtime --locked --offline
 
 This also runs error-mapping unit tests and compile-fail examples for Clone and borrowed-root lifetimes. Constructed permission/unsupported errors test mapping, not actual denied-ACL or unsupported-filesystem behaviour.
 
+A Unix-only unit regression duplicates the private file description to model inheritance between fork and exec. Normal guard destruction must release ownership even while that descriptor survives; closing the old descriptor must not release a subsequently acquired owner's lock. No clone or early-unlock API is exposed. Fail-closed owner-lifecycle fixtures still retain the guard without running its destructor.
+
 ## SQLite native contract
 
 `sqlite_contract.rs` tests the actual bundled SQLite version/source identity, explicit connection settings across reopen, FTS5, disabled SQL extension loading and transactional SQLx migration/history behaviour:
