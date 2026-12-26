@@ -1,10 +1,8 @@
-//! Ownership of a trusted local state directory before opening persistent stores.
-//!
-//! No database connections, migrations or repositories are implemented yet.
+//! Exclusive local state ownership and bounded SQLite database preparation.
 
 mod authority;
-// Activate for normal builds when the preparation entry point is connected.
-#[cfg(test)]
+mod migrations;
 mod sqlite;
 
 pub use authority::{OwnershipError, StateAuthority};
+pub use sqlite::{DatabaseError, DatabaseReport, prepare_database};

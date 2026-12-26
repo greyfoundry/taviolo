@@ -2,9 +2,11 @@
 
 Infrastructure boundary for persistence, HTTP, filesystem/network access, credentials, execution supervision and external integrations. Adapters implement core ports without duplicating domain policy.
 
-Currently implements only [`persistence::StateAuthority`](src/persistence/README.md): a non-Clone guard holding an exclusive `instance.lock` file handle for cooperating processes using a trusted, stable local state directory. Dropping the guard releases the handle, not the persistent lock file.
+Implements [`persistence::StateAuthority` and `prepare_database`](src/persistence/README.md). The non-Clone guard exclusively owns `instance.lock` for cooperating processes in a trusted, stable local state directory. Preparation acquires that authority, audits/configures one SQLite database, applies the embedded format history and returns copied observations only after acknowledged connection closure.
 
-There is no database, migration, server, authentication or external adapter implementation yet. The package has no core/API dependency until an implemented adapter needs it. Filesystem ownership is not database durability, access control or platform-support certification.
+SQLx 0.9.1 uses bundled SQLite 3.54.1 through compatible `libsqlite3-sys` 0.40.0. Newer 0.41.0 is outside this SQLx release's native dependency range. Native identity, options and real migration behaviour are tested rather than inferred from the dependency name.
+
+There is no live store/pool, domain repository, durable execution kernel, server, authentication or external adapter implementation. The package remains independent of core/API. Preparation is not backup/restore, power-loss certification, access control or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
 ## Checks
 

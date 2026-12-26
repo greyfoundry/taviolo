@@ -1,6 +1,6 @@
 # Persistence
 
-Owns state-directory authority and future SQLite connection policy, repositories, transaction composition and consistent backup/restore integration. Future migrations use the runtime package's single `migrations/` history; none exists yet.
+Owns state-directory authority and bounded SQLite preparation. The runtime package's single [migration history](../../migrations/README.md) contains only the initial database-format identity marker. Repositories, application transactions and consistent backup/restore integration remain future work.
 
 ## State-directory authority
 
@@ -20,4 +20,16 @@ The canonical directory, relevant parents and contents must remain stable and pr
 
 Network, remote and synchronised state directories are unsupported. Successful locking does not certify filesystem recovery semantics. The guard coordinates cooperating processes; it does not authenticate callers, fence remote effects, contain a process tree or establish SQLite durability.
 
-See [runtime tests](../../tests/README.md) for the executable ownership checks. Database lifetime integration, connection settings, migrations and fault recovery remain unimplemented.
+## Database preparation
+
+`prepare_database(&Path)` synchronously acquires authority before database metadata, connection or migration work. It uses only `state.sqlite3` under the canonical root: no caller-supplied SQLite URI, SQL, migration directory, dynamic extension or in-memory fallback. No connection, transaction or pool escapes; `DatabaseReport` contains copied native identity, sorted compile options and the latest SQLx ledger version.
+
+A private named owner thread hosts a current-thread Tokio runtime independently of the caller. Every connection attempt is marked unconfirmed before opening. Only a successful awaited SQLx `Connection::close()` acknowledges closure; dropping a connection or calling `close_hard()` is not equivalent. Ordinary failures still await closure. Failed establishment, failed close or unwind with an unconfirmed attempt deliberately retains the lock handle until process exit, returning `ShutdownUnconfirmed` or `WorkerPanicked`. Stop/restart the process; never unlink `instance.lock` or delete a database/sidecar to release ownership.
+
+Existing regular, non-link files receive read-only native/format/history checks before WAL or write admission. Unknown identities/schemas and incompatible, dirty, changed or future history are refused without logical schema/data mutation. Read-only inspection can touch SQLite coordination sidecars, so this is not a byte-for-byte filesystem immutability promise. Empty zero-ID schemas or the exact known empty SQLx ledger can recover the unapplied first migration.
+
+Every write connection verifies foreign keys on, WAL, FULL synchronous mode, a 1000 ms busy timeout, `trusted_schema=OFF` and a 1000-page WAL autocheckpoint. Native checks verify the exact SQLite version/source identity, compile options, real temporary FTS5 behaviour and denied SQL extension loading. Postchecks verify complete compatible history, application identity, `quick_check` and foreign keys. The timeout/autocheckpoint are initial policy, not latency or WAL-growth guarantees.
+
+`DatabaseError` display text excludes paths, SQL and configuration. Its sources retain diagnostic details and must not be sent to untrusted clients. Async callers need an appropriate blocking boundary. This is preparation/offline-administration infrastructure, not a live store, domain schema, backup mechanism or power-loss/platform certification.
+
+See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.

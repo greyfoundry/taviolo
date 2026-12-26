@@ -1,6 +1,6 @@
-//! Runtime infrastructure, beginning with local state-directory ownership.
+//! Runtime infrastructure: local state ownership and SQLite preparation.
 //!
-//! Database, server and acquisition behaviour are not implemented here.
+//! No live database sessions, server or acquisition behaviour are implemented.
 
 #![forbid(unsafe_code)]
 

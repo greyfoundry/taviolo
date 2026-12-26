@@ -1,9 +1,296 @@
-//! Private owner lifecycle; connection acknowledgements are injected by tests.
+//! Bounded preparation using a worker-owned authority and acknowledged closure.
 
+use super::migrations;
 use super::{OwnershipError, StateAuthority};
+use sqlx::migrate::{MigrateError, Migration, Migrator};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+use sqlx::{ConnectOptions, Connection, SqliteConnection};
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const SQLITE_VERSION: &str = "3.54.1";
+const SQLITE_SOURCE_ID: &str =
+    "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76";
+
+/// Observations copied from a prepared database whose connections are closed.
+#[derive(Debug)]
+pub struct DatabaseReport {
+    /// Exact compiled SQLite version.
+    pub sqlite_version: String,
+    /// Exact compiled SQLite source identity.
+    pub sqlite_source_id: String,
+    /// Sorted compile-time options observed from the native engine.
+    pub compile_options: Vec<String>,
+    /// Latest successful version in the sole SQLx migration ledger.
+    pub schema_version: i64,
+}
+
+/// A preparation failure; display text excludes paths, SQL and source details.
+///
+/// Sources are diagnostic details and must not be forwarded to untrusted clients.
+#[derive(Debug)]
+pub enum DatabaseError {
+    /// Exclusive state authority could not be acquired.
+    Ownership(OwnershipError),
+    /// The owner thread or its local async runtime could not be initialized.
+    HostThread(std::io::Error),
+    /// Native SQLite identity or required capabilities did not match.
+    NativeMismatch,
+    /// Observed connection settings did not match the explicit policy.
+    ConfigurationMismatch,
+    /// Existing data could not be admitted as this application's format.
+    ForeignDatabase,
+    /// Migration execution or immutable history validation failed.
+    Migration(MigrateError),
+    /// Structural or post-migration integrity validation failed.
+    Integrity,
+    /// Filesystem, SQLite connection or query work failed.
+    Sqlite(sqlx::Error),
+    /// Connection shutdown was not acknowledged; authority stays until exit.
+    ShutdownUnconfirmed,
+    /// The owner unwound; unconfirmed connections retain authority until exit.
+    WorkerPanicked,
+}
+
+impl std::fmt::Display for DatabaseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Ownership(_) => "database ownership failed",
+            Self::HostThread(_) => "database owner initialization failed",
+            Self::NativeMismatch => "database native runtime mismatch",
+            Self::ConfigurationMismatch => "database connection policy mismatch",
+            Self::ForeignDatabase => "database belongs to an unknown format",
+            Self::Migration(_) => "database migration or history check failed",
+            Self::Integrity => "database integrity check failed",
+            Self::Sqlite(_) => "database I/O or query failed",
+            Self::ShutdownUnconfirmed => "database shutdown unconfirmed; process restart required",
+            Self::WorkerPanicked => "database worker panicked; process restart may be required",
+        })
+    }
+}
+
+impl std::error::Error for DatabaseError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Ownership(error) => Some(error),
+            Self::HostThread(error) => Some(error),
+            Self::Migration(error) => Some(error),
+            Self::Sqlite(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<sqlx::Error> for DatabaseError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+impl From<MigrateError> for DatabaseError {
+    fn from(error: MigrateError) -> Self {
+        Self::Migration(error)
+    }
+}
+
+impl From<OwnerError<DatabaseError>> for DatabaseError {
+    fn from(error: OwnerError<Self>) -> Self {
+        match error {
+            OwnerError::Ownership(error) => Self::Ownership(error),
+            OwnerError::HostThread(error) => Self::HostThread(error),
+            OwnerError::Operation(error) => error,
+            OwnerError::ShutdownUnconfirmed => Self::ShutdownUnconfirmed,
+            OwnerError::WorkerPanicked => Self::WorkerPanicked,
+        }
+    }
+}
+
+/// Prepares `state.sqlite3` inside a pre-existing trusted local state directory.
+///
+/// This synchronous operation acquires [`StateAuthority`] before inspecting or
+/// opening the database. It returns only copied observations, not a live session.
+/// Existing databases undergo read-only format/history checks before write
+/// admission. Callers in an async server must use an appropriate blocking boundary.
+///
+/// # Errors
+///
+/// Errors never select an alternative file or an in-memory fallback. Failed
+/// connection establishment, unconfirmed close or unwind may require process
+/// restart: authority is deliberately retained whenever closure is unconfirmed.
+/// No network-filesystem, hostile-writer or power-loss guarantee is implied.
+pub fn prepare_database(root: &Path) -> Result<DatabaseReport, DatabaseError> {
+    prepare_with(root, migrations::embedded())
+}
+
+pub(super) fn prepare_with(
+    root: &Path,
+    history: Vec<Migration>,
+) -> Result<DatabaseReport, DatabaseError> {
+    let task = start_owner(root, move |root, lifecycle| {
+        migrations::validate(&history)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(DatabaseError::HostThread)?;
+        let manifest = Migrator::with_migrations(history);
+        runtime.block_on(prepare_owned(root, lifecycle, &manifest))
+    })?;
+    task.wait().map_err(Into::into)
+}
+
+async fn prepare_owned(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+    manifest: &Migrator,
+) -> Result<DatabaseReport, DatabaseError> {
+    let path = root.join("state.sqlite3");
+    if database_exists(&path)? {
+        lifecycle.connection_attempted();
+        let mut connection = base_options(&path)
+            .read_only(true)
+            .create_if_missing(false)
+            .connect()
+            .await?;
+        let checked = async {
+            audit_policy(&mut connection, false).await?;
+            audit_native(&mut connection).await?;
+            migrations::preflight(&mut connection, manifest).await?;
+            Ok(())
+        }
+        .await;
+        close_after(connection, checked, lifecycle).await?;
+    }
+    lifecycle.connection_attempted();
+    let mut connection = write_options(&path).connect().await?;
+    let prepared = async {
+        audit_policy(&mut connection, true).await?;
+        let mut report = audit_native(&mut connection).await?;
+        manifest.run(&mut connection).await?;
+        report.schema_version = migrations::postcheck(&mut connection, manifest).await?;
+        Ok(report)
+    }
+    .await;
+    close_after(connection, prepared, lifecycle).await
+}
+
+fn database_exists(path: &Path) -> Result<bool, DatabaseError> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(sqlx::Error::Io(error).into()),
+    };
+    let regular = metadata.is_file() && !metadata.file_type().is_symlink();
+    #[cfg(windows)]
+    let regular = {
+        use std::os::windows::fs::MetadataExt;
+        regular && metadata.file_attributes() & 0x0000_0400 == 0
+    };
+    if !regular {
+        return Err(sqlx::Error::Io(std::io::ErrorKind::InvalidInput.into()).into());
+    }
+    Ok(true)
+}
+
+fn base_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .foreign_keys(true)
+        .synchronous(SqliteSynchronous::Full)
+        .busy_timeout(Duration::from_millis(1_000))
+        .pragma("trusted_schema", "OFF")
+}
+
+fn write_options(path: &Path) -> SqliteConnectOptions {
+    base_options(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .pragma("wal_autocheckpoint", "1000")
+}
+
+async fn audit_policy(connection: &mut SqliteConnection, write: bool) -> Result<(), DatabaseError> {
+    for (pragma, expected) in [
+        ("PRAGMA foreign_keys", 1_i64),
+        ("PRAGMA synchronous", 2),
+        ("PRAGMA busy_timeout", 1_000),
+        ("PRAGMA trusted_schema", 0),
+    ] {
+        let actual: i64 = sqlx::query_scalar(pragma)
+            .fetch_one(&mut *connection)
+            .await?;
+        if actual != expected {
+            return Err(DatabaseError::ConfigurationMismatch);
+        }
+    }
+    if write {
+        let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&mut *connection)
+            .await?;
+        let checkpoint: i64 = sqlx::query_scalar("PRAGMA wal_autocheckpoint")
+            .fetch_one(&mut *connection)
+            .await?;
+        if !journal.eq_ignore_ascii_case("wal") || checkpoint != 1_000 {
+            return Err(DatabaseError::ConfigurationMismatch);
+        }
+    }
+    Ok(())
+}
+
+async fn audit_native(connection: &mut SqliteConnection) -> Result<DatabaseReport, DatabaseError> {
+    let (version, source): (String, String) =
+        sqlx::query_as("SELECT sqlite_version(), sqlite_source_id()")
+            .fetch_one(&mut *connection)
+            .await?;
+    let mut options: Vec<String> = sqlx::query_scalar("PRAGMA compile_options")
+        .fetch_all(&mut *connection)
+        .await?;
+    options.sort();
+    if version != SQLITE_VERSION
+        || source != SQLITE_SOURCE_ID
+        || !options.iter().any(|option| option == "ENABLE_FTS5")
+        || !options.iter().any(|option| option == "THREADSAFE=1")
+    {
+        return Err(DatabaseError::NativeMismatch);
+    }
+    sqlx::raw_sql(
+        "CREATE VIRTUAL TABLE temp.fts_probe USING fts5(body);
+         INSERT INTO temp.fts_probe(body) VALUES ('native provenance');",
+    )
+    .execute(&mut *connection)
+    .await?;
+    let matches: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM temp.fts_probe WHERE fts_probe MATCH 'provenance'",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    let extension = sqlx::query("SELECT load_extension('fixture-must-not-be-loaded')")
+        .execute(&mut *connection)
+        .await;
+    if matches != 1
+        || !matches!(
+            extension,
+            Err(sqlx::Error::Database(error)) if error.message().to_ascii_lowercase().contains("not authorized")
+        )
+    {
+        return Err(DatabaseError::NativeMismatch);
+    }
+    Ok(DatabaseReport {
+        sqlite_version: version,
+        sqlite_source_id: source,
+        compile_options: options,
+        schema_version: 0,
+    })
+}
+
+async fn close_after<T>(
+    connection: SqliteConnection,
+    result: Result<T, DatabaseError>,
+    lifecycle: &mut ConnectionLifecycle,
+) -> Result<T, DatabaseError> {
+    connection.close().await?;
+    lifecycle.connection_closed();
+    result
+}
 
 #[derive(Debug)]
 enum OwnerError<E> {
@@ -122,6 +409,31 @@ mod tests {
     use wait_timeout::ChildExt;
 
     const DEADLINE: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn real_policy_error_still_awaits_close_and_releases() {
+        let root = tempfile::tempdir().unwrap();
+        let task = start_owner(root.path(), |root, lifecycle| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                lifecycle.connection_attempted();
+                let mut connection = write_options(&root.join("state.sqlite3")).connect().await?;
+                sqlx::query("PRAGMA trusted_schema=ON")
+                    .execute(&mut connection)
+                    .await?;
+                let error = audit_policy(&mut connection, true).await;
+                close_after(connection, error, lifecycle).await
+            })
+        })
+        .unwrap();
+        assert!(matches!(
+            task.wait(),
+            Err(OwnerError::Operation(DatabaseError::ConfigurationMismatch))
+        ));
+        let _next = StateAuthority::try_acquire(root.path()).unwrap();
+    }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum InjectedError {

@@ -1,0 +1,363 @@
+//! The embedded format history and read-only admission checks.
+
+use super::sqlite::DatabaseError;
+use sqlx::migrate::{MigrateError, Migration, MigrationType, Migrator};
+use sqlx::{SqlStr, SqliteConnection};
+
+const APPLICATION_ID: i64 = 1_413_568_073;
+
+pub(super) fn embedded() -> Vec<Migration> {
+    vec![Migration::new(
+        1,
+        "database identity".into(),
+        MigrationType::Simple,
+        SqlStr::from_static(include_str!("../../migrations/0001_database_identity.sql")),
+        false,
+    )]
+}
+
+pub(super) fn validate(history: &[Migration]) -> Result<(), DatabaseError> {
+    let mut previous = 0;
+    if history
+        .first()
+        .is_none_or(|migration| migration.version != 1)
+    {
+        return Err(DatabaseError::Integrity);
+    }
+    for migration in history {
+        if migration.version <= previous
+            || migration.migration_type != MigrationType::Simple
+            || migration.no_tx
+            || migration
+                .sql
+                .as_str()
+                .trim_start()
+                .starts_with("-- no-transaction")
+        {
+            return Err(DatabaseError::Integrity);
+        }
+        previous = migration.version;
+    }
+    Ok(())
+}
+
+pub(super) async fn preflight(
+    connection: &mut SqliteConnection,
+    manifest: &Migrator,
+) -> Result<i64, DatabaseError> {
+    let identity: i64 = sqlx::query_scalar("PRAGMA application_id")
+        .fetch_one(&mut *connection)
+        .await?;
+    if identity != 0 && identity != APPLICATION_ID {
+        return Err(DatabaseError::ForeignDatabase);
+    }
+    let objects: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if identity == 0 && objects == 0 {
+        return Ok(0);
+    }
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT type FROM main.sqlite_schema WHERE name='_sqlx_migrations'")
+            .fetch_optional(&mut *connection)
+            .await?;
+    if identity == 0 && (objects != 1 || kind.as_deref() != Some("table")) {
+        return Err(DatabaseError::ForeignDatabase);
+    }
+    if kind.as_deref() != Some("table") {
+        return Err(DatabaseError::Integrity);
+    }
+    check_ledger_shape(connection).await?;
+    if identity == 0 {
+        let nonempty = sqlx::query("SELECT 1 FROM _sqlx_migrations LIMIT 1")
+            .fetch_optional(&mut *connection)
+            .await?
+            .is_some();
+        return if nonempty {
+            Err(DatabaseError::ForeignDatabase)
+        } else {
+            Ok(0)
+        };
+    }
+    check_history(connection, manifest).await
+}
+
+async fn check_ledger_shape(connection: &mut SqliteConnection) -> Result<(), DatabaseError> {
+    // Match the pinned driver's ledger, including constraints, not just columns.
+    const EXPECTED: &str = "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARY KEY,
+        description TEXT NOT NULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL
+    )";
+    let definition: String = sqlx::query_scalar(
+        "SELECT sql FROM main.sqlite_schema WHERE name='_sqlx_migrations' AND type='table'",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    let normalized = |sql: &str| {
+        sql.split_ascii_whitespace()
+            .collect::<String>()
+            .trim_end_matches(';')
+            .to_ascii_lowercase()
+    };
+    if normalized(&definition) != normalized(EXPECTED) {
+        return Err(DatabaseError::Integrity);
+    }
+    let attachments: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM main.sqlite_schema WHERE tbl_name='_sqlx_migrations'
+         AND name<>'_sqlx_migrations' AND name NOT GLOB 'sqlite_*'",
+    )
+    .fetch_one(connection)
+    .await?;
+    if attachments != 0 {
+        return Err(DatabaseError::Integrity);
+    }
+    Ok(())
+}
+
+async fn check_history(
+    connection: &mut SqliteConnection,
+    manifest: &Migrator,
+) -> Result<i64, DatabaseError> {
+    let known: Vec<_> = manifest.iter().collect();
+    let limit = i64::try_from(known.len()).map_err(|_| DatabaseError::Integrity)? + 1;
+    let rows: Vec<(i64, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(connection)
+    .await?;
+    if rows.is_empty() {
+        return Err(DatabaseError::Integrity);
+    }
+    for (index, (version, success, checksum)) in rows.iter().enumerate() {
+        if *success == 0 {
+            return Err(MigrateError::Dirty(*version).into());
+        }
+        if *success != 1 {
+            return Err(DatabaseError::Integrity);
+        }
+        let migration = known
+            .iter()
+            .find(|migration| migration.version == *version)
+            .ok_or(MigrateError::VersionMissing(*version))?;
+        if known
+            .get(index)
+            .is_none_or(|entry| entry.version != *version)
+        {
+            return Err(DatabaseError::Integrity);
+        }
+        if migration.checksum.as_ref() != checksum {
+            return Err(MigrateError::VersionMismatch(*version).into());
+        }
+    }
+    Ok(rows.last().expect("nonempty history").0)
+}
+
+pub(super) async fn postcheck(
+    connection: &mut SqliteConnection,
+    manifest: &Migrator,
+) -> Result<i64, DatabaseError> {
+    let version = preflight(connection, manifest).await?;
+    let identity: i64 = sqlx::query_scalar("PRAGMA application_id")
+        .fetch_one(&mut *connection)
+        .await?;
+    if identity != APPLICATION_ID || Some(version) != manifest.iter().last().map(|m| m.version) {
+        return Err(DatabaseError::Integrity);
+    }
+    let integrity: Vec<String> = sqlx::query_scalar("PRAGMA quick_check")
+        .fetch_all(&mut *connection)
+        .await?;
+    let foreign_key = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_optional(connection)
+        .await?;
+    if integrity != ["ok"] || foreign_key.is_some() {
+        return Err(DatabaseError::Integrity);
+    }
+    Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::sqlite::prepare_with;
+    use crate::persistence::{DatabaseError, StateAuthority, prepare_database};
+    use sqlx::migrate::{MigrateError, Migration, MigrationType};
+    use sqlx::{ConnectOptions, Connection, SqlStr};
+
+    fn migration(version: i64, sql: &'static str) -> Migration {
+        Migration::new(
+            version,
+            "fixture".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(sql),
+            false,
+        )
+    }
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    #[test]
+    fn embedded_history_is_one_transactional_identity_marker() {
+        let history = embedded();
+        validate(&history).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].version, 1);
+        assert!(!history[0].sql.as_str().contains('\r'));
+        assert!(
+            history[0]
+                .sql
+                .as_str()
+                .contains("PRAGMA application_id = 1413568073;")
+        );
+    }
+
+    #[test]
+    fn invalid_manifest_is_refused_before_open() {
+        let mut no_tx = migration(1, "SELECT 1;");
+        no_tx.no_tx = true;
+        let mut down = migration(1, "SELECT 1;");
+        down.migration_type = MigrationType::ReversibleDown;
+        for history in [
+            vec![],
+            vec![migration(0, "SELECT 1;")],
+            vec![migration(-1, "SELECT 1;")],
+            vec![migration(1, "SELECT 1;"), migration(1, "SELECT 2;")],
+            vec![migration(2, "SELECT 2;"), migration(1, "SELECT 1;")],
+            vec![no_tx],
+            vec![down],
+            vec![migration(1, "-- no-transaction\nSELECT 1;")],
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            assert!(matches!(
+                prepare_with(root.path(), history),
+                Err(DatabaseError::Integrity)
+            ));
+            assert!(!root.path().join("state.sqlite3").exists());
+            let _next = StateAuthority::try_acquire(root.path()).unwrap();
+        }
+    }
+
+    #[test]
+    fn changed_embedded_checksum_is_refused_before_writes() {
+        let root = tempfile::tempdir().unwrap();
+        prepare_database(root.path()).unwrap();
+        assert!(matches!(
+            prepare_with(root.path(), vec![migration(1, "SELECT 1;")]),
+            Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
+        ));
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 1);
+    }
+
+    #[test]
+    fn missing_applied_prefix_is_refused_without_reapplying_it() {
+        let root = tempfile::tempdir().unwrap();
+        let mut history = embedded();
+        history.push(migration(
+            2,
+            "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
+        ));
+        prepare_with(root.path(), history.clone()).unwrap();
+        let authority = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(authority.root().join("state.sqlite3"))
+                .connect()
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM _sqlx_migrations WHERE version=1")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            connection.close().await.unwrap();
+        });
+        drop(authority);
+        assert!(matches!(
+            prepare_with(root.path(), history),
+            Err(DatabaseError::Integrity)
+        ));
+        let next = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(next.root().join("state.sqlite3"))
+                .read_only(true)
+                .connect()
+                .await
+                .unwrap();
+            let versions: Vec<i64> =
+                sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+                    .fetch_all(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(versions, [2]);
+            connection.close().await.unwrap();
+        });
+    }
+
+    #[test]
+    fn failed_second_migration_rolls_back_and_corrected_fixture_recovers() {
+        let root = tempfile::tempdir().unwrap();
+        let mut failing = embedded();
+        failing.push(migration(
+            2,
+            "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
+             INSERT INTO fixture VALUES (1);
+             INSERT INTO absent_fixture VALUES (1);",
+        ));
+        assert!(matches!(
+            prepare_with(root.path(), failing),
+            Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
+                _,
+                2
+            )))
+        ));
+        let authority = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(authority.root().join("state.sqlite3"))
+                .read_only(true)
+                .connect()
+                .await
+                .unwrap();
+            let rows: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM _sqlx_migrations WHERE version=1 AND success=1",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(rows, 1);
+            let partial: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(partial, 0);
+            connection.close().await.unwrap();
+        });
+        drop(authority);
+        let mut corrected = embedded();
+        corrected.push(migration(
+            2,
+            "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
+        ));
+        assert_eq!(
+            prepare_with(root.path(), corrected).unwrap().schema_version,
+            2
+        );
+        assert!(matches!(
+            prepare_database(root.path()),
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
+        ));
+        let _next = StateAuthority::try_acquire(root.path()).unwrap();
+    }
+}

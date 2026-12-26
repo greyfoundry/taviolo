@@ -18,7 +18,7 @@ This also runs error-mapping unit tests and compile-fail examples for Clone and 
 cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
 ```
 
-Both cases are ordinary nonignored tests over disposable local databases. SQLx and Tokio are currently test-only dependencies. These native contracts do not implement or verify a production database owner, preparation API, migration history, cancellation-safe shutdown or power-loss durability.
+Both cases are ordinary nonignored tests over disposable local databases. They audit the actual bundled binary independently of the preparation API below, not power-loss durability or platform certification.
 
 ## Owner lifecycle controller
 
@@ -28,15 +28,27 @@ The adjacent `persistence::sqlite` unit tests exercise a private owner-thread co
 cargo test -p taviolo-runtime --lib persistence::sqlite::tests --locked --offline
 ```
 
-Ten nonignored cases cover acquisition-before-open, an abandoned result receiver, confirmed release and fail-closed retention after open/close failure or unwind. Every attempted connection needs its own close acknowledgement; unconfirmed success is also rejected. Retained-lock cases run only in isolated children: parents observe the typed failure and contention while the child stays alive, then kill/reap it and reacquire.
+Injected cases cover acquisition-before-open, an abandoned result receiver, confirmed release and fail-closed retention after open/close failure or unwind. Every attempted connection needs its own close acknowledgement; unconfirmed success is also rejected. Retained-lock cases run only in isolated children: parents observe the typed failure and contention while the child stays alive, then kill/reap it and reacquire.
 
-The controller currently compiles only in tests. This is not real SQLx shutdown, a production preparation API or cancellation-safe database integration.
+The same controller now hosts production preparation. An additional real-policy-error case verifies awaited SQLx closure and reacquisition; fake acknowledgements remain explicitly separate from those native operations.
+
+## Public preparation and migrations
+
+```sh
+cargo test -p taviolo-runtime --test database_bootstrap --locked --offline
+```
+
+Sixteen ordinary bootstrap cases cover the report and real identity/ledger, idempotence/root aliases, preserved fixture rows, independent-process exclusion, refusal of foreign/malformed/dirty/future history, empty-ledger recovery, fixed error display, real failed-open retention and classified SQLite busy under a competing writer. A lookalike ledger with additional constraints must be refused before WAL admission. Reopened files are inspected under separately acquired authority.
+
+The ignored `bootstrap_child` is IPC plumbing explicitly executed by the ordinary parents. The writer fixture deliberately bypasses authority to inject SQLite contention; a separate contender must return a classified busy source within the parent process deadline, confirm closure and reacquire authority before reporting. No sleep-based timing or millisecond performance SLO is asserted.
+
+Adjacent migration unit tests use the same private preparation path with test-owned histories: invalid manifests, changed embedded checksums, missing applied prefixes and failed second migration rollback/reopen followed by corrected recovery. These do not add a public arbitrary-SQL interface, domain schema, backup/restore or power-loss proof.
 
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
 
-The owner-lifecycle unit tests likewise invoke their ignored `owner_lifecycle_child` IPC entry explicitly. Do not run every ignored case indiscriminately: both children require parent-owned fixtures and IPC setup.
+The owner-lifecycle and bootstrap tests likewise invoke their ignored child entries explicitly. Do not run every ignored case indiscriminately: children require parent-owned fixtures and IPC setup.
 
 ## Mandatory Windows file-link gate
 
@@ -51,4 +63,4 @@ Discovery must find exactly one case and execution must report one passing test.
 
 CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
 
-Future production database, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
+Future live-store, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
