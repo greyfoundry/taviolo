@@ -101,7 +101,8 @@ async fn check_ledger_shape(connection: &mut SqliteConnection) -> Result<(), Dat
     .await?;
     let normalized = |sql: &str| {
         sql.split_ascii_whitespace()
-            .collect::<String>()
+            .collect::<Vec<_>>()
+            .join(" ")
             .trim_end_matches(';')
             .to_ascii_lowercase()
     };

@@ -6,7 +6,7 @@ SQLx `_sqlx_migrations` is the sole version/checksum ledger, not a second `user_
 
 Migration SQL has an explicit LF checkout policy so embedded checksum bytes remain identical across platforms, including Windows checkouts with automatic CRLF conversion enabled. A disposable Git fixture verifies that policy against the actual identity migration.
 
-Existing history is inspected read-only before write admission. Ledger admission matches the pinned SQLx definition after ASCII whitespace/case normalization, including constraints, and rejects extra ledger triggers/indexes. Driver updates must review this compatibility boundary. Dirty, missing, future or changed history is refused, never silently skipped or repaired.
+Existing history is inspected read-only before write admission. Ledger admission matches the pinned SQLx definition after ASCII whitespace/case normalization with token separators retained, including constraints, and rejects extra ledger triggers/indexes. A type named `PRIMARYKEY` is not a `PRIMARY KEY` constraint. Driver updates must review this compatibility boundary. Dirty, missing, future or changed history is refused, never silently skipped or repaired.
 
 Each migration and its essential ledger entry share a transaction. Earlier committed migrations remain if a later migration fails; post-commit timing bookkeeping can also fail after the migration committed. A later preparation validates committed history rather than blindly replaying it. Tests use private fixture histories to prove failure/rollback/reopen and corrected migration recovery through the same preparation path.
 

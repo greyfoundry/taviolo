@@ -200,9 +200,7 @@ fn malformed_ledger_is_refused_without_repair() {
 
 #[test]
 fn lookalike_ledger_constraints_are_refused_before_wal() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(
-        root.path(),
+    for sql in [
         "CREATE TABLE _sqlx_migrations (
         version BIGINT PRIMARY KEY,
         description TEXT NOT NULL,
@@ -211,19 +209,38 @@ fn lookalike_ledger_constraints_are_refused_before_wal() {
         checksum BLOB NOT NULL,
         execution_time BIGINT NOT NULL CHECK(execution_time >= 0)
     );",
-    );
-    assert!(matches!(
-        prepare_database(root.path()),
-        Err(DatabaseError::Integrity)
-    ));
-    assert_eq!(value(root.path(), "PRAGMA journal_mode"), "delete");
-    assert_eq!(
-        value(
-            root.path(),
-            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
-        ),
-        "0"
-    );
+        "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARYKEY,
+        description TEXT NOT NULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL
+    );",
+        "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARY KEY,
+        description TEXTNOTNULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL
+    );",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        fixture(root.path(), sql);
+        assert!(
+            matches!(prepare_database(root.path()), Err(DatabaseError::Integrity)),
+            "lookalike ledger was admitted: {sql}"
+        );
+        assert_eq!(value(root.path(), "PRAGMA journal_mode"), "delete");
+        assert_eq!(
+            value(
+                root.path(),
+                "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+            ),
+            "0"
+        );
+    }
 }
 
 #[test]
