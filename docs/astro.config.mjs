@@ -39,6 +39,7 @@ export default defineConfig({
           label: "Understand Taviolo",
           items: [
             { label: "Architecture", slug: "architecture" },
+            { label: "Runtime decision", slug: "decisions/runtime-and-coordination" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },
