@@ -1,5 +1,32 @@
 # Runtime integration tests
 
-Reserved for SQLite, auth/configuration, HTTP, fake-adapter and external-boundary fixtures.
+`state_authority.rs` tests independent-handle and cross-process exclusion, graceful release, kill-and-reap release, canonical aliases, distinct directories, lock-file byte preservation, invalid paths and displayed-error privacy. Platform fixtures cover Unix file links/new-file mode and Windows junctions/delete sharing.
 
-Cross-module end-to-end scenario assets live at the repository's `tests/scenarios/` boundary. No application tests exist yet.
+From the repository root, after fetching the pinned toolchain and locked graph:
+
+```sh
+cargo test -p taviolo-runtime --locked --offline
+```
+
+This also runs error-mapping unit tests and compile-fail examples for Clone and borrowed-root lifetimes. Constructed permission/unsupported errors test mapping, not actual denied-ACL or unsupported-filesystem behaviour.
+
+## Process fixtures
+
+`state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
+
+Do not run every ignored case indiscriminately: the child requires the parent-owned fixture and IPC setup.
+
+## Mandatory Windows file-link gate
+
+The default suite separately ignores `windows_file_symlink_is_rejected` because creating its file link requires Windows privileges. CI must run it explicitly on Windows:
+
+```sh
+cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected --list
+cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected
+```
+
+Discovery must find exactly one case and execution must report one passing test. A zero-match filter is not verification. Setup failure, including OS error 1314, fails the gate; no capability-based successful skip is used. Default-suite success alone does not verify this fixture.
+
+CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
+
+Future SQLite, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.

@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed application build. Rust core rules and independent draft DTOs/schema exist; runtime/composition packages and clients remain ownership placeholders. No content application is runnable.
+Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema and a trusted-local-state-directory ownership guard exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
 
 ## Repository tooling
 
@@ -32,7 +32,26 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules and independent draft DTO/schema components. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, persisted profile or database is implied.
+These checks cover dependency-free core rules, independent draft DTO/schema components and cooperating-process state-directory ownership. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, persisted profile or database is implied.
+
+### Runtime ownership fixtures
+
+The guard requires a trusted, stable, pre-existing local directory. It holds a private, non-Clone exclusive-lock handle and leaves the persistent `instance.lock` file in place on release. It is not an authentication, hostile-writer confinement or database-durability boundary.
+
+The default runtime suite includes process tests and compile-fail rustdoc examples:
+
+```sh
+cargo test -p taviolo-runtime --locked --offline
+```
+
+The ignored IPC entry point is invoked by its parent tests. A separate ignored Windows file-symlink case requires privileges and must run explicitly on Windows:
+
+```sh
+cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected --list
+cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected
+```
+
+CI checks that discovery finds exactly one case and fails on setup or assertion errors; execution must report one passing test. Zero matches or a passing default suite are not verification of this case. See the [runtime fixture guide](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/tests/README.md). Linux/Windows development checks do not establish an installation-support matrix.
 
 ## Documentation development
 
