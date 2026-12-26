@@ -10,6 +10,16 @@ cargo test -p taviolo-runtime --locked --offline
 
 This also runs error-mapping unit tests and compile-fail examples for Clone and borrowed-root lifetimes. Constructed permission/unsupported errors test mapping, not actual denied-ACL or unsupported-filesystem behaviour.
 
+## SQLite native contract
+
+`sqlite_contract.rs` tests the actual bundled SQLite version/source identity, explicit connection settings across reopen, FTS5, disabled SQL extension loading and transactional SQLx migration/history behaviour:
+
+```sh
+cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
+```
+
+Both cases are ordinary nonignored tests over disposable local databases. SQLx and Tokio are currently test-only dependencies. These native contracts do not implement or verify a production database owner, preparation API, migration history, cancellation-safe shutdown or power-loss durability.
+
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
@@ -29,4 +39,4 @@ Discovery must find exactly one case and execution must report one passing test.
 
 CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
 
-Future SQLite, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
+Future production database, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
