@@ -194,8 +194,8 @@ importers:
         specifier: 0.43.4
         version: 0.43.4(astro@7.5.3(@types/node@26.6.12)(yaml@2.9.1))(typescript@6.0.3)
       '@fontsource-variable/public-sans':
-        specifier: 5.3.1
-        version: 5.3.1
+        specifier: 6.0.0
+        version: 6.0.0
       astro:
         specifier: 7.5.3
         version: 7.5.3(@types/node@26.6.12)(yaml@2.9.1)
@@ -563,8 +563,8 @@ packages:
   '@expressive-code/plugin-text-markers@0.44.4':
     resolution: {integrity: sha512-cfjqsNh4oYikxFeylXKhZ0BxvrwIIztu+g5JFFObYMO3YTmHwv66DrHCh91wTgTGz0q4+Tj/iTIYkngqCpX0Cg==}
 
-  '@fontsource-variable/public-sans@5.3.1':
-    resolution: {integrity: sha512-CqFfKAccDwwTjSB+8xcAyiCbOcd9V35/Jm/X01OjmAkzTX5+MO78vw09oNfX9qxYcdEf+/wTc0X0SjcEIkMXEQ==}
+  '@fontsource-variable/public-sans@6.0.0':
+    resolution: {integrity: sha512-5G+7BS+mDoOMOZycpelFS2Q9K0sSOyS67Gurt6yg8aZi94zMfwxhoh1VPQCoEdRjrGpVzWBZhefovgE5bViOLA==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2713,7 +2713,7 @@ snapshots:
     dependencies:
       '@expressive-code/core': 0.44.4
 
-  '@fontsource-variable/public-sans@5.3.1': {}
+  '@fontsource-variable/public-sans@6.0.0': {}
 
   '@img/colour@1.1.0':
     optional: true
