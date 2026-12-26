@@ -1,6 +1,6 @@
 # Contributing
 
-Taviolo contains initial pure Rust rules, draft wire/schema components, local state ownership, bounded SQLite preparation and explicit offline bootstrap commands, repeatable repository tooling and an independent documentation application. There is no content service or self-hosting package yet.
+Taviolo contains initial pure Rust rules, draft wire/schema components, local state ownership, bounded SQLite preparation, trusted-local authority records and explicit offline commands, repeatable repository tooling and an independent documentation application. There is no content service or self-hosting package yet.
 
 ## Repository checks
 
@@ -39,7 +39,9 @@ Preparation returns no live connection/pool. An unconfirmed connect/close or unw
 
 The runtime configuration suites validate strict JSON settings and bounded reader/regular-file loading without state effects. Run `cargo test -p taviolo-runtime --test bootstrap_configuration --locked --offline` and `cargo test -p taviolo-runtime --test bootstrap_loading --locked --offline`. See [configuration usage](crates/taviolo-runtime/src/configuration/README.md) for trust/read limits and value-free diagnostics.
 
-The thin [offline binary](crates/taviolo/README.md) implements only `--help`, `check-config --config <path>` and `prepare-state --config <path>`. `cargo test -p taviolo --locked --offline` runs bounded child-process fixtures and an output-error unit test. CI explicitly validates the complete package on Linux/Windows as well as the full workspace. This is not a server, authentication, environment merge or scheduler.
+`cargo test -p taviolo-runtime --test local_authority --locked --offline` exercises atomic keyed scope provisioning, current exact checks, revoke, real rollback/uncertain commit, migration boundaries and bounded process recovery. Runtime uses core's grant rule; no connection/pool or raw SQL escapes. Database version 2 does not change bootstrap JSON version 1. See [authority semantics](crates/taviolo-runtime/src/persistence/README.md#trusted-local-authority).
+
+The thin [offline binary](crates/taviolo/README.md) implements help, `check-config`, `prepare-state` and `provision-local-scope --config <path> --request-key <key>`. `cargo test -p taviolo --locked --offline` runs bounded child-process fixtures and output-error/retry units. CI explicitly validates the complete package on Linux/Windows as well as the full workspace. This is not a server, authentication, environment merge or scheduler.
 
 Draft schema regeneration and snapshot checks are documented in `contracts/openapi/README.md`. No endpoints or stable API contract exist.
 

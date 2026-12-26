@@ -1146,6 +1146,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "taviolo-core",
  "tempfile",
  "tokio",
  "wait-timeout",

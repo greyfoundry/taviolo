@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed content-service build. Rust core rules, independent draft DTOs/schema, state ownership, bounded SQLite preparation, bootstrap validation/loading and explicit offline commands exist. Other runtime modules/clients remain ownership placeholders. No content service is runnable.
+Start with the implementation state, not an assumed content-service build. Rust core rules, independent draft DTOs/schema, state ownership, SQLite preparation, trusted-local authority records, bootstrap validation/loading and explicit offline commands exist. Other runtime modules/clients remain ownership placeholders. No content service is runnable.
 
 ## Repository tooling
 
@@ -62,7 +62,7 @@ cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
 cargo test -p taviolo-runtime --test database_bootstrap --locked --offline
 ```
 
-The first tests the actual bundled SQLite identity/options, FTS5, disabled SQL extension loading and SQLx migration semantics. The second calls the public preparation API, checks reopened files under new authority and exercises history/foreign-file refusal, recovery, real closure, fail-closed retention and bounded SQLite busy. Private unit fixture histories also prove rollback of a failed second migration and corrected recovery through the production preparation path.
+The first tests the actual bundled SQLite identity/options, FTS5, disabled SQL extension loading and SQLx migration semantics. The second calls the public preparation API, checks reopened files under new authority and exercises history/foreign-file refusal, recovery, real closure, fail-closed retention and bounded SQLite busy. Unit fixture histories also prove rollback of a failed next migration and corrected recovery through the production preparation path.
 
 SQLx 0.9.1 selects compatible native `libsqlite3-sys` 0.40.0, bundling SQLite 3.54.1; newer 0.41.0 is outside its native range. Keep embedded migration bytes immutable and LF-only. No arbitrary runtime SQL or migration-directory API is exposed.
 
@@ -93,6 +93,24 @@ Create the explicit JSON file using the linked format first. Reader/file loaders
 `check-config` only loads/validates, without creating/acquiring state. `prepare-state` validates first and invokes existing owned SQLite preparation on a pre-existing trusted local root; it prints copied observations and exits, not a listener or live session. Exit statuses are 0 for success/help, 2 for syntax and 1 for operational errors. Diagnostics omit supplied paths/values and raw error sources.
 
 The complete CLI package runs in the existing Linux/Windows runtime matrix without narrowing runtime coverage or changing required contexts. Eleven portable command cases cover grammar, effects, authority, limits/privacy and native Unicode paths, plus an output-error unit. Unix adds non-UTF8/source-alias cases; Linux adds actual FIFO rejection through a child with a kill/reap deadline. See [offline command usage](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md).
+
+### Trusted-local authority
+
+```sh
+cargo test -p taviolo-runtime --test local_authority --locked --offline
+cargo test -p taviolo --test local_authority_commands --locked --offline
+cargo run -p taviolo --locked --offline -- provision-local-scope --config operator.json --request-key primary-scope
+```
+
+The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
+
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 2 is independent of bootstrap JSON version 1.
+
+Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
+
+Eighteen ordinary runtime authority cases cover exact scope/action/revoke boundaries, retries/restart, constraints, ID exhaustion, v1 upgrade/refusal and actual statement/commit rollback. The additional CLI suite has nine portable cases plus native non-text-key rejection on each OS. Unit tests also verify ownership through a real committed operation with an abandoned waiter and same-key recovery after output rejection. Full existing CI commands include these suites; no new check contexts or privileges are added.
+
+No server, remote authentication/session/credential subsystem, persisted profiles, live database pool, restore/incarnation safety or supported-platform claim follows from these operations. See [authority policy and failure semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#trusted-local-authority).
 
 ## Documentation development
 

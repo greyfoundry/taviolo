@@ -1,6 +1,6 @@
 # Persistence
 
-Owns state-directory authority and bounded SQLite preparation. The runtime package's single [migration history](../../migrations/README.md) contains only the initial database-format identity marker. Repositories, application transactions and consistent backup/restore integration remain future work.
+Owns state-directory authority, bounded SQLite preparation and trusted-local authority transactions. The single [migration history](../../migrations/README.md) contains format identity and local principal/library/grant/retry records. Catalogue/job repositories and consistent backup/restore integration remain future work.
 
 ## State-directory authority
 
@@ -30,6 +30,24 @@ Existing regular, non-link files receive read-only native/format/history checks 
 
 Every write connection verifies foreign keys on, WAL, FULL synchronous mode, a 1000 ms busy timeout, `trusted_schema=OFF` and a 1000-page WAL autocheckpoint. Native checks verify the exact SQLite version/source identity, compile options, real temporary FTS5 behaviour and denied SQL extension loading. Postchecks verify complete compatible history, application identity, `quick_check` and foreign keys. The timeout/autocheckpoint are initial policy, not latency or WAL-growth guarantees.
 
-`DatabaseError` display text excludes paths, SQL and configuration. Its sources retain diagnostic details and must not be sent to untrusted clients. Async callers need an appropriate blocking boundary. This is preparation/offline-administration infrastructure, not a live store, domain schema, backup mechanism or power-loss/platform certification.
+`DatabaseError` display text excludes paths, SQL and configuration. Its sources retain diagnostic details and must not be sent to untrusted clients. Async callers need an appropriate blocking boundary. This is preparation/offline-administration infrastructure, not a live store, backup mechanism or power-loss/platform certification.
+
+## Trusted-local authority
+
+`local_authority::provision_local_scope(root, &ProvisioningKey)` creates one principal record, one library-scope record, one `ReadCatalogue` grant and one retry receipt in a transaction. These are authority records, not login accounts or content catalogues. Callers must already be trusted to administer the selected root under its OS permissions; no remote caller is authenticated.
+
+The operator chooses a case-sensitive retry key: 1-64 ASCII letters, digits, `.`, `_` or `-`. Validation precedes state access; Debug and errors omit the key. It is a retry identity, never a credential. The [offline CLI](../../../taviolo/README.md) exposes explicit provisioning.
+
+- Same key returns the original principal/library IDs. It never re-adds a revoked grant. A different key creates a genuinely new scope, not a recovery substitute.
+- IDs are positive signed 64-bit SQLite allocations represented losslessly by core's internal handles. They are database-local, not globally unique, secret or a wire-format promise. Committed automatically allocated IDs are not reused in intact history; allocation exhaustion fails, with no random fallback. Unpublished rolled-back allocations may be reused.
+- `check_local_authority` observes an exact current principal/library/action grant, then applies core's operator-restricted rule. Unknown/revoked grants deny. Operator denial and impossible IDs deny without I/O. A result is only an observation, not a permit for later effects after ownership is released.
+- `revoke_local_grant` removes only the exact grant and returns whether a row changed. Repetition returns false; identities and retry receipts remain. No principal/library deletion, grant sharing, account administration or credential lifecycle API is introduced.
+- Provisioning can initialize/upgrade an admitted store. Check/revoke require an existing current database; they do not create or migrate it. All three operations acquire exclusive ownership before database inspection, perform fixed SQL with bounded result sizes and return only after acknowledged closure.
+
+Statement failures explicitly roll back. Commit/rollback errors return `OutcomeUnknown`, not a claim that nothing committed. A committed result may also be followed by failed closure: `ShutdownUnconfirmed` retains authority until process exit. After any required restart, retry provisioning with the **same root and key**; inspect/retry the same exact revoke rather than changing scope. Output failure can likewise follow commit.
+
+`AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
+
+Database version 2 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Authentication, sessions, scoped credentials, profile revisions and effect-time authorization remain separate work.
 
 See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.

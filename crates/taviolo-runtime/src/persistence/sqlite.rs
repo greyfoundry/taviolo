@@ -1,5 +1,6 @@
 //! Bounded preparation using a worker-owned authority and acknowledged closure.
 
+use super::local_authority::{self, AuthorityError, AuthorityOperation, AuthorityOutcome};
 use super::migrations;
 use super::{OwnershipError, StateAuthority};
 use sqlx::migrate::{MigrateError, Migration, Migrator};
@@ -144,7 +145,26 @@ async fn prepare_owned(
     lifecycle: &mut ConnectionLifecycle,
     manifest: &Migrator,
 ) -> Result<DatabaseReport, DatabaseError> {
+    let (connection, report) =
+        open_owned(root, lifecycle, manifest, DatabaseAccess::Prepare).await?;
+    close_after(connection, Ok(report), lifecycle).await
+}
+
+#[derive(Clone, Copy)]
+enum DatabaseAccess {
+    Prepare,
+    ReadCurrent,
+    WriteCurrent,
+}
+
+async fn open_owned(
+    root: &Path,
+    lifecycle: &mut ConnectionLifecycle,
+    manifest: &Migrator,
+    access: DatabaseAccess,
+) -> Result<(SqliteConnection, DatabaseReport), DatabaseError> {
     let path = root.join("state.sqlite3");
+    let prepare = matches!(access, DatabaseAccess::Prepare);
     if database_exists(&path)? {
         lifecycle.connection_attempted();
         let mut connection = base_options(&path)
@@ -154,24 +174,82 @@ async fn prepare_owned(
             .await?;
         let checked = async {
             audit_policy(&mut connection, false).await?;
-            audit_native(&mut connection).await?;
-            migrations::preflight(&mut connection, manifest).await?;
-            Ok(())
+            let mut report = audit_native(&mut connection).await?;
+            report.schema_version = if prepare {
+                migrations::preflight(&mut connection, manifest).await?
+            } else {
+                migrations::postcheck(&mut connection, manifest).await?
+            };
+            Ok(report)
         }
         .await;
+        if matches!(access, DatabaseAccess::ReadCurrent) {
+            return match checked {
+                Ok(report) => Ok((connection, report)),
+                Err(error) => close_after(connection, Err(error), lifecycle).await,
+            };
+        }
         close_after(connection, checked, lifecycle).await?;
+    } else if !prepare {
+        return Err(sqlx::Error::Io(std::io::ErrorKind::NotFound.into()).into());
     }
     lifecycle.connection_attempted();
-    let mut connection = write_options(&path).connect().await?;
+    let mut connection = write_options(&path)
+        .create_if_missing(prepare)
+        .connect()
+        .await?;
     let prepared = async {
         audit_policy(&mut connection, true).await?;
         let mut report = audit_native(&mut connection).await?;
-        manifest.run(&mut connection).await?;
+        if prepare {
+            manifest.run(&mut connection).await?;
+        }
         report.schema_version = migrations::postcheck(&mut connection, manifest).await?;
         Ok(report)
     }
     .await;
-    close_after(connection, prepared, lifecycle).await
+    match prepared {
+        Ok(report) => Ok((connection, report)),
+        Err(error) => close_after(connection, Err(error), lifecycle).await,
+    }
+}
+
+pub(super) fn run_authority(
+    root: &Path,
+    operation: AuthorityOperation,
+) -> Result<AuthorityOutcome, AuthorityError> {
+    let access = match &operation {
+        AuthorityOperation::Provision(_) => DatabaseAccess::Prepare,
+        AuthorityOperation::Check { .. } => DatabaseAccess::ReadCurrent,
+        AuthorityOperation::Revoke { .. } => DatabaseAccess::WriteCurrent,
+    };
+    let task = start_owner(root, move |root, lifecycle| {
+        let history = migrations::embedded();
+        migrations::validate(&history)?;
+        let manifest = Migrator::with_migrations(history);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|_| AuthorityError::HostThread)?;
+        runtime.block_on(async {
+            let (mut connection, _) = open_owned(root, lifecycle, &manifest, access).await?;
+            let outcome = local_authority::apply(&mut connection, operation).await;
+            close_after(connection, Ok(()), lifecycle).await?;
+            outcome
+        })
+    })?;
+    task.wait().map_err(Into::into)
+}
+
+impl From<OwnerError<AuthorityError>> for AuthorityError {
+    fn from(error: OwnerError<AuthorityError>) -> Self {
+        match error {
+            OwnerError::Ownership(_) => Self::Ownership,
+            OwnerError::HostThread(_) => Self::HostThread,
+            OwnerError::Operation(error) => error,
+            OwnerError::ShutdownUnconfirmed => Self::ShutdownUnconfirmed,
+            OwnerError::WorkerPanicked => Self::WorkerPanicked,
+        }
+    }
 }
 
 fn database_exists(path: &Path) -> Result<bool, DatabaseError> {
@@ -409,6 +487,87 @@ mod tests {
     use wait_timeout::ChildExt;
 
     const DEADLINE: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn real_authority_commit_holds_ownership_until_close_even_if_waiter_leaves() {
+        use super::local_authority::ProvisioningKey;
+
+        for abandon in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let (committed, ready) = mpsc::channel();
+            let (permit, close) = mpsc::channel();
+            let task = start_owner(root.path(), move |root, lifecycle| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                let manifest = Migrator::with_migrations(migrations::embedded());
+                runtime.block_on(async {
+                    let (mut connection, _) =
+                        open_owned(root, lifecycle, &manifest, DatabaseAccess::Prepare).await?;
+                    let outcome = local_authority::apply(
+                        &mut connection,
+                        AuthorityOperation::Provision(ProvisioningKey::parse("retry").unwrap()),
+                    )
+                    .await;
+                    assert!(matches!(&outcome, Ok(AuthorityOutcome::Provisioned(_))));
+                    committed.send(()).unwrap();
+                    let permitted = close.recv_timeout(DEADLINE);
+                    close_after(connection, Ok(()), lifecycle).await?;
+                    permitted.map_err(|_| AuthorityError::Storage)?;
+                    outcome
+                })
+            })
+            .unwrap();
+            ready.recv_timeout(DEADLINE).unwrap();
+            let OwnerTask { worker, result } = task;
+            let result = if abandon {
+                drop(result);
+                None
+            } else {
+                Some(result)
+            };
+            let contended = matches!(
+                StateAuthority::try_acquire(root.path()),
+                Err(OwnershipError::AlreadyOwned)
+            );
+            permit.send(()).unwrap();
+            worker.join().unwrap();
+            assert!(
+                contended,
+                "a committed result must not release an unclosed connection"
+            );
+            if let Some(result) = result {
+                assert!(matches!(
+                    result.recv_timeout(DEADLINE).unwrap(),
+                    Ok(AuthorityOutcome::Provisioned(_))
+                ));
+            }
+            let repeated = local_authority::provision_local_scope(
+                root.path(),
+                &ProvisioningKey::parse("retry").unwrap(),
+            )
+            .unwrap();
+            assert_eq!(repeated.principal.0, 1);
+            assert_eq!(repeated.library.0, 1);
+            let authority = StateAuthority::try_acquire(root.path()).unwrap();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let mut connection = base_options(&authority.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM authority_provisioning")
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap();
+                assert_eq!(count, 1);
+                connection.close().await.unwrap();
+            });
+        }
+    }
 
     #[test]
     fn real_policy_error_still_awaits_close_and_releases() {

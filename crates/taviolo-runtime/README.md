@@ -8,7 +8,9 @@ SQLx 0.9.1 uses bundled SQLite 3.54.1 through compatible `libsqlite3-sys` 0.40.0
 
 [`configuration::BootstrapConfig`](src/configuration/README.md) strictly validates bounded JSON operator settings and loads bounded readers or explicit operator-controlled regular files. Required schema version, absolute state root and nonzero ceiling have no implicit defaults. Safe diagnostics contain no input/parser/I/O source; Debug redacts the root. Loading performs no state ownership, database or network-service operations; it does not enforce concurrency.
 
-There is no live store/pool, domain repository, durable execution kernel, server, authentication or external adapter implementation. The package remains independent of core/API. Preparation is not backup/restore, power-loss certification, access control or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
+[`persistence::local_authority`](src/persistence/README.md#trusted-local-authority) implements atomic keyed principal/library/read-grant provisioning, fresh exact checks and revocation. These synchronous trusted-local operations reuse the same owner/close lifecycle. Runtime uses core's pure grant rule; API remains independent. Database version 2 adds these records; bootstrap JSON remains version 1.
+
+There is no live store/pool, catalogue/job repository, durable execution kernel, server, authentication or external adapter implementation. Local IDs/grants do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
 ## Checks
 

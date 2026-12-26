@@ -15,9 +15,10 @@ Taviolo is in **foundation development**. There is no released content applicati
 - A dependency-free Rust core library with scoped-grant matching and parallelism-ceiling validation, plus integration tests and rustdoc examples.
 - Independent draft capability/problem response DTOs and a deterministic OpenAPI 3.1 component snapshot, without endpoints.
 - A runtime state-directory ownership guard for cooperating processes in a trusted, stable local directory, with cross-process tests and compile-fail lifetime/Clone examples.
-- Bounded synchronous SQLite preparation: audited bundled native identity/connection settings, read-only format/history admission, one transactional identity migration, integrity checks and acknowledged connection closure under that same authority.
+- Bounded synchronous SQLite preparation: audited bundled native identity/connection settings, read-only format/history admission, immutable transactional migrations, integrity checks and acknowledged connection closure under that same authority.
 - Strict bootstrap configuration validation: bounded versioned JSON, absolute state root, nonzero parallelism ceiling and redacted diagnostics, without filesystem, database or network effects.
 - Bounded reader/regular-file configuration loading and explicit offline `check-config`/`prepare-state` commands, with native path handling, safe exits and parent-bounded process fixtures.
+- Trusted-local authority records: atomic keyed principal/library/read-grant provisioning, fresh exact checks and revoke, plus offline `provision-local-scope`. Same-key retries preserve IDs without restoring revoked grants; these records do not authenticate callers.
 
 The [contributor guide](../developers/contributing/) lists the real commands. Runtime fixtures cover filesystem ownership, native SQLite contracts, public preparation, refusal/recovery paths and fail-closed lifetime handling. Repository and documentation tests do not establish runtime or platform support. The Windows file-symlink fixture requires a separate explicit CI invocation, not just a passing default suite.
 
@@ -27,7 +28,7 @@ Preparation returns copied observations, not a live connection or pool. Unconfir
 
 The Rust modular monolith, native/managed/external providers, durable execution, a live SQLite execution kernel, library management, self-hosted delivery and device synchronisation are architectural direction.
 
-Beyond those core rules, draft DTOs, ownership, bounded preparation, bootstrap validation/loading and offline commands, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. Loaders require an operator-controlled source, provide no atomic snapshot/I/O deadline and do not enforce concurrency or certify directory trust. The guard does not certify permissions, network filesystems or database durability. No downloader, managed component manager, live database kernel, public endpoint or integration is advertised as working.
+Beyond those core rules, draft DTOs, ownership, preparation, trusted-local authority records, bootstrap validation/loading and offline commands, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted callers and are not a complete authentication, authorisation or profile subsystem. Database-local IDs do not establish safe restore/cloning or authorize later effects from a past permission check. Loaders require an operator-controlled source, provide no atomic snapshot/I/O deadline and do not enforce concurrency or certify directory trust. The guard does not certify permissions, network filesystems or database durability. No downloader, managed component manager, live database kernel, public endpoint or integration is advertised as working.
 
 ## Still evidence-gated
 
