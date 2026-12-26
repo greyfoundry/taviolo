@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, persisted profile or live database session API is implied.
+These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, full profile inheritance or live database session API is implied.
 
 ### Runtime ownership fixtures
 
@@ -162,6 +162,10 @@ Never commit credentials, personal content, private service responses or machine
 
 ## Licensing and reporting
 
-An original-code licence has not been selected. Contribution/distribution terms must be established before accepting external code contributions; no open-source licence grant is implied here.
+Original code and documentation are licensed under [Apache 2.0](../../licenses/taviolo-Apache-2.0.txt), including commercial use. Contributions intentionally submitted for inclusion follow its section 5 unless explicitly stated otherwise; contribute only material you have the right to license and identify any third-party terms. Contributors retain their copyrights.
+
+Redistributed covered copies and derivatives must follow section 4: provide the licence, identify modified files and retain applicable copyright/attribution notices. Preserve the Greyfoundry credit and original source link in [NOTICE](../../licenses/taviolo-NOTICE.txt), including when a fork is renamed or maintained in another repository. This is standard Apache notice retention; it does not impose extra UI branding or claim control over a completely independent rewrite.
+
+Third-party dependencies and assets keep their own licences and notices. The documentation distribution includes matching copies of the project's full licence and notice.
 
 Report vulnerabilities through [the repository security policy](https://github.com/greyfoundry/taviolo/blob/main/SECURITY.md), not a public issue containing sensitive details.

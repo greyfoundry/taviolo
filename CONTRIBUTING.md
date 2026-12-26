@@ -43,7 +43,7 @@ The runtime configuration suites validate strict JSON settings and bounded reade
 
 `cargo test -p taviolo-runtime --test local_profiles --locked --offline` exercises immutable library-scoped parallelism revisions, retry of an exact target after later edits, conflicts, current-ceiling explanation/explicit replacement, actual rollback/uncertain commit and migration3 history constraints. The actual-binary `local_profile_commands` suite covers offline revision/explanation, safe canonical arguments, current configuration ceilings and process recovery. These synchronous APIs require current prepared state; inheritance and execution admission remain future work. See [profile semantics](crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
 
-The thin [offline binary](crates/taviolo/README.md) implements help, `check-config`, `prepare-state` and `provision-local-scope --config <path> --request-key <key>`. `cargo test -p taviolo --locked --offline` runs bounded child-process fixtures and output-error/retry units. CI explicitly validates the complete package on Linux/Windows as well as the full workspace. This is not a server, authentication, environment merge or scheduler.
+The thin [offline binary](crates/taviolo/README.md) implements help, `check-config`, `prepare-state`, `provision-local-scope`, `revise-local-profile` and `explain-local-profile` with explicit arguments. `cargo test -p taviolo --locked --offline` runs bounded child-process fixtures and output-error/retry units. CI explicitly validates the complete package on Linux/Windows as well as the full workspace. This is not a server, authentication, environment merge or scheduler.
 
 Draft schema regeneration and snapshot checks are documented in `contracts/openapi/README.md`. No endpoints or stable API contract exist.
 
@@ -55,7 +55,7 @@ See [the docs package](docs/README.md) for its independent installation, build, 
 
 Renovate is the version-update bot; Dependabot supplies vulnerability alerts and security-fix PRs. Maintainers must enable the Renovate App for this repository. Do not configure competing version-update bots.
 
-Actions and tooling are pinned, major updates remain separate, and updates are not automatically merged. Licence-policy checks will follow an explicit project licence decision.
+Actions and tooling are pinned, major updates remain separate, and updates are not automatically merged. Review licence compatibility and preserve third-party notices when adding or updating dependencies.
 
 ## Boundaries
 
@@ -65,4 +65,8 @@ Never commit credentials, personal content, private service responses or machine
 
 ## Licensing
 
-An original-code licence has not been selected yet. Contribution and distribution terms must be established before accepting external code contributions.
+Original code and documentation use the [Apache License 2.0](LICENSE). Contributions intentionally submitted for inclusion are covered by its section 5 unless explicitly stated otherwise; identify any differently licensed third-party material before submitting it. Contribute only material you have the right to license. Contributors retain their copyrights; no copyright assignment is required here.
+
+Redistributed copies and derivatives must follow Apache's section 4, including providing the licence, identifying changed files and preserving applicable notices. Keep the Greyfoundry attribution and original repository link from [NOTICE](NOTICE) for covered Taviolo material, including in renamed or independently maintained forks. These are the standard licence requirements, not an additional UI-branding or clean-room-reimplementation restriction.
+
+Dependencies and third-party assets retain their own licences. The static documentation bundles matching copies of the project licence and attribution notice; repository tests check that those copies remain consistent.

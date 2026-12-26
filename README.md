@@ -27,6 +27,12 @@ Reserved application directories contain ownership READMEs. The documentation pa
 
 See [contributing](CONTRIBUTING.md) for repository checks and [security](SECURITY.md) for reporting guidance.
 
+## Licence and attribution
+
+Taviolo's original code and documentation are licensed under the [Apache License 2.0](LICENSE), allowing personal and commercial use, modification and redistribution. Keep the applicable copyright/licence notices and the Greyfoundry credit and original repository link in [NOTICE](NOTICE) when redistributing covered copies or derivatives, including renamed or independently maintained forks. Apache's redistribution terms govern how those notices are provided.
+
+Third-party dependencies and assets retain their own licences and attribution requirements.
+
 ## Architectural boundaries
 
 - One authoritative Rust modular monolith per installation; no mandatory central relay or cloud account.
