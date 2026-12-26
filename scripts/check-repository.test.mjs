@@ -40,3 +40,21 @@ test("rejects symbolic-link index entries without reading their filesystem targe
     assert.match(result.stderr, /Unsupported tracked file type/);
   });
 });
+
+test("migration bytes remain LF with Windows checkout conversion", () => {
+  const relative = "crates/taviolo-runtime/migrations/0001_database_identity.sql";
+  const migration = fs.readFileSync(new URL(`../${relative}`, import.meta.url));
+  const attributes = fs.readFileSync(new URL("../.gitattributes", import.meta.url));
+  assert.equal(migration.includes(13), false, "embedded migration must use LF");
+  fixture(({ directory, git }) => {
+    git(["config", "core.autocrlf", "true"]);
+    fs.writeFileSync(path.join(directory, ".gitattributes"), attributes);
+    const target = path.join(directory, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, migration);
+    git(["add", "--", ".gitattributes", relative]);
+    fs.unlinkSync(target);
+    git(["checkout-index", "--force", "--", relative]);
+    assert.deepEqual(fs.readFileSync(target), migration);
+  });
+});

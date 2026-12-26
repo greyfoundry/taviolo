@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema and a trusted-local-state-directory ownership guard exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
+Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema, trusted-local-state ownership and bounded SQLite preparation exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
 
 ## Repository tooling
 
@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules, independent draft DTO/schema components and cooperating-process state-directory ownership. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, persisted profile or database is implied.
+These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. No server, authentication implementation, persisted profile or live database session API is implied.
 
 ### Runtime ownership fixtures
 
@@ -44,7 +44,7 @@ The default runtime suite includes process tests and compile-fail rustdoc exampl
 cargo test -p taviolo-runtime --locked --offline
 ```
 
-The ignored IPC entry point is invoked by its parent tests. A separate ignored Windows file-symlink case requires privileges and must run explicitly on Windows:
+Ignored IPC entry points are invoked by their parent tests. A separate ignored Windows file-symlink case requires privileges and must run explicitly on Windows:
 
 ```sh
 cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected --list
@@ -52,6 +52,21 @@ cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ign
 ```
 
 CI checks that discovery finds exactly one case and fails on setup or assertion errors; execution must report one passing test. Zero matches or a passing default suite are not verification of this case. See the [runtime fixture guide](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/tests/README.md). Linux/Windows development checks do not establish an installation-support matrix.
+
+### SQLite preparation fixtures
+
+The complete runtime command above must include both integration targets and the owner lifecycle unit tests. They can also be inspected individually:
+
+```sh
+cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
+cargo test -p taviolo-runtime --test database_bootstrap --locked --offline
+```
+
+The first tests the actual bundled SQLite identity/options, FTS5, disabled SQL extension loading and SQLx migration semantics. The second calls the public preparation API, checks reopened files under new authority and exercises history/foreign-file refusal, recovery, real closure, fail-closed retention and bounded SQLite busy. Private unit fixture histories also prove rollback of a failed second migration and corrected recovery through the production preparation path.
+
+SQLx 0.9.1 selects compatible native `libsqlite3-sys` 0.40.0, bundling SQLite 3.54.1; newer 0.41.0 is outside its native range. Keep embedded migration bytes immutable and LF-only. No arbitrary runtime SQL or migration-directory API is exposed.
+
+Preparation is synchronous and returns no live connection/pool. The worker holds authority until explicit close acknowledgement. Unconfirmed establishment/closure or unwind can require process restart; never delete `instance.lock`, database, WAL or SHM files to bypass retained ownership. These are bounded preparation guarantees, not a durable execution kernel, backup/restore or power-loss/platform certification.
 
 ## Documentation development
 

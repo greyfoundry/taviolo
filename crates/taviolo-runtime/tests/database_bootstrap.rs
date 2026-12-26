@@ -1,0 +1,640 @@
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{ConnectOptions, Connection};
+use std::error::Error;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+use taviolo_runtime::persistence::{
+    DatabaseError, OwnershipError, StateAuthority, prepare_database,
+};
+use wait_timeout::ChildExt;
+
+const SOURCE_ID: &str =
+    "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76";
+const DEADLINE: Duration = Duration::from_secs(20);
+const LEDGER: &str = "CREATE TABLE _sqlx_migrations (
+    version BIGINT PRIMARY KEY,
+    description TEXT NOT NULL,
+    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    success BOOLEAN NOT NULL,
+    checksum BLOB NOT NULL,
+    execution_time BIGINT NOT NULL
+);";
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+fn fixture(root: &Path, sql: &'static str) {
+    let authority = StateAuthority::try_acquire(root).unwrap();
+    block_on(async {
+        let mut connection = SqliteConnectOptions::new()
+            .filename(authority.root().join("state.sqlite3"))
+            .create_if_missing(true)
+            .connect()
+            .await
+            .unwrap();
+        sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
+        connection.close().await.unwrap();
+    });
+}
+
+fn value(root: &Path, sql: &'static str) -> String {
+    let authority = StateAuthority::try_acquire(root).unwrap();
+    block_on(async {
+        let mut connection = SqliteConnectOptions::new()
+            .filename(authority.root().join("state.sqlite3"))
+            .read_only(true)
+            .connect()
+            .await
+            .unwrap();
+        let value = sqlx::query_scalar(sql)
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        connection.close().await.unwrap();
+        value
+    })
+}
+
+#[test]
+fn empty_directory_prepares_real_identity_and_history_then_releases() {
+    let root = tempfile::tempdir().unwrap();
+    let report = prepare_database(root.path()).unwrap();
+    assert_eq!(report.sqlite_version, "3.54.1");
+    assert_eq!(report.sqlite_source_id, SOURCE_ID);
+    assert_eq!(report.schema_version, 1);
+    assert!(report.compile_options.iter().any(|o| o == "ENABLE_FTS5"));
+    assert!(report.compile_options.iter().any(|o| o == "THREADSAFE=1"));
+    assert!(report.compile_options.windows(2).all(|w| w[0] <= w[1]));
+    assert!(root.path().join("state.sqlite3").is_file());
+    assert_eq!(value(root.path(), "PRAGMA journal_mode"), "wal");
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(application_id AS TEXT) FROM pragma_application_id"
+        ),
+        "1413568073"
+    );
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations WHERE version=1 AND success=1"
+        ),
+        "1"
+    );
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT group_concat(name) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"
+        ),
+        "_sqlx_migrations"
+    );
+}
+
+#[test]
+fn repeated_preparation_is_idempotent_and_accepts_root_aliases() {
+    let root = tempfile::tempdir().unwrap();
+    let first = prepare_database(root.path()).unwrap();
+    let second = prepare_database(&root.path().join(".")).unwrap();
+    assert_eq!(first.sqlite_source_id, second.sqlite_source_id);
+    assert_eq!(second.schema_version, 1);
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn compatible_database_preserves_fixture_rows() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    fixture(
+        root.path(),
+        "CREATE TABLE fixture(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+         INSERT INTO fixture VALUES (1, 'preserved');",
+    );
+    prepare_database(root.path()).unwrap();
+    assert_eq!(
+        value(root.path(), "SELECT body FROM fixture WHERE id=1"),
+        "preserved"
+    );
+}
+
+#[test]
+fn foreign_databases_are_refused_before_wal_or_format_stamping() {
+    for sql in [
+        "PRAGMA application_id=123; CREATE TABLE fixture(body TEXT); INSERT INTO fixture VALUES ('preserved');",
+        "CREATE TABLE fixture(body TEXT); INSERT INTO fixture VALUES ('preserved');",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        fixture(root.path(), sql);
+        let original_id = value(
+            root.path(),
+            "SELECT CAST(application_id AS TEXT) FROM pragma_application_id",
+        );
+        assert!(matches!(
+            prepare_database(root.path()),
+            Err(DatabaseError::ForeignDatabase)
+        ));
+        assert_eq!(value(root.path(), "PRAGMA journal_mode"), "delete");
+        assert_eq!(value(root.path(), "SELECT body FROM fixture"), "preserved");
+        assert_eq!(
+            value(
+                root.path(),
+                "SELECT CAST(application_id AS TEXT) FROM pragma_application_id"
+            ),
+            original_id
+        );
+        assert_eq!(
+            value(
+                root.path(),
+                "SELECT CAST(count(*) AS TEXT) FROM sqlite_schema WHERE name='_sqlx_migrations'"
+            ),
+            "0"
+        );
+    }
+}
+
+#[test]
+fn known_empty_ledger_can_recover_an_unapplied_first_migration() {
+    let root = tempfile::tempdir().unwrap();
+    fixture(root.path(), LEDGER);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 1);
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn malformed_ledger_is_refused_without_repair() {
+    let root = tempfile::tempdir().unwrap();
+    fixture(
+        root.path(),
+        "PRAGMA application_id=1413568073;
+         CREATE TABLE _sqlx_migrations(version INTEGER PRIMARY KEY);",
+    );
+    assert!(prepare_database(root.path()).is_err());
+    assert_eq!(value(root.path(), "PRAGMA journal_mode"), "delete");
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM pragma_table_info('_sqlx_migrations')"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn lookalike_ledger_constraints_are_refused_before_wal() {
+    for sql in [
+        "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARY KEY,
+        description TEXT NOT NULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL CHECK(execution_time >= 0)
+    );",
+        "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARYKEY,
+        description TEXT NOT NULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL
+    );",
+        "CREATE TABLE _sqlx_migrations (
+        version BIGINT PRIMARY KEY,
+        description TEXTNOTNULL,
+        installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        success BOOLEAN NOT NULL,
+        checksum BLOB NOT NULL,
+        execution_time BIGINT NOT NULL
+    );",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        fixture(root.path(), sql);
+        assert!(
+            matches!(prepare_database(root.path()), Err(DatabaseError::Integrity)),
+            "lookalike ledger was admitted: {sql}"
+        );
+        assert_eq!(value(root.path(), "PRAGMA journal_mode"), "delete");
+        assert_eq!(
+            value(
+                root.path(),
+                "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+            ),
+            "0"
+        );
+    }
+}
+
+#[test]
+fn dirty_and_future_history_are_refused_without_repair() {
+    for sql in [
+        "UPDATE _sqlx_migrations SET success=0 WHERE version=1;",
+        "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time)
+         SELECT 2,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        prepare_database(root.path()).unwrap();
+        fixture(root.path(), sql);
+        let before = value(
+            root.path(),
+            "SELECT group_concat(version || ':' || success) FROM _sqlx_migrations ORDER BY version",
+        );
+        assert!(matches!(
+            prepare_database(root.path()),
+            Err(DatabaseError::Migration(_))
+        ));
+        assert_eq!(
+            value(
+                root.path(),
+                "SELECT group_concat(version || ':' || success) FROM _sqlx_migrations ORDER BY version"
+            ),
+            before
+        );
+    }
+}
+
+#[test]
+fn empty_or_triggered_known_history_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    fixture(root.path(), "DELETE FROM _sqlx_migrations;");
+    assert!(matches!(
+        prepare_database(root.path()),
+        Err(DatabaseError::Integrity)
+    ));
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+        ),
+        "0"
+    );
+
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    fixture(
+        root.path(),
+        "CREATE TRIGGER fixture_trigger AFTER UPDATE ON _sqlx_migrations BEGIN SELECT 1; END;",
+    );
+    assert!(matches!(
+        prepare_database(root.path()),
+        Err(DatabaseError::Integrity)
+    ));
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn zero_identity_with_nonempty_ledger_is_not_stamped() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    fixture(root.path(), "PRAGMA application_id=0;");
+    assert!(matches!(
+        prepare_database(root.path()),
+        Err(DatabaseError::ForeignDatabase)
+    ));
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(application_id AS TEXT) FROM pragma_application_id"
+        ),
+        "0"
+    );
+}
+
+#[test]
+fn foreign_key_postcheck_failure_closes_and_preserves_fixture_data() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    fixture(
+        root.path(),
+        "PRAGMA foreign_keys=OFF;
+        CREATE TABLE fixture_parent(id INTEGER PRIMARY KEY);
+        CREATE TABLE fixture_child(parent_id INTEGER REFERENCES fixture_parent(id));
+        INSERT INTO fixture_child VALUES(999);",
+    );
+    assert!(matches!(
+        prepare_database(root.path()),
+        Err(DatabaseError::Integrity)
+    ));
+    assert_eq!(
+        value(
+            root.path(),
+            "SELECT CAST(parent_id AS TEXT) FROM fixture_child"
+        ),
+        "999"
+    );
+}
+
+#[test]
+fn competing_writer_returns_classified_busy_within_process_deadline() {
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    // Leave a legitimate pending first migration, rather than a read-only no-op.
+    fixture(
+        root.path(),
+        "DELETE FROM _sqlx_migrations; PRAGMA application_id=0;",
+    );
+    let mut writer = BootstrapChild::start(root.path(), "hold_write");
+    writer.expect("READY");
+    let mut contender = BootstrapChild::start(root.path(), "prepare_busy");
+    contender.expect("BUSY");
+    contender.reap(true);
+    writer.finish(false);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 1);
+}
+
+#[test]
+fn nonregular_database_path_fails_before_open_and_releases() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("state.sqlite3")).unwrap();
+    let error = prepare_database(root.path()).unwrap_err();
+    assert_eq!(error.to_string(), "database I/O or query failed");
+    let _next = StateAuthority::try_acquire(root.path()).unwrap();
+    assert!(root.path().join("state.sqlite3").is_dir());
+}
+
+#[test]
+fn displayed_errors_are_fixed_and_sources_remain_available() {
+    let detail = "fixture path, SQL and configuration must not appear";
+    for (error, message, source) in [
+        (
+            DatabaseError::Ownership(OwnershipError::Io(std::io::Error::other(detail))),
+            "database ownership failed",
+            true,
+        ),
+        (
+            DatabaseError::HostThread(std::io::Error::other(detail)),
+            "database owner initialization failed",
+            true,
+        ),
+        (
+            DatabaseError::NativeMismatch,
+            "database native runtime mismatch",
+            false,
+        ),
+        (
+            DatabaseError::ConfigurationMismatch,
+            "database connection policy mismatch",
+            false,
+        ),
+        (
+            DatabaseError::ForeignDatabase,
+            "database belongs to an unknown format",
+            false,
+        ),
+        (
+            DatabaseError::Migration(sqlx::migrate::MigrateError::Source(
+                std::io::Error::other(detail).into(),
+            )),
+            "database migration or history check failed",
+            true,
+        ),
+        (
+            DatabaseError::Integrity,
+            "database integrity check failed",
+            false,
+        ),
+        (
+            DatabaseError::Sqlite(sqlx::Error::Io(std::io::Error::other(detail))),
+            "database I/O or query failed",
+            true,
+        ),
+        (
+            DatabaseError::ShutdownUnconfirmed,
+            "database shutdown unconfirmed; process restart required",
+            false,
+        ),
+        (
+            DatabaseError::WorkerPanicked,
+            "database worker panicked; process restart may be required",
+            false,
+        ),
+    ] {
+        assert_eq!(error.to_string(), message);
+        assert_eq!(error.source().is_some(), source);
+        assert!(!error.to_string().contains(detail));
+    }
+}
+
+#[test]
+fn independent_process_authority_prevents_database_creation() {
+    let root = tempfile::tempdir().unwrap();
+    let mut child = BootstrapChild::start(root.path(), "hold");
+    child.expect("READY");
+    let result = prepare_database(&root.path().join("."));
+    assert!(matches!(
+        result,
+        Err(DatabaseError::Ownership(OwnershipError::AlreadyOwned))
+    ));
+    assert!(!root.path().join("state.sqlite3").exists());
+    child.finish(false);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 1);
+}
+
+#[test]
+fn failed_real_connect_retains_authority_until_process_exit() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("state.sqlite3"), b"not a SQLite database").unwrap();
+    let mut child = BootstrapChild::start(root.path(), "failed_open");
+    child.expect("RETAINED");
+    assert!(child.child.try_wait().unwrap().is_none());
+    assert!(matches!(
+        StateAuthority::try_acquire(root.path()),
+        Err(OwnershipError::AlreadyOwned)
+    ));
+    child.finish(true);
+    let _next = StateAuthority::try_acquire(root.path()).unwrap();
+    assert_eq!(
+        std::fs::read(root.path().join("state.sqlite3")).unwrap(),
+        b"not a SQLite database"
+    );
+}
+
+#[test]
+#[ignore = "IPC entry point explicitly executed by bootstrap parent tests"]
+fn bootstrap_child() {
+    let root = std::env::var_os("TAVIOLO_BOOTSTRAP_TEST_ROOT").unwrap();
+    let mode = std::env::var("TAVIOLO_BOOTSTRAP_TEST_MODE").unwrap();
+    if mode == "hold_write" {
+        // This fixture deliberately bypasses authority to inject SQLite contention.
+        block_on(async {
+            let mut connection = SqliteConnectOptions::new()
+                .filename(Path::new(&root).join("state.sqlite3"))
+                .connect()
+                .await
+                .unwrap();
+            sqlx::query("BEGIN IMMEDIATE")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            println!("READY");
+            std::io::stdout().flush().unwrap();
+            let mut command = [0_u8; 1];
+            std::io::stdin().read_exact(&mut command).unwrap();
+            assert_eq!(command, *b"R");
+            sqlx::query("ROLLBACK")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            connection.close().await.unwrap();
+        });
+        return;
+    }
+    if mode == "prepare_busy" {
+        let error = prepare_database(Path::new(&root)).unwrap_err();
+        let mut source: &(dyn Error + 'static) = &error;
+        let mut busy = false;
+        loop {
+            if let Some(error) = source.downcast_ref::<sqlx::Error>() {
+                busy |= error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .is_some_and(|code| code.parse::<i32>().is_ok_and(|code| code & 255 == 5));
+            }
+            match source.source() {
+                Some(next) => source = next,
+                None => break,
+            }
+        }
+        assert!(busy, "expected a classified SQLite busy source: {error:?}");
+        let _next = StateAuthority::try_acquire(Path::new(&root)).unwrap();
+        println!("BUSY");
+        std::io::stdout().flush().unwrap();
+        return;
+    }
+    let _authority = if mode == "hold" {
+        let guard = StateAuthority::try_acquire(Path::new(&root)).unwrap();
+        println!("READY");
+        Some(guard)
+    } else {
+        assert_eq!(mode, "failed_open");
+        let error = prepare_database(Path::new(&root)).unwrap_err();
+        assert!(matches!(error, DatabaseError::ShutdownUnconfirmed));
+        assert_eq!(
+            error.to_string(),
+            "database shutdown unconfirmed; process restart required"
+        );
+        println!("RETAINED");
+        None
+    };
+    std::io::stdout().flush().unwrap();
+    let mut command = [0_u8; 1];
+    std::io::stdin().read_exact(&mut command).unwrap();
+    assert_eq!(command, *b"R");
+}
+
+struct BootstrapChild {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    reader: Option<JoinHandle<()>>,
+    reaped: bool,
+}
+
+impl BootstrapChild {
+    fn start(root: &Path, mode: &str) -> Self {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "bootstrap_child",
+                "--ignored",
+                "--nocapture",
+                "--quiet",
+            ])
+            .env("TAVIOLO_BOOTSTRAP_TEST_ROOT", root)
+            .env("TAVIOLO_BOOTSTRAP_TEST_MODE", mode)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let (send, lines) = mpsc::channel();
+        let mut fixture = Self {
+            child,
+            lines,
+            reader: None,
+            reaped: false,
+        };
+        let stdout = fixture.child.stdout.take().unwrap();
+        fixture.reader = Some(thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                match line {
+                    Ok(line) if matches!(line.as_str(), "READY" | "RETAINED" | "BUSY") => {
+                        if send.send(line).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => return,
+                }
+            }
+        }));
+        fixture
+    }
+
+    fn expect(&self, message: &str) {
+        assert_eq!(
+            self.lines
+                .recv_timeout(DEADLINE)
+                .expect("bootstrap child acknowledgement deadline"),
+            message
+        );
+    }
+
+    fn finish(&mut self, kill: bool) {
+        if kill {
+            self.child.kill().unwrap();
+        } else {
+            let input = self.child.stdin.as_mut().unwrap();
+            input.write_all(b"R").unwrap();
+            input.flush().unwrap();
+        }
+        self.reap(!kill);
+    }
+
+    fn reap(&mut self, success: bool) {
+        let status = self
+            .child
+            .wait_timeout(DEADLINE)
+            .unwrap()
+            .expect("bootstrap child exit deadline");
+        self.reaped = true;
+        assert_eq!(status.success(), success);
+        self.reader.take().unwrap().join().unwrap();
+    }
+}
+
+impl Drop for BootstrapChild {
+    fn drop(&mut self) {
+        if !self.reaped {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+}

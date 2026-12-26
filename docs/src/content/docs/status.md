@@ -15,14 +15,17 @@ Taviolo is in **foundation development**. There is no released content applicati
 - A dependency-free Rust core library with scoped-grant matching and parallelism-ceiling validation, plus integration tests and rustdoc examples.
 - Independent draft capability/problem response DTOs and a deterministic OpenAPI 3.1 component snapshot, without endpoints.
 - A runtime state-directory ownership guard for cooperating processes in a trusted, stable local directory, with cross-process tests and compile-fail lifetime/Clone examples.
+- Bounded synchronous SQLite preparation: audited bundled native identity/connection settings, read-only format/history admission, one transactional identity migration, integrity checks and acknowledged connection closure under that same authority.
 
-The [contributor guide](../developers/contributing/) lists the real commands. The ownership suite exercises filesystem coordination only; repository and documentation tests do not establish runtime or platform support. The Windows file-symlink fixture requires a separate explicit CI invocation, not just a passing default suite.
+The [contributor guide](../developers/contributing/) lists the real commands. Runtime fixtures cover filesystem ownership, native SQLite contracts, public preparation, refusal/recovery paths and fail-closed lifetime handling. Repository and documentation tests do not establish runtime or platform support. The Windows file-symlink fixture requires a separate explicit CI invocation, not just a passing default suite.
+
+Preparation returns copied observations, not a live connection or pool. Unconfirmed establishment/closure or worker unwind can retain authority until process exit; restart rather than deleting state files. SQLx 0.9.1 uses compatible `libsqlite3-sys` 0.40.0 with bundled SQLite 3.54.1, not the incompatible newer 0.41.0 native line. These checks are not power-loss, backup/restore or supported-platform certification.
 
 ## Design direction, not working features
 
-The Rust modular monolith, native/managed/external providers, durable execution, SQLite ownership, library management, self-hosted delivery and device synchronisation are architectural direction.
+The Rust modular monolith, native/managed/external providers, durable execution, a live SQLite execution kernel, library management, self-hosted delivery and device synchronisation are architectural direction.
 
-Beyond those core rules, draft DTOs and filesystem ownership, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. The guard does not certify permissions, network filesystems or database durability. No downloader, managed component manager, database kernel, public endpoint or integration is advertised as working.
+Beyond those core rules, draft DTOs, filesystem ownership and bounded database preparation, reserved Rust/client directories contain ownership READMEs, not implementations. The rules assume trusted inputs and are not a complete authentication, authorisation or profile subsystem. The guard does not certify permissions, network filesystems or database durability. No downloader, managed component manager, live database kernel, public endpoint or integration is advertised as working.
 
 ## Still evidence-gated
 

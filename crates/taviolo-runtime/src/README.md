@@ -2,4 +2,6 @@
 
 Infrastructure integration and application coordination around the pure core. Keep persistence, execution, HTTP, configuration, credentials and external adapters explicitly owned.
 
-Only [persistence ownership](persistence/README.md) is implemented: `StateAuthority` and `OwnershipError`. Other module directories remain ownership placeholders. No database, executor, configuration/authentication subsystem or server is implemented.
+[Persistence](persistence/README.md) implements `StateAuthority`, `OwnershipError` and the bounded `prepare_database` operation with `DatabaseReport`/`DatabaseError`. The private owner controller retains authority through explicit SQLx shutdown, including fail-closed error handling. One embedded identity migration establishes the initial database format.
+
+Other module directories remain ownership placeholders. No live database session/repository, executor, configuration/authentication subsystem or server is implemented.
