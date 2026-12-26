@@ -9,7 +9,7 @@ use std::fmt;
 use std::num::NonZeroU16;
 use std::path::Path;
 use taviolo_core::policy::{ProfileError, resolve_parallelism};
-use taviolo_core::security::LibraryId;
+pub use taviolo_core::security::LibraryId;
 
 /// A case-sensitive local name, never a credential or executable expression.
 #[derive(Clone)]

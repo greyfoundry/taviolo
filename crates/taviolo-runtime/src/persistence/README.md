@@ -60,6 +60,6 @@ Zero expects a previously absent chain; an edit targets exactly `expected_revisi
 
 Both APIs require an existing fully current database and exclusive ownership. They do not create or migrate state; use explicit preparation first. Missing exact selections return `NotFound`; invalid IDs/revision bounds and known scalar-policy failures are rejected before state I/O. `ProfileStoreError` retains no key/path/SQL or underlying source chain. Statement failures roll back, commit/rollback uncertainty returns `OutcomeUnknown`, and unconfirmed closure retains ownership until process exit. After any required restart, retry the **same library/key/expected revision and complete desired value**. Advancing the expected revision is a new edit, not recovery from lost output.
 
-Database migration 3 introduces profile schema 1 while preserving migrations 1/2. This bounded runtime API does not yet add profile CLI commands, inheritance, presets, remote authorization, secrets, live execution or profile deletion.
+Database migration 3 introduces profile schema 1 while preserving migrations 1/2. The [offline CLI](../../../taviolo/README.md) exposes explicit revision and explanation commands using the current configuration ceiling. This bounded runtime API does not add inheritance, presets, remote authorization, secrets, live execution or profile deletion.
 
 See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.
