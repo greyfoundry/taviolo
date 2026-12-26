@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema, trusted-local-state ownership and bounded SQLite preparation exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
+Start with the implementation state, not an assumed application build. Rust core rules, independent draft DTOs/schema, trusted-local-state ownership, bounded SQLite preparation and strict bootstrap settings validation exist. Other runtime modules, composition and clients remain ownership placeholders. No content application is runnable.
 
 ## Repository tooling
 
@@ -67,6 +67,16 @@ The first tests the actual bundled SQLite identity/options, FTS5, disabled SQL e
 SQLx 0.9.1 selects compatible native `libsqlite3-sys` 0.40.0, bundling SQLite 3.54.1; newer 0.41.0 is outside its native range. Keep embedded migration bytes immutable and LF-only. No arbitrary runtime SQL or migration-directory API is exposed.
 
 Preparation is synchronous and returns no live connection/pool. The worker holds authority until explicit close acknowledgement. Unconfirmed establishment/closure or unwind can require process restart; never delete `instance.lock`, database, WAL or SHM files to bypass retained ownership. These are bounded preparation guarantees, not a durable execution kernel, backup/restore or power-loss/platform certification.
+
+### Bootstrap configuration fixtures
+
+```sh
+cargo test -p taviolo-runtime --test bootstrap_configuration --locked --offline
+```
+
+Twelve ordinary cases exercise the strict operator JSON parser: required schema version, native absolute state root and nonzero parallelism ceiling; unknown/duplicate fields, wrong types and malformed input; 65536-byte input bound, redacted diagnostics and no state effects. The existing full runtime CI command includes this suite on both platforms.
+
+See [configuration usage and JSON example](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/configuration/README.md). Parsed values have read-only accessors; errors keep no raw input/parser source and Debug redacts the state root. Parsing neither loads configuration files nor creates/acquires state, opens SQLite, starts a listener or enforces execution limits. Authentication, presets and persisted profiles remain separate work.
 
 ## Documentation development
 

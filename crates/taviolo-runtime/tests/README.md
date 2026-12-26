@@ -20,6 +20,14 @@ cargo test -p taviolo-runtime --test sqlite_contract --locked --offline
 
 Both cases are ordinary nonignored tests over disposable local databases. They audit the actual bundled binary independently of the preparation API below, not power-loss durability or platform certification.
 
+## Bootstrap configuration
+
+```sh
+cargo test -p taviolo-runtime --test bootstrap_configuration --locked --offline
+```
+
+Twelve ordinary cases cover required versioned settings, exact values, no type coercion/defaults, duplicate/unknown-key rejection, malformed/trailing/UTF-8/deep input, native absolute paths, nonzero ceilings, exact byte bounds and value-free diagnostics. Parsing must neither create a missing state directory nor acquire authority/open SQLite in an existing one. These are parser tests, not file-loader, authentication or execution-limit tests.
+
 ## Owner lifecycle controller
 
 The adjacent `persistence::sqlite` unit tests exercise a private owner-thread controller with injected open/close acknowledgements:
@@ -63,4 +71,4 @@ Discovery must find exactly one case and execution must report one passing test.
 
 CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
 
-Future live-store, auth/configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
+Future live-store, authentication/configuration loading, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.

@@ -6,6 +6,8 @@ Implements [`persistence::StateAuthority` and `prepare_database`](src/persistenc
 
 SQLx 0.9.1 uses bundled SQLite 3.54.1 through compatible `libsqlite3-sys` 0.40.0. Newer 0.41.0 is outside this SQLx release's native dependency range. Native identity, options and real migration behaviour are tested rather than inferred from the dependency name.
 
+[`configuration::BootstrapConfig`](src/configuration/README.md) strictly validates bounded JSON operator settings using pinned Serde/serde_json. Required schema version, absolute state root and nonzero parallelism ceiling have no implicit defaults. Errors contain no input/parser source, Debug redacts the root, and parsing performs no state or network operations. There is no file loader or active concurrency enforcement.
+
 There is no live store/pool, domain repository, durable execution kernel, server, authentication or external adapter implementation. The package remains independent of core/API. Preparation is not backup/restore, power-loss certification, access control or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
 ## Checks
