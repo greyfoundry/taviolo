@@ -18,7 +18,7 @@ An [installation-owned store](crates/taviolo-runtime/src/persistence/README.md#i
 
 [Native authenticated sessions](crates/taviolo-runtime/src/credentials/README.md#native-authenticated-sessions) provide persisted login/restore/logout, fixed absolute expiry, current credential generation and scoped grant checks through the same owned store. Embedded consumers need no loopback HTTP; network authentication transport remains separate work.
 
-There is no content service, public database pool, durable execution kernel, network listener, application client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
+There is no content service, public database pool, durable execution kernel, server CLI/deployment profile, application client or acquisition integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
 
 ## Repository map
 
@@ -51,4 +51,4 @@ Third-party dependencies and assets retain their own licences and attribution re
 
 No platform-support or integration-compatibility claim is implied by a reserved directory.
 
-[Browser authentication mapping](crates/taviolo-runtime/src/http/README.md) now consumes the native session service through tested discovery/login/status/logout routes, explicit same-origin and secure-cookie policy, bounded admission and body deadlines. HTTPS/listener hosting remains the next composition boundary.
+[Browser authentication mapping](crates/taviolo-runtime/src/http/README.md) consumes the native session service through discovery/login/status/logout routes, explicit same-origin and secure-cookie policy, bounded admission and body deadlines. `BrowserServer` adds an explicitly configured native TLS listener with bounded owned connections and shutdown. Server CLI/configuration, real-browser qualification and separately scoped device/API access remain separate work.
