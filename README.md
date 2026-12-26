@@ -6,9 +6,9 @@ A local-first content control plane for discovery, subscriptions, acquisition, p
 
 This repository contains initial dependency-free Rust core rules, independent draft wire DTOs/schema components, trusted-local-state ownership and bounded SQLite preparation, repository CI/security tooling and an Astro/Starlight documentation application. Preparation audits the bundled native runtime and connection policy, applies one format-identity migration and returns only after acknowledged connection closure.
 
-[Bootstrap configuration validation](crates/taviolo-runtime/src/configuration/README.md) parses strict versioned JSON settings with redacted diagnostics and no filesystem, database or network effects. Configuration loading and execution-limit enforcement are not implemented.
+[Bootstrap configuration](crates/taviolo-runtime/src/configuration/README.md) supports strict JSON validation and bounded loading from explicit operator-controlled files/readers. The [offline commands](crates/taviolo/README.md) separate `check-config` validation from `prepare-state` database preparation. Diagnostics omit supplied paths/values; no automatic discovery, environment merging or execution-limit enforcement is implemented.
 
-There is no runnable content application, live store/pool, durable execution kernel, endpoint, client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
+There is no content service, live store/pool, durable execution kernel, endpoint, client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
 
 ## Repository map
 

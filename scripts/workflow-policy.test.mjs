@@ -190,3 +190,33 @@ test("runtime CI cannot narrow away native, bootstrap or owner lifecycle tests",
     assert.throws(() => assertCompleteSuite(narrowed), /complete package suite/, filter);
   }
 });
+
+test("offline composition runs complete unprivileged suites on both platforms", () => {
+  const job = new Map(workflows()).get("ci.yml").jobs["runtime-ownership"];
+  const commands = [
+    "cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings",
+    "cargo test -p taviolo --locked --offline",
+  ];
+  const requireComplete = (candidate) => {
+    for (const command of commands) {
+      const step = candidate.steps.find(step => step.run?.trim() === command);
+      assert.ok(step, "offline composition OS command is missing, narrowed or combined");
+      assert.equal(step.if, undefined);
+      assert.equal(step["continue-on-error"], undefined);
+    }
+  };
+  requireComplete(job);
+  for (const change of ["missing", "conditional", "ignored-only", "tolerated", "combined"]) {
+    const candidate = structuredClone(job);
+    const step = candidate.steps.find(step => step.run?.trim() === commands[1]);
+    if (change === "missing") candidate.steps = candidate.steps.filter(item => item !== step);
+    if (change === "conditional") step.if = "false";
+    if (change === "ignored-only") step.run = step.run.trimEnd() + " -- --ignored\n";
+    if (change === "tolerated") step["continue-on-error"] = true;
+    if (change === "combined") {
+      candidate.steps = candidate.steps.filter(item => item.run?.trim() !== commands[0]);
+      step.run = commands.join("\n") + "\n";
+    }
+    assert.throws(() => requireComplete(candidate), undefined, change);
+  }
+});

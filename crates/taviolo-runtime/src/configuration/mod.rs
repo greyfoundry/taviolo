@@ -1,7 +1,11 @@
-//! Strict, side-effect-free parsing of operator-owned bootstrap settings.
+//! Strict parsing and bounded loading of operator-owned bootstrap settings.
 //!
 //! These settings are not database/API-owned principals, grants or profiles.
 //! Parsing does not load files, certify directory trust or enforce execution.
+
+mod load;
+
+pub use load::ConfigLoadError;
 
 use std::fmt;
 use std::num::NonZeroU16;
@@ -9,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 /// Maximum accepted bootstrap JSON size in bytes, including whitespace.
 ///
-/// A future file/transport loader must enforce this limit while reading, not
-/// first allocate an unbounded buffer and rely on the parser to reject it.
+/// The reader/file loaders enforce this while reading, with one extra byte
+/// to distinguish oversized input. Direct parsers reject oversized slices.
 pub const MAX_BOOTSTRAP_BYTES: usize = 65_536;
 
 /// Validated operator settings, with a redacted state root in Debug output.

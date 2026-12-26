@@ -65,6 +65,10 @@ jobs:
         run: cargo clippy -p taviolo-runtime --all-targets --locked --offline -- -D warnings
       - name: Test state ownership and rustdoc
         run: cargo test -p taviolo-runtime --locked --offline
+      - name: Lint offline composition
+        run: cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
+      - name: Test offline composition
+        run: cargo test -p taviolo --locked --offline
       - name: Require the Windows file-symlink rejection fixture
         if: runner.os == 'Windows'
         shell: pwsh
