@@ -12,6 +12,8 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "migrate"] }
 tokio = { version = "=1.55.0", default-features = false, features = ["rt", "sync"] }
+password-auth = { version = "=2.0.0", default-features = false, features = ["argon2"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.192"

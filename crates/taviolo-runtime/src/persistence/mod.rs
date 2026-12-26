@@ -2,6 +2,7 @@
 
 mod authority;
 pub mod local_authority;
+mod local_credentials;
 pub mod local_profiles;
 mod migrations;
 mod sqlite;

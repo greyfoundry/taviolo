@@ -10,11 +10,13 @@ This repository contains initial dependency-free Rust core rules, independent dr
 
 `provision-local-scope --config <path> --request-key <key>` atomically creates local principal/library/read-grant records. Same-key retry returns the same IDs without restoring revoked permissions. Runtime also provides fresh exact grant checks and revoke under the existing owner lifecycle; these are trusted-local operations, not authentication or a live service.
 
-Runtime also stores immutable library-scoped parallelism revisions, with exact-target retry and explanations against a current operator ceiling. Offline `revise-local-profile` and `explain-local-profile` consume these trusted-local APIs over prepared database version 3. Inheritance, presets and execution enforcement remain future work. See [profile semantics](crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
+Runtime also stores immutable library-scoped parallelism revisions, with exact-target retry and explanations against a current operator ceiling. Offline `revise-local-profile` and `explain-local-profile` consume these trusted-local APIs over prepared database version 4. Inheritance, presets and execution enforcement remain future work. See [profile semantics](crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
 
 An [installation-owned store](crates/taviolo-runtime/src/persistence/README.md#installation-owned-store) retains root ownership for a running process and provides bounded typed asynchronous clients for those authority/profile operations. It requires current prepared state, closes each operation's connections before result delivery and drains admitted work during acknowledged shutdown.
 
-There is no content service, public database pool, durable execution kernel, endpoint, application client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
+[Local password credentials](crates/taviolo-runtime/src/credentials/README.md) bind existing principals, verify through maintained primitives outside the database actor and recheck current credential revisions. Offline commands set/revoke/inspect credentials using bounded piped password input, without placing passwords in arguments or configuration. Explicit preparation upgrades to database version 4 while preserving earlier state/history.
+
+There is no content service, public database pool, durable execution kernel, network login/session endpoint, application client or integration yet. See [persistence](crates/taviolo-runtime/src/persistence/README.md) for the implemented scope, fail-closed restart requirement and unverified durability/platform limits.
 
 ## Repository map
 

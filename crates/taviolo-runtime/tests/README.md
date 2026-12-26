@@ -95,6 +95,17 @@ Eight public consumer cases cover idle ownership/exclusion, shared exact grants/
 
 Seven owner unit cases use actual SQLite connections and the production worker/controller. Native-connection checkpoints deterministically fill the queue, abandon a queued mutation, cancel shutdown and check that root remains owned until cleanup. Startup receiver abandonment and poisoned admission fail closed. Parent-bounded child fixtures inject panic or missing native close acknowledgement: queued work must be rejected, ownership must remain while the child lives, and kill/reap must permit reacquisition. Injection is test-only; no public callback, SQL or fault command exists. These fixtures are not proof of a real filesystem/native-close failure on every platform.
 
+## Local password credentials
+
+```sh
+cargo test -p taviolo-runtime --test local_credentials --locked --offline
+cargo test -p taviolo-runtime --lib credentials::tests --locked --offline
+```
+
+Public fixtures cover actual maintained-facade verification, restart persistence, exact bindings, reset/revoke/re-enable, stale observations, grant separation, bounded/redacted input, missing or unavailable state, malformed stored encodings, immutable bindings/revisions and a synthetic scheme-1 compatibility fixture. Real SQLite triggers exercise ignored updates, statement rollback and deferred-FK commit failure; copied success requires exactly one changed row. Migration tests preserve v3 records/checksums and reject old manifests after explicit upgrade.
+
+Worker fixtures keep actual verification paused while the store serves permission requests, then reset/revoke/re-enable or shut down the store before final confirmation. Stale or unavailable identity is denied. Other cases exercise shared limits across clones, cancellation retaining active work and panic cleanup. Password-work checkpoints are private test fixtures, not a public callback or alternate authenticator. Compile-fail examples reject cloning and serializing `Password`.
+
 ## Process fixtures
 
 `state_lock_holder_child` is an ignored IPC entry point, explicitly invoked by the parent tests. Parents wait for flushed acquisition acknowledgement, then request release or kill and reap the child. Deadlines and cleanup guards bound failure paths; assertions do not depend on sleep timing.
@@ -114,4 +125,4 @@ Discovery must find exactly one case and execution must report one passing test.
 
 CI runs focused runtime checks on Linux and Windows. These are development checks, not a supported-filesystem or platform-support matrix.
 
-Future authentication/persisted configuration, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.
+Future network sessions/device/API authentication, external credential providers, HTTP, fake-adapter and external-boundary fixtures belong here. Cross-module lifecycle/recovery scenarios belong under the repository's `tests/scenarios/` boundary.

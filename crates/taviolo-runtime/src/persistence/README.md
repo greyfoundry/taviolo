@@ -48,7 +48,7 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 3 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Authentication, sessions, scoped credentials and effect-time authorization remain separate work.
+Database version 4 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Authentication, sessions, scoped credentials and effect-time authorization remain separate work.
 
 ## Immutable local profile revisions
 
@@ -72,6 +72,6 @@ Queue capacity bounds waiting requests, excluding one executing operation and a 
 
 `owner.shutdown().await` stops admission, drains accepted FIFO work and acknowledges the shared owner's resource/guard decision. Cloned clients cannot keep ownership alive afterward. Owner Drop signals the same cleanup without awaiting it; dropping an unpolled/cancelled shutdown future still signals cleanup. That acknowledgement covers database/lock cleanup, not an operating-system thread join. An unconfirmed connection stops the worker before another request and retains root authority until process exit; panic can do the same. Queued delivery fails closed. Never delete locks or SQLite sidecars to recover.
 
-This interface authenticates no caller. A grant check or profile explanation remains an observation, not permission for a later effect. Authentication/session storage, credentials, catalogue/job repositories and durable effect-time authorization remain separate work.
+The store's authority/profile interface authenticates no caller. A grant check or profile explanation remains an observation, not permission for a later effect. [Local password credentials](../credentials/README.md) now use private typed store commands for current verifiers and checked revisions; no plaintext enters SQLite or generic public query interface is exposed. Password hashing/verifying stays outside the actor, followed by active-revision confirmation. Session storage, external credential references, catalogue/job repositories and durable effect-time authorization remain separate work.
 
 See [runtime tests](../../tests/README.md) for native, lifecycle, public preparation and transactional recovery fixtures.
