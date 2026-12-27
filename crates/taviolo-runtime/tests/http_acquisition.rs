@@ -27,6 +27,133 @@ mod support;
 use support::{Fixture, Reply, response};
 
 #[test]
+fn selected_useful_request_acquires_and_reopens_offline_without_claiming_busy_host() {
+    use std::num::NonZeroU8;
+    use taviolo_runtime::persistence::acquisitions::{HttpClaimWindow, SourceHost};
+    let expected = b"selected native fixture bytes";
+    let fixture = Fixture::new(|_| Reply::Raw(response(200, "", b"selected native fixture bytes")));
+    let origin = format!("http://content.test:{}", fixture.address.port());
+    let root = tempfile::tempdir().unwrap();
+    let scope = provision_local_scope(
+        root.path(),
+        &ProvisioningKey::parse("selected-http").unwrap(),
+    )
+    .unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    let (busy, wanted) = block_on(async {
+        let client = owner.client();
+        client
+            .grant_local_action(scope.principal, scope.library, Action::CreateJob)
+            .await
+            .unwrap();
+        let busy = client
+            .admit_http_acquisition(
+                scope.principal,
+                scope.library,
+                true,
+                &AcquisitionKey::parse("busy").unwrap(),
+                HttpAcquisitionRequest::new(
+                    SourceUri::from_owned("https://busy.test/private".into()).unwrap(),
+                    100,
+                    3,
+                )
+                .unwrap(),
+                NonZeroU32::new(8).unwrap(),
+            )
+            .await
+            .unwrap()
+            .record;
+        let wanted = client
+            .admit_http_acquisition(
+                scope.principal,
+                scope.library,
+                true,
+                &AcquisitionKey::parse("useful").unwrap(),
+                HttpAcquisitionRequest::new(
+                    SourceUri::from_owned(format!("{origin}/file")).unwrap(),
+                    100,
+                    3,
+                )
+                .unwrap(),
+                NonZeroU32::new(8).unwrap(),
+            )
+            .await
+            .unwrap()
+            .record;
+        (busy, wanted)
+    });
+    let excluded =
+        SourceHost::from_source(&SourceUri::from_owned("http://busy.test:8080/".into()).unwrap())
+            .unwrap();
+    let selection = block_on(
+        owner.client().select_http_acquisition(
+            true,
+            HttpClaimWindow::new(
+                AcquisitionCapacity::new(NonZeroU16::new(2).unwrap(), 200).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+                None,
+                NonZeroU8::new(8).unwrap(),
+                vec![excluded],
+            )
+            .unwrap(),
+        ),
+    )
+    .unwrap();
+    assert_eq!(selection.deferred_hosts, 1);
+    let claim = selection.claim.unwrap();
+    assert_eq!(claim.record.id, wanted.id);
+    let content = LocalContent::open(
+        &owner,
+        NonZeroU16::new(1).unwrap(),
+        NonZeroU16::new(1).unwrap(),
+    )
+    .unwrap();
+    let source = source(&[(origin, fixture.address)], 1);
+    let asset = source.acquire(&content, claim).unwrap();
+    assert_eq!(asset.byte_length, expected.len() as u64);
+    assert_eq!(
+        block_on(
+            owner
+                .client()
+                .inspect_acquisition(scope.principal, scope.library, true, busy.id)
+        )
+        .unwrap()
+        .unwrap()
+        .snapshot,
+        busy.snapshot
+    );
+    assert_eq!(fixture.requests().len(), 1);
+    drop(content);
+    source.shutdown().unwrap();
+    block_on(owner.shutdown()).unwrap();
+    fixture.close();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    let content = LocalContent::open(
+        &owner,
+        NonZeroU16::new(1).unwrap(),
+        NonZeroU16::new(1).unwrap(),
+    )
+    .unwrap();
+    let mut reader = content
+        .open_asset(scope.principal, scope.library, asset.id, true)
+        .unwrap();
+    let mut bytes = Vec::new();
+    let mut verified = false;
+    while let Some(chunk) = reader.next_chunk().unwrap() {
+        bytes.extend_from_slice(chunk.bytes());
+        verified |= chunk.verified();
+    }
+    assert!(verified);
+    assert_eq!(bytes, expected);
+    drop(reader);
+    content
+        .verify_asset(scope.principal, scope.library, asset.id, true)
+        .unwrap();
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
 fn interrupted_http_retries_with_retained_bytes_and_commits_only_the_complete_attempt() {
     use std::sync::{
         Arc,
@@ -596,6 +723,9 @@ fn explicit_ipv6_loopback_binding_uses_the_bound_transport() {
 
 #[test]
 fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
+    shared_worker_scenario(false);
+}
+fn shared_worker_scenario(inject_parent_failure: bool) {
     let (gate, held) = tokio::sync::watch::channel(false);
     let fixture = Fixture::new(move |request| {
         if request.starts_with(b"GET /fast ") {
@@ -610,12 +740,13 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
     let source = source(&[(fixture.url(""), fixture.address)], 17);
     std::thread::scope(|scope| {
         let (ready, seen) = std::sync::mpsc::channel();
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(17));
+        let mut releases = Vec::new();
         for _ in 0..16 {
             let source = &source;
             let uri = fixture.url("/held");
             let ready = ready.clone();
-            let barrier = std::sync::Arc::clone(&barrier);
+            let (release, waiting) = std::sync::mpsc::sync_channel(1);
+            releases.push(release);
             scope.spawn(move || {
                 let read = source
                     .read(
@@ -624,13 +755,23 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
                     )
                     .unwrap();
                 ready.send(()).unwrap();
-                barrier.wait();
+                // A parent panic drops its scoped senders. Always stop the
+                // owned read before reporting a release timeout or unwinding.
+                let released = waiting.recv_timeout(Duration::from_secs(8));
                 read.cancel().unwrap();
+                assert!(
+                    !matches!(released, Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
+                    "reader release deadline"
+                );
             });
         }
         for _ in 0..16 {
             seen.recv_timeout(Duration::from_secs(8)).unwrap();
         }
+        assert!(
+            !inject_parent_failure,
+            "synthetic parent assertion after readiness"
+        );
         assert_eq!(source.health().active_requests, 16);
         assert_eq!(
             collect(&source, &fixture.url("/fast"), 10).unwrap(),
@@ -653,7 +794,9 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
             HttpError::Busy
         );
         drop(extra);
-        barrier.wait();
+        for release in releases {
+            release.send(()).unwrap();
+        }
     });
     wait_for(|| source.health().active_requests == 0 && fixture.active() == 0);
     let mut read = source
@@ -675,6 +818,55 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
     source.shutdown().unwrap();
     wait_for(|| fixture.active() == 0);
     drop(gate);
+}
+
+#[test]
+#[ignore = "owned HTTP unwind IPC fixture invoked by bounded parent test"]
+fn shared_worker_parent_unwind_child() {
+    assert_eq!(std::env::var("TAVIOLO_HTTP_TEST_UNWIND").unwrap(), "1");
+    let failure = std::panic::catch_unwind(|| shared_worker_scenario(true))
+        .expect_err("synthetic parent failure");
+    assert_eq!(
+        failure.downcast_ref::<&str>().copied(),
+        Some("synthetic parent assertion after readiness")
+    );
+}
+
+#[test]
+fn shared_worker_fixture_parent_failure_cannot_strand_readers() {
+    use std::process::{Child, Command, Stdio};
+    use wait_timeout::ChildExt;
+    struct OwnedChild(Child);
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = OwnedChild(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "shared_worker_parent_unwind_child",
+                "--nocapture",
+            ])
+            .env("TAVIOLO_HTTP_TEST_UNWIND", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    let status = child.0.wait_timeout(Duration::from_secs(12)).unwrap();
+    if status.is_none() {
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+    }
+    assert!(
+        status.is_some(),
+        "parent assertion stranded owned HTTP readers past the process deadline"
+    );
+    assert!(status.unwrap().success());
 }
 
 #[test]

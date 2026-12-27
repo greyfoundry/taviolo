@@ -45,6 +45,7 @@ export default defineConfig({
             { label: "Native HTTP acquisition", slug: "decisions/native-http-source" },
             { label: "Native partial recovery", slug: "decisions/native-partial-recovery" },
             { label: "Explicit partial cleanup", slug: "decisions/native-partial-cleanup" },
+            { label: "Bounded acquisition selection", slug: "decisions/bounded-acquisition-selection" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },

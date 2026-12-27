@@ -2,7 +2,8 @@
 
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionOperation, AcquisitionOutcome, AcquisitionRecord,
-    SourceRuntime, SourceUri, authorize, load_record, load_source, random_identity, read_state,
+    SelectionPressure, SourceRuntime, SourceUri, authorize, load_record, load_source,
+    random_identity, read_state,
 };
 use sqlx::SqliteConnection;
 use std::num::{NonZeroU16, NonZeroU128};
@@ -124,6 +125,12 @@ pub(super) async fn apply(
         return Err(AcquisitionError::Clock);
     }
     match operation {
+        AcquisitionOperation::Select {
+            operator_permits,
+            window,
+        } => Ok(AcquisitionOutcome::Selected(
+            super::selection::select(connection, runtime, operator_permits, window, now).await?,
+        )),
         AcquisitionOperation::CurrentClaim {
             lease,
             operator_permits,
@@ -179,23 +186,12 @@ pub(super) async fn apply(
             if read_state(connection).await?.is_none() {
                 return Ok(AcquisitionOutcome::Claimed(None));
             }
-            runtime.audit_leases(connection).await?;
-            let (count, active_bytes, retained_bytes): (i64, i64, i64) = sqlx::query_as(
-                "SELECT active_attempts,reserved_bytes,retained_bytes FROM acquisition_state WHERE id=1",
-            )
-            .fetch_one(&mut *connection)
-            .await?;
-            let bytes = active_bytes
-                .checked_add(retained_bytes)
-                .ok_or(AcquisitionError::Integrity)?;
-            if count < 0 || active_bytes < 0 || retained_bytes < 0 {
-                return Err(AcquisitionError::Integrity);
-            }
-            if count >= i64::from(capacity.count.get()) || bytes >= capacity.bytes {
+            let (pressure, bytes_available) = headroom(connection, runtime, capacity).await?;
+            if pressure != SelectionPressure::None {
                 return Ok(AcquisitionOutcome::Claimed(None));
             }
             let selected: Option<(i64,i64,i64,Option<String>)> = sqlx::query_as("SELECT j.id,j.principal_id,j.library_id,CASE WHEN length(CAST(j.request_key AS BLOB)) BETWEEN 1 AND 64 THEN j.request_key END FROM acquisition_jobs j JOIN authority_grants g ON g.principal_id=j.principal_id AND g.library_id=j.library_id AND g.action=2 WHERE j.phase=0 AND j.not_before<=? AND j.max_bytes<=? ORDER BY j.not_before,j.id LIMIT 1")
-                .bind(now).bind(capacity.bytes-bytes).fetch_optional(&mut *connection).await?;
+                .bind(now).bind(bytes_available).fetch_optional(&mut *connection).await?;
             let Some((id, p, l, key)) = selected else {
                 return Ok(AcquisitionOutcome::Claimed(None));
             };
@@ -204,34 +200,14 @@ pub(super) async fn apply(
             let principal = PrincipalId(p as u128);
             let library = LibraryId(l as u128);
             authorize(connection, principal, library, operator_permits).await?;
-            let mut record = load_record(connection, principal, library, AcquisitionId(id))
+            let record = load_record(connection, principal, library, AcquisitionId(id))
                 .await?
                 .ok_or(AcquisitionError::Integrity)?;
             let state = runtime.ensure(connection).await?;
             let source = load_source(connection, runtime, &state, &record, &key).await?;
-            let mut job =
-                Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
-            let attempt = job.claim(now).map_err(|_| AcquisitionError::Integrity)?;
-            let owner = runtime.run()?;
-            let changed = sqlx::query("UPDATE acquisition_jobs SET phase=1,attempts=? WHERE id=? AND phase=0 AND attempts=? AND not_before<=?")
-                .bind(attempt.generation.get()).bind(id).bind(record.snapshot.attempts).bind(now)
-                .execute(&mut *connection).await?;
-            if changed.rows_affected() != 1 {
-                return Err(AcquisitionError::Integrity);
-            }
-            let inserted = sqlx::query("INSERT INTO acquisition_attempts(job_id,generation,owner,observed_at,lease_until,reservation_bytes) VALUES(?,?,?,?,?,?)")
-                .bind(id).bind(attempt.generation.get()).bind(owner.get().to_be_bytes().as_slice())
-                .bind(now).bind(until).bind(record.max_bytes as i64).execute(connection).await?;
-            if inserted.rows_affected() != 1 {
-                return Err(AcquisitionError::Integrity);
-            }
-            record.snapshot = job.snapshot();
-            Ok(AcquisitionOutcome::Claimed(Some(AcquisitionClaim {
-                record,
-                source,
-                lease: AcquisitionLease { attempt, owner },
-                lease_until: until,
-            })))
+            Ok(AcquisitionOutcome::Claimed(Some(
+                commit_claim(connection, runtime, record, source, now, until).await?,
+            )))
         }
         AcquisitionOperation::Renew {
             lease,
@@ -309,7 +285,63 @@ pub(super) async fn apply(
     }
 }
 
-fn deadline(now: i64, seconds: NonZeroU16) -> Result<i64, AcquisitionError> {
+pub(super) async fn headroom(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    capacity: AcquisitionCapacity,
+) -> Result<(SelectionPressure, i64), AcquisitionError> {
+    runtime.audit_leases(connection).await?;
+    let (count, active_bytes, retained_bytes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT active_attempts,reserved_bytes,retained_bytes FROM acquisition_state WHERE id=1",
+    )
+    .fetch_one(connection)
+    .await?;
+    if count < 0 || active_bytes < 0 || retained_bytes < 0 {
+        return Err(AcquisitionError::Integrity);
+    }
+    let bytes = active_bytes
+        .checked_add(retained_bytes)
+        .ok_or(AcquisitionError::Integrity)?;
+    if count >= i64::from(capacity.count.get()) {
+        return Ok((SelectionPressure::Slots, 0));
+    }
+    if bytes >= capacity.bytes {
+        return Ok((SelectionPressure::Bytes, 0));
+    }
+    Ok((SelectionPressure::None, capacity.bytes - bytes))
+}
+
+pub(super) async fn commit_claim(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    mut record: AcquisitionRecord,
+    source: SourceUri,
+    now: i64,
+    until: i64,
+) -> Result<AcquisitionClaim, AcquisitionError> {
+    let mut job = Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
+    let attempt = job.claim(now).map_err(|_| AcquisitionError::Integrity)?;
+    let owner = runtime.run()?;
+    let changed=sqlx::query("UPDATE acquisition_jobs SET phase=1,attempts=? WHERE id=? AND phase=0 AND attempts=? AND not_before<=?")
+        .bind(attempt.generation.get()).bind(record.id.get() as i64).bind(record.snapshot.attempts).bind(now).execute(&mut *connection).await?;
+    if changed.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    let inserted=sqlx::query("INSERT INTO acquisition_attempts(job_id,generation,owner,observed_at,lease_until,reservation_bytes) VALUES(?,?,?,?,?,?)")
+        .bind(record.id.get() as i64).bind(attempt.generation.get()).bind(owner.get().to_be_bytes().as_slice()).bind(now).bind(until).bind(record.max_bytes as i64).execute(connection).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    record.snapshot = job.snapshot();
+    Ok(AcquisitionClaim {
+        record,
+        source,
+        lease: AcquisitionLease { attempt, owner },
+        lease_until: until,
+    })
+}
+
+pub(super) fn deadline(now: i64, seconds: NonZeroU16) -> Result<i64, AcquisitionError> {
     now.checked_add(i64::from(seconds.get()))
         .ok_or(AcquisitionError::Clock)
 }

@@ -7,6 +7,8 @@ Taviolo is in **foundation development**. There is no released content applicati
 
 ## Implemented
 
+- [Bounded acquisition selection](../decisions/bounded-acquisition-selection/) checks a finite ready-work sweep before consuming attempts. Host and byte constraints defer work without reserving it; per-record failures advance the cursor, while global key/storage failures remain errors. Source host groups stay in memory and the same database authority commits at most one claim per call. This is an admission prerequisite; joined workers and adaptive scaling remain subsequent work.
+
 - Public monorepo with documented ownership boundaries.
 - Repeatable repository checks, lint and tests.
 - Original code and documentation under Apache 2.0, with Greyfoundry/original-source attribution in the project's notice and explicit contribution terms. Third-party licences remain separate.

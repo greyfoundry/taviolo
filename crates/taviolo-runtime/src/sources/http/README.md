@@ -10,6 +10,8 @@ One non-clone owner starts one joined OS thread and a current-thread Tokio runti
 
 Positive completion requires explicit consumed EOF and a stopped receipt matching the byte count/status/redirect count. Channel closure, truncated framing, cancellation and unread completion never imply success. Reader drop cancels and waits for its request to stop. `stop` closes admission and requests cancellation; `shutdown` drains accepted networking and joins the runtime thread. It does not close the independent store. The HTTP connection future is polled alongside body work and is dropped before completion; it is never detached.
 
+A stopped receipt follows closure of request-owned output and release of its request-capacity permit. Its consumer can reuse that capacity while the producer frame finishes returning. Health remains a concurrent observation; native file ownership and durable job/byte reservations have separate lifetimes.
+
 `acquire(&LocalContent, AcquisitionClaim)` reloads the original protected intent through the existing database owner and compares its current record/source/bounds before connecting. It checks current lease ownership and grants before each connection/redirect, renews during work and copies into the existing native stage on the caller's blocking context. Native sealing, readback, publication and finalization still require their own current checks and private evidence. A source receipt alone cannot complete a job.
 
 ## Connection policy
