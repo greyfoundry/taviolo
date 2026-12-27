@@ -61,6 +61,8 @@ jobs:
         run: rustup toolchain install --no-self-update
       - name: Fetch the locked graph
         run: cargo fetch --locked
+      - name: Test pure core rules on the actual platform
+        run: cargo test -p taviolo-core --all-targets --locked --offline
       - name: Lint the actual platform code
         run: cargo clippy -p taviolo-runtime --all-targets --locked --offline -- -D warnings
       - name: Test state ownership and rustdoc

@@ -1,6 +1,6 @@
 # CI and security workflows
 
-- `ci.yml`: locked dependency installation, Markdown/JavaScript lint, repository-tooling tests and workflow-security auditing.
+- `ci.yml`: locked dependency installation, Markdown/JavaScript lint, repository-tooling tests and workflow-security auditing. Both native OS runners execute the pure core, runtime, offline composition and API suites; Windows link fixtures remain mandatory.
 - `dependency-review.yml`: vulnerability review of pull-request dependency changes.
 - `codeql.yml`: CodeQL for current JavaScript and GitHub Actions sources, including scheduled re-analysis.
 - `docs-check.yml`: always-present, read-only pull-request documentation builds and pinned Chromium browser validation at both `/taviolo/` and the legacy `/` base.

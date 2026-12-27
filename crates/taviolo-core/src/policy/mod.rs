@@ -1,8 +1,10 @@
-//! Pure validation of a parallelism value against an operator ceiling.
+//! Pure parallelism validation and bounded exact-revision profile resolution.
 //!
-//! This is not a full profile resolver, grant check or runtime concurrency limit.
+//! These rules are not grant checks or runtime concurrency enforcement.
 
 use std::num::NonZeroU16;
+
+pub mod profiles;
 
 /// Why a selected parallelism value cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
