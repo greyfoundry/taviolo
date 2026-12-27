@@ -6,10 +6,15 @@
 
 mod attempts;
 mod key_file;
+mod selection;
 pub(crate) mod storage;
 
 pub use attempts::{
     AcquisitionCapacity, AcquisitionClaim, AcquisitionLease, AcquisitionLeaseStatus,
+};
+pub use selection::{
+    AcquisitionScanCursor, AcquisitionSelection, AcquisitionSelectionFailure, HttpClaimWindow,
+    SelectionPressure, SourceHost,
 };
 
 use super::local_authority::{self, AuthorityOperation, AuthorityOutcome};
@@ -207,6 +212,10 @@ impl From<sqlx::Error> for AcquisitionError {
 }
 
 pub(super) enum AcquisitionOperation {
+    Select {
+        operator_permits: bool,
+        window: HttpClaimWindow,
+    },
     CurrentClaim {
         lease: AcquisitionLease,
         operator_permits: bool,
@@ -246,6 +255,7 @@ pub(super) enum AcquisitionOperation {
     },
 }
 pub(super) enum AcquisitionOutcome {
+    Selected(AcquisitionSelection),
     Claimed(Option<AcquisitionClaim>),
     Renewed(AcquisitionLeaseStatus),
     Recovered(Vec<AcquisitionRecord>),
@@ -469,6 +479,7 @@ async fn apply_in(
 ) -> Result<AcquisitionOutcome, AcquisitionError> {
     match operation {
         operation @ (AcquisitionOperation::Claim { .. }
+        | AcquisitionOperation::Select { .. }
         | AcquisitionOperation::CurrentClaim { .. }
         | AcquisitionOperation::Renew { .. }
         | AcquisitionOperation::Recover { .. }) => {

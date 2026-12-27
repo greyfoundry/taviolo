@@ -316,6 +316,33 @@ impl StoreClient {
         }
     }
 
+    /// Selects at most one useful claim from a bounded, finite admission sweep.
+    ///
+    /// Host/size/row blocks advance the cursor without reserving attempts. Global
+    /// state/key/storage errors remain failures; lost replies may follow commit.
+    ///
+    /// # Errors
+    /// Operator denial, incompatible cursor or uncertain storage leaves no physical task.
+    pub async fn select_http_acquisition(
+        &self,
+        operator_permits: bool,
+        window: super::acquisitions::HttpClaimWindow,
+    ) -> Result<super::acquisitions::AcquisitionSelection, RequestError<AcquisitionError>> {
+        if !operator_permits {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Select {
+                operator_permits,
+                window,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Selected(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     /// Renews an exact current-run attempt and observes cancellation/reconciliation.
     ///
     /// # Errors
