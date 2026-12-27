@@ -92,7 +92,7 @@ impl SourceRuntime<'_> {
         let mismatch: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM acquisition_jobs j LEFT JOIN acquisition_attempts a ON a.job_id=j.id WHERE (j.phase IN (1,2,3) AND (a.job_id IS NULL OR a.generation<>j.attempts OR a.reservation_bytes<>j.max_bytes)) OR (j.phase NOT IN (1,2,3) AND a.job_id IS NOT NULL))")
             .fetch_one(&mut *connection).await?;
         let actual_retained: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(reservation_bytes),0) FROM native_stopped_attempts",
+            "SELECT coalesce(sum(reservation_bytes),0) FROM native_stopped_attempts r WHERE NOT EXISTS(SELECT 1 FROM native_cleanup_confirmations c WHERE c.stage_id=r.stage_id)",
         )
         .fetch_one(&mut *connection)
         .await?;

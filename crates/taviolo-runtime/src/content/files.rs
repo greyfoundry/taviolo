@@ -1,7 +1,8 @@
 use super::{
-    AssetChunk, AssetVerification, ContentError, MAX_CHUNK, NativeProof, NativeStoppedProof,
-    PartialDisposition, PartialReconciliation, PartialRecoveryBatch, RecoveryBatch,
-    RecoveryFailure, StoredAsset, StoredAssetId,
+    AssetChunk, AssetVerification, ContentError, MAX_CHUNK, NativeCleanupProof,
+    NativeCleanupRequest, NativeProof, NativeStoppedProof, PartialCleanup, PartialCleanupBatch,
+    PartialCleanupFailure, PartialDisposition, PartialReconciliation, PartialRecoveryBatch,
+    RecoveryBatch, RecoveryFailure, StoredAsset, StoredAssetId,
 };
 use crate::persistence::acquisitions::storage::{
     ContentOperation, ContentOutcome, RootRecord, StagePlan,
@@ -120,6 +121,120 @@ impl<'owner> LocalContent<'owner> {
     }
     fn request(&self, operation: ContentOperation) -> Result<ContentOutcome, ContentError> {
         self.owner.client().content_blocking(operation)
+    }
+    /// Explicitly discards the archived streaming stage of a retired attempt.
+    ///
+    /// This trusted installation-owner capability needs no source key or user grant.
+    /// Intent is committed before deletion; failures retain the charge for recovery.
+    /// A replay never removes a file that reappeared after confirmation.
+    ///
+    /// # Errors
+    /// Active/prepared/unretired attempts, unsafe entries, root changes and uncertain
+    /// effects are not released. This observes namespace removal, not free disk space.
+    pub fn cleanup_partial(&self, lease: AcquisitionLease) -> Result<PartialCleanup, ContentError> {
+        self.cleanup_with_sync(lease, sync_directory)
+    }
+    fn cleanup_with_sync(
+        &self,
+        lease: AcquisitionLease,
+        sync: impl FnOnce(&Path) -> Result<(), ContentError>,
+    ) -> Result<PartialCleanup, ContentError> {
+        let activity = self.activity(lease)?;
+        self.disk.validate()?;
+        let request = NativeCleanupRequest {
+            lease,
+            root: self.root,
+            activity: Arc::clone(&activity),
+        };
+        let ContentOutcome::CleanupPlan(plan) =
+            self.request(ContentOperation::BeginCleanup(request))?
+        else {
+            return Err(ContentError::Integrity);
+        };
+        self.remove_partial(plan.stage_id, plan.confirmed, sync)?;
+        let proof = NativeCleanupProof {
+            request: NativeCleanupRequest {
+                lease,
+                root: self.root,
+                activity,
+            },
+            stage_id: plan.stage_id,
+        };
+        match self.request(ContentOperation::ConfirmCleanup(proof))? {
+            ContentOutcome::Cleanup(value) => Ok(value),
+            _ => Err(ContentError::Integrity),
+        }
+    }
+    /// Resumes only previously committed explicit cleanup intents in a bounded batch.
+    ///
+    /// # Errors
+    /// Root/store errors stop enumeration; individual failures retain charges and advance
+    /// the exact (job, generation) cursor. Unrequested retained stages are untouched.
+    pub fn recover_cleanups(
+        &self,
+        after: Option<AcquisitionLease>,
+        limit: NonZeroU8,
+    ) -> Result<PartialCleanupBatch, ContentError> {
+        self.disk.validate()?;
+        let ContentOutcome::Leases(leases) = self.request(ContentOperation::PendingCleanups {
+            root: self.root,
+            after,
+            limit,
+        })?
+        else {
+            return Err(ContentError::Integrity);
+        };
+        let mut batch = PartialCleanupBatch {
+            cleaned: Vec::new(),
+            blocked: Vec::new(),
+            last_examined: None,
+        };
+        for lease in leases {
+            batch.last_examined = Some(lease);
+            match self.cleanup_partial(lease) {
+                Ok(value) => batch.cleaned.push(value),
+                Err(error) => batch.blocked.push(PartialCleanupFailure { lease, error }),
+            }
+        }
+        Ok(batch)
+    }
+    fn remove_partial(
+        &self,
+        id: [u8; 16],
+        confirmed: bool,
+        sync: impl FnOnce(&Path) -> Result<(), ContentError>,
+    ) -> Result<(), ContentError> {
+        self.disk.validate()?;
+        let path = self.disk.stage(id);
+        match fs::symlink_metadata(&path) {
+            Ok(_) if confirmed => return Err(ContentError::Integrity),
+            Ok(metadata) => {
+                if !metadata.is_file()
+                    || metadata.file_type().is_symlink()
+                    || metadata.permissions().readonly()
+                {
+                    return Err(ContentError::Integrity);
+                }
+                let file = open_regular(&path)?;
+                regular(&file, true)?;
+                named_file(&file, &path)?;
+                // Windows handles deny delete sharing. Close our validated handle before
+                // unlink; exclusive native activity and a protected root exclude internal
+                // replacement. This is not a sandbox against hostile external root writers.
+                drop(file);
+                self.disk.validate()?;
+                fs::remove_file(&path).map_err(ContentError::io)?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(ContentError::io(error)),
+        }
+        sync(&self.disk.staging)?;
+        self.disk.validate()?;
+        match fs::symlink_metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(ContentError::io(error)),
+            Ok(_) => Err(ContentError::Integrity),
+        }
     }
     fn activity(&self, lease: AcquisitionLease) -> Result<Arc<NativeActivity>, ContentError> {
         let permit = Arc::clone(&self.writers)
@@ -987,6 +1102,325 @@ mod tests {
     };
     use std::num::NonZeroU32;
     use taviolo_core::security::Action;
+
+    fn cleanup_request(
+        content: &LocalContent<'_>,
+        lease: AcquisitionLease,
+        activity: Arc<NativeActivity>,
+    ) -> NativeCleanupRequest {
+        NativeCleanupRequest {
+            lease,
+            root: content.root,
+            activity,
+        }
+    }
+    #[test]
+    fn native_cleanup_proof_binds_exact_activity_root_and_archived_stage() {
+        let root = tempfile::tempdir().unwrap();
+        let (owner, claim) = setup(root.path());
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(2).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        drop(content.begin(claim.lease).unwrap());
+        content
+            .reconcile_partial(claim.lease, PartialDisposition::Fail)
+            .unwrap();
+        let activity = content.activity(claim.lease).unwrap();
+        let mut request = cleanup_request(&content, claim.lease, Arc::clone(&activity));
+        request.root.identity[0] ^= 1;
+        assert!(matches!(
+            content.request(ContentOperation::BeginCleanup(request)),
+            Err(ContentError::Integrity)
+        ));
+        let ContentOutcome::CleanupPlan(plan) = content
+            .request(ContentOperation::BeginCleanup(cleanup_request(
+                &content,
+                claim.lease,
+                Arc::clone(&activity),
+            )))
+            .unwrap()
+        else {
+            panic!()
+        };
+        let mut wrong = plan.stage_id;
+        wrong[0] ^= 1;
+        assert!(matches!(
+            content.request(ContentOperation::ConfirmCleanup(NativeCleanupProof {
+                request: cleanup_request(&content, claim.lease, Arc::clone(&activity)),
+                stage_id: wrong
+            })),
+            Err(ContentError::Integrity)
+        ));
+        assert!(content.disk.stage(plan.stage_id).exists());
+        assert!(matches!(
+            content.cleanup_partial(claim.lease),
+            Err(ContentError::Busy)
+        ));
+        drop(activity);
+        content.cleanup_partial(claim.lease).unwrap();
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+    #[test]
+    fn abandoned_cleanup_confirmation_drains_before_shutdown_and_releases_once() {
+        let root = tempfile::tempdir().unwrap();
+        let (owner, claim) = setup(root.path());
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        drop(content.begin(claim.lease).unwrap());
+        content
+            .reconcile_partial(claim.lease, PartialDisposition::RetryAt { not_before: 0 })
+            .unwrap();
+        let activity = content.activity(claim.lease).unwrap();
+        let ContentOutcome::CleanupPlan(plan) = content
+            .request(ContentOperation::BeginCleanup(cleanup_request(
+                &content,
+                claim.lease,
+                Arc::clone(&activity),
+            )))
+            .unwrap()
+        else {
+            panic!()
+        };
+        content
+            .remove_partial(plan.stage_id, false, sync_directory)
+            .unwrap();
+        owner
+            .client()
+            .content_without_reply(ContentOperation::ConfirmCleanup(NativeCleanupProof {
+                request: cleanup_request(&content, claim.lease, activity),
+                stage_id: plan.stage_id,
+            }))
+            .unwrap();
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            content
+                .cleanup_partial(claim.lease)
+                .unwrap()
+                .released_reservation_bytes,
+            100
+        );
+        assert!(
+            content
+                .recover_cleanups(None, NonZeroU8::new(1).unwrap())
+                .unwrap()
+                .last_examined
+                .is_none()
+        );
+        let next = block_on(owner.client().claim_http_acquisition(
+            true,
+            AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap(),
+            NonZeroU16::new(600).unwrap(),
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(next.record.snapshot.attempts, 2);
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+    #[test]
+    fn failed_cleanup_directory_sync_retains_the_charge_until_recovery() {
+        let root = tempfile::tempdir().unwrap();
+        let (owner, claim) = setup(root.path());
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        drop(content.begin(claim.lease).unwrap());
+        content
+            .reconcile_partial(claim.lease, PartialDisposition::RetryAt { not_before: 0 })
+            .unwrap();
+        assert_eq!(
+            content.cleanup_with_sync(claim.lease, |_| Err(ContentError::StorageFull)),
+            Err(ContentError::StorageFull)
+        );
+        assert_eq!(
+            fs::read_dir(root.path().join("content-v1/staging"))
+                .unwrap()
+                .count(),
+            0
+        );
+        let capacity = AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap();
+        let duration = NonZeroU16::new(600).unwrap();
+        assert!(
+            block_on(
+                owner
+                    .client()
+                    .claim_http_acquisition(true, capacity, duration)
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert_eq!(
+            content
+                .recover_cleanups(None, NonZeroU8::new(1).unwrap())
+                .unwrap()
+                .cleaned
+                .len(),
+            1
+        );
+        assert!(
+            block_on(
+                owner
+                    .client()
+                    .claim_http_acquisition(true, capacity, duration)
+            )
+            .unwrap()
+            .is_some()
+        );
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+    #[test]
+    fn cleanup_child_checkpoint() {
+        let Some(root) = std::env::var_os("TAVIOLO_CLEANUP_TEST_ROOT") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let phase = std::env::var("TAVIOLO_CLEANUP_TEST_PHASE").unwrap();
+        let (owner, claim) = setup(&root);
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let mut writer = content.begin(claim.lease).unwrap();
+        writer.append(0, b"kill checkpoint").unwrap();
+        drop(writer);
+        content
+            .reconcile_partial(claim.lease, PartialDisposition::RetryAt { not_before: 0 })
+            .unwrap();
+        if phase != "retired" {
+            let activity = content.activity(claim.lease).unwrap();
+            let ContentOutcome::CleanupPlan(plan) = content
+                .request(ContentOperation::BeginCleanup(cleanup_request(
+                    &content,
+                    claim.lease,
+                    Arc::clone(&activity),
+                )))
+                .unwrap()
+            else {
+                panic!()
+            };
+            if phase != "intent" {
+                content
+                    .remove_partial(plan.stage_id, false, sync_directory)
+                    .unwrap();
+            }
+            if phase == "confirmed" {
+                content
+                    .request(ContentOperation::ConfirmCleanup(NativeCleanupProof {
+                        request: cleanup_request(&content, claim.lease, activity),
+                        stage_id: plan.stage_id,
+                    }))
+                    .unwrap();
+            }
+        }
+        fs::write(root.join("checkpoint"), phase).unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+    #[test]
+    fn actual_process_kill_recovers_cleanup_at_each_durable_boundary() {
+        use std::process::{Child, Command, Stdio};
+        use std::time::{Duration, Instant};
+        use wait_timeout::ChildExt;
+        struct OwnedChild(Child);
+        impl Drop for OwnedChild {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        for phase in ["retired", "intent", "removed", "confirmed"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut child = OwnedChild(
+                Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "content::files::tests::cleanup_child_checkpoint",
+                        "--nocapture",
+                    ])
+                    .env("TAVIOLO_CLEANUP_TEST_ROOT", root.path())
+                    .env("TAVIOLO_CLEANUP_TEST_PHASE", phase)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::inherit())
+                    .spawn()
+                    .unwrap(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !root.path().join("checkpoint").exists() {
+                assert!(
+                    Instant::now() < deadline,
+                    "cleanup child checkpoint timed out: {phase}"
+                );
+                assert!(
+                    child.0.try_wait().unwrap().is_none(),
+                    "cleanup child exited before checkpoint"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(
+                fs::read_to_string(root.path().join("checkpoint")).unwrap(),
+                phase
+            );
+            child.0.kill().unwrap();
+            assert!(
+                child
+                    .0
+                    .wait_timeout(Duration::from_secs(30))
+                    .unwrap()
+                    .is_some()
+            );
+            let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+            let content = LocalContent::open(
+                &owner,
+                NonZeroU16::new(1).unwrap(),
+                NonZeroU16::new(1).unwrap(),
+            )
+            .unwrap();
+            let batch = content
+                .recover_cleanups(None, NonZeroU8::new(1).unwrap())
+                .unwrap();
+            assert!(batch.blocked.is_empty());
+            assert_eq!(
+                batch.cleaned.len(),
+                usize::from(phase == "intent" || phase == "removed")
+            );
+            let present = fs::read_dir(root.path().join("content-v1/staging"))
+                .unwrap()
+                .count();
+            assert_eq!(present, usize::from(phase == "retired"));
+            let next = block_on(owner.client().claim_http_acquisition(
+                true,
+                AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+            ))
+            .unwrap();
+            assert_eq!(next.is_some(), phase != "retired");
+            drop(content);
+            block_on(owner.shutdown()).unwrap();
+        }
+    }
     fn block_on<F: std::future::Future>(future: F) -> F::Output {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
