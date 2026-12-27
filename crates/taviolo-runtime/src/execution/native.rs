@@ -462,6 +462,27 @@ pub fn inspect_http(
             .map_err(NativeContentError::Request)
     })
 }
+/// Requests cancellation through the existing durable job policy.
+/// This acknowledges metadata only, not physical stop or released reservations.
+///
+/// # Errors
+/// Requires the current own-scope download grant and acknowledged store closure.
+/// Missing source keys do not prevent cancellation; no networking is started.
+pub fn cancel_http(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    job: AcquisitionId,
+) -> Result<Option<AcquisitionRecord>, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(
+                owner
+                    .client()
+                    .cancel_acquisition(scope.principal, scope.library, true, job),
+            )
+            .map_err(NativeContentError::Request)
+    })
+}
 pub fn verify_asset(
     config: &BootstrapConfig,
     scope: ProvisionedScope,
