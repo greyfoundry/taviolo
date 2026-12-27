@@ -41,6 +41,8 @@ const USAGE: &str = "usage:
   taviolo inspect-http --config <path> --principal <id> --library <id> --job <id>
   taviolo verify-asset|read-asset --config <path> --principal <id> --library <id> --asset <id>
   taviolo recover-http-partials --config <path> --after-job <0-or-id> --limit <1..255>
+  taviolo retry-http-partials --config <path> --after-job <0-or-id> --limit <1..255> --not-before <UTC-seconds>
+  taviolo recover-prepared-assets --config <path> --after-job <0-or-id> --limit <1..255>
 ";
 
 enum Failure {

@@ -16,4 +16,6 @@ Existing children have a 20-second parent deadline with kill/reap cleanup; passw
 cargo test -p taviolo --locked --offline
 ```
 
-The existing runtime OS matrix also runs this complete package on Linux/Windows. These are offline composition checks, not network-session authentication, host-isolation, installation or power-loss support certification.
+The native content fixtures additionally exercise controlled local HTTP, explicit retry policy without automatic networking, current grant rejection, future schedules, terminal retirement, and real killed sealed/published children recovered through the CLI. Corrupt prepared bytes remain preserved while a bounded cursor reaches a later valid job; lost recovery output leaves a verified asset inspectable without duplication. The ignored recovery child is explicitly invoked by its owned parent, which waits for complete readiness and kills/reaps it.
+
+The existing runtime OS matrix also runs this complete package on Linux/Windows. These are local operator composition and controlled outbound HTTP checks, not network-session authentication, host-isolation, installation, physical disk-exhaustion or power-loss support certification.

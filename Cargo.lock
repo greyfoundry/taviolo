@@ -2129,6 +2129,7 @@ dependencies = [
  "serde_json",
  "taviolo-runtime",
  "tempfile",
+ "tokio",
  "wait-timeout",
 ]
 
