@@ -1,4 +1,4 @@
-//! Pure logical-item budget for one recurring discovery cycle.
+//! Pure discovery-cycle budgets and anchored interval planning.
 //!
 //! This is no scheduler, deduplication registry, grant or durable receipt store.
 //! A trusted adapter must bind each logical item to its original committed
@@ -8,6 +8,8 @@ use std::{
     fmt,
     num::{NonZeroU32, NonZeroU128},
 };
+
+pub mod intervals;
 
 /// Fixed-size recorded policy state, not a stable wire or database encoding.
 /// The adapter owns globally distinct cycle identities and immutable limits.

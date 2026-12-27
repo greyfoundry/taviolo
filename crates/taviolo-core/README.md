@@ -9,6 +9,7 @@ The first implementation is a dependency-free library:
 - `policy::profiles`: resolves bounded single-parent ancestry using exact immutable revisions, explains scalar precedence and rejects cycles, missing/duplicate revisions and excess depth before applying the current ceiling.
 - `jobs`: validates fixed-size job state, fences attempt observations by job/incarnation/generation, bounds retries and retains cancellation/uncertainty until a definitive outcome.
 - `subscriptions`: validates a fixed-size logical-item cycle budget, preserves consumed counts and closure on restoration, and checks original charge membership without charging replay again.
+- `subscriptions::intervals`: plans exact anchored interval occurrences in finite bounded pages, with explicit all-missed/latest catch-up, current revision checks and clock-rollback preservation.
 
 These are pure rules, not authentication, complete authorisation, persistence or runtime concurrency enforcement. Numeric identity handles are internal inputs, not a wire or durable identity format. Job transitions must be authorized and committed by runtime before effects; rehydrating a snapshot does not reset attempts or resolve uncertain work. A stopped worker alone is insufficient evidence of a safe retry, verified content or remote completion.
 
