@@ -7,3 +7,4 @@
 pub mod jobs;
 pub mod policy;
 pub mod security;
+pub mod subscriptions;
