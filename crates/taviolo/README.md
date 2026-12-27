@@ -15,6 +15,8 @@ taviolo read-asset --config operator.json --principal 1 --library 1 --asset 1
 taviolo recover-http-partials --config operator.json --after-job 0 --limit 32
 taviolo retry-http-partials --config operator.json --after-job 0 --limit 32 --not-before 0
 taviolo recover-prepared-assets --config operator.json --after-job 0 --limit 32
+taviolo list-retained-partials --config operator.json --after-stage 0 --limit 32
+taviolo cleanup-retained-partial --config operator.json --stage STAGE_ID
 taviolo revoke-local-download --config operator.json --principal 1 --library 1
 ```
 
@@ -34,7 +36,11 @@ Choose retry before terminal failure retirement. A previously retired Fail, canc
 
 `recover-prepared-assets` verifies sealed or published prior results and commits only verified content, without source input or networking. This installation-owner recovery does not need a new download grant; asset reads still require catalogue authority. Corrupt or unsafe files remain blocked and preserved. A verified existing identical blob can supply recovery without trusting a corrupt staged copy.
 
-All three commands take `--after-job 0` initially and `--limit 1..255`; continue with the reported cursor, including past blocked entries. They report bounded summaries and per-job blocks. Output can fail after commits: inspect original jobs or replay their original fetch keys to recover metadata without duplicating completed downloads. Archived cleanup remains in the [native recovery APIs](../taviolo-runtime/src/content/README.md); these commands delete no files. Unconfirmed store closure requires process restart. Local IDs and OS administration authenticate no remote caller.
+All three recovery commands take `--after-job 0` initially and `--limit 1..255`; continue with the reported cursor, including past blocked entries. They report bounded summaries and per-job blocks. Output can fail after commits: inspect original jobs or replay their original fetch keys to recover metadata without duplicating completed downloads. These recovery commands delete no files. Unconfirmed store closure requires process restart. Local IDs and OS administration authenticate no remote caller.
+
+`list-retained-partials` inspects bounded retirement history. Start with `--after-stage 0`, then pass the last reported stage ID and a limit of 1..255. Stage IDs contain exactly 32 lowercase hexadecimal digits and cannot be all zero. Entries report job/generation, historical reservation, currently retained charge and cleanup state (`Unrequested`, `Pending` or `Confirmed`). Confirmed history remains available for pagination; metadata does not prove a file is present or measure its size. Unknown or foreign cursors fail rather than restarting at the beginning.
+
+`cleanup-retained-partial` permanently removes the one retired partial selected by `--stage`; replace `STAGE_ID` above with an ID from that installation's history. It requires no source key or user download grant and accepts no path. Active, prepared and completed content is excluded. The [native cleanup protocol](../taviolo-runtime/src/content/README.md#explicit-partial-cleanup) commits intent before deletion and confirms absence before releasing the reservation once. A failure leaves the charge pending. Output can fail after confirmation: replay the exact stage ID. A reappeared confirmed name is preserved and reported as an integrity error. Success reports historical namespace cleanup, not newly freed physical space. There is no automatic sweep.
 
 Build/run this developer binary with `cargo run -p taviolo --locked --offline -- ...` after fetching the graph. Installer/distribution and content listener remain separate work. See the [native host ADR](../../docs/src/content/docs/decisions/native-content-commands.md).
 

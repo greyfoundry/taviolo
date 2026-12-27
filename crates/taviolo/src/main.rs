@@ -43,6 +43,8 @@ const USAGE: &str = "usage:
   taviolo recover-http-partials --config <path> --after-job <0-or-id> --limit <1..255>
   taviolo retry-http-partials --config <path> --after-job <0-or-id> --limit <1..255> --not-before <UTC-seconds>
   taviolo recover-prepared-assets --config <path> --after-job <0-or-id> --limit <1..255>
+  taviolo list-retained-partials --config <path> --after-stage <0-or-stage-id> --limit <1..255>
+  taviolo cleanup-retained-partial --config <path> --stage <stage-id>
 ";
 
 enum Failure {

@@ -6,7 +6,7 @@ use std::{
 };
 use taviolo_runtime::{
     configuration::BootstrapConfig,
-    content::{StoredAsset, StoredAssetId},
+    content::{RetiredStageId, StoredAsset, StoredAssetId},
     credentials::PrincipalId,
     execution::native::{self, HttpFetchSettings, NativeContentError},
     persistence::{
@@ -29,6 +29,8 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "recover-http-partials"
                 | "retry-http-partials"
                 | "recover-prepared-assets"
+                | "list-retained-partials"
+                | "cleanup-retained-partial"
         )
     )
 }
@@ -57,6 +59,67 @@ pub(super) fn execute(
     input_terminal: bool,
     output_terminal: bool,
 ) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|v| v == "list-retained-partials")
+    {
+        let [_, flag, path, after_flag, after, limit_flag, limit] = arguments else {
+            return Err(Failure::Usage);
+        };
+        if flag != "--config" || after_flag != "--after-stage" || limit_flag != "--limit" {
+            return Err(Failure::Usage);
+        }
+        let after = if after == "0" {
+            None
+        } else {
+            Some(
+                RetiredStageId::parse(
+                    after
+                        .to_str()
+                        .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+                )
+                .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?,
+            )
+        };
+        let limit = std::num::NonZeroU8::new(number(limit)?)
+            .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
+        let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+        let batch =
+            native::list_retained_partials(&config, after, limit).map_err(Failure::Content)?;
+        writeln!(
+            output,
+            "retired partial history: entries {}, after-stage {}",
+            batch.entries.len(),
+            batch
+                .last_examined
+                .map_or_else(|| "0".to_owned(), |id| id.to_string())
+        )
+        .map_err(|_| Failure::Content(NativeContentError::Output))?;
+        for entry in batch.entries {
+            writeln!(output,"retired stage: {}, job {}, generation {}, reservation {}, retained {}, cleanup {:?}",entry.id,entry.job.get(),entry.generation.get(),entry.reservation_bytes,entry.retained_reservation_bytes,entry.cleanup).map_err(|_|Failure::Content(NativeContentError::Output))?;
+        }
+        return Ok(());
+    }
+    if arguments
+        .first()
+        .is_some_and(|v| v == "cleanup-retained-partial")
+    {
+        let [_, flag, path, id_flag, id] = arguments else {
+            return Err(Failure::Usage);
+        };
+        if flag != "--config" || id_flag != "--stage" {
+            return Err(Failure::Usage);
+        }
+        let id = RetiredStageId::parse(
+            id.to_str()
+                .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+        )
+        .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+        let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+        let result = native::cleanup_retained_partial(&config, id).map_err(Failure::Content)?;
+        writeln!(output,"namespace cleanup confirmed: stage {}, job {}, generation {}, historical reservation {}; measure physical space separately",id,result.lease.attempt().job.get(),result.lease.attempt().generation.get(),result.released_reservation_bytes).map_err(|_|Failure::Content(NativeContentError::Output))?;
+        return Ok(());
+    }
     if arguments.first().is_some_and(|value| {
         matches!(
             value.to_str(),
@@ -308,6 +371,76 @@ mod tests {
         ];
         result.extend(tail.iter().map(OsString::from));
         result
+    }
+    #[test]
+    fn cleanup_selectors_and_grammar_fail_before_config_or_input() {
+        for command in ["list-retained-partials", "cleanup-retained-partial"] {
+            let base = |id: &str| {
+                let mut values: Vec<OsString> = vec![
+                    command.into(),
+                    "--config".into(),
+                    "missing-sensitive-config".into(),
+                    if command == "list-retained-partials" {
+                        "--after-stage"
+                    } else {
+                        "--stage"
+                    }
+                    .into(),
+                    id.into(),
+                ];
+                if command == "list-retained-partials" {
+                    values.extend([OsString::from("--limit"), "1".into()]);
+                }
+                values
+            };
+            for id in [
+                "",
+                "00",
+                "00000000000000000000000000000000",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "../staging",
+                "00000000000000000000000000000001\n",
+            ] {
+                assert!(matches!(
+                    execute(&base(id), &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
+            let valid = base("00000000000000000000000000000001");
+            assert!(matches!(
+                execute(&valid, &mut Vec::new(), NeverRead, true, true),
+                Err(Failure::Configuration(_))
+            ));
+            for position in [1, 3] {
+                let mut wrong = valid.clone();
+                wrong[position] = "--unexpected".into();
+                assert!(matches!(
+                    execute(&wrong, &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Usage)
+                ));
+            }
+            let mut extra = valid;
+            extra.push("--unexpected".into());
+            assert!(matches!(
+                execute(&extra, &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Usage)
+            ));
+            if command == "list-retained-partials" {
+                for limit in ["0", "256", "01", "-1", "+1", "1\n"] {
+                    let mut values = base("0");
+                    values[6] = limit.into();
+                    assert!(matches!(
+                        execute(&values, &mut Vec::new(), NeverRead, false, false),
+                        Err(Failure::Content(NativeContentError::InvalidInput))
+                    ));
+                }
+            } else {
+                assert!(matches!(
+                    execute(&base("0"), &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
+        }
     }
     #[test]
     fn recovery_grammar_and_bounds_fail_before_config_or_secret_input() {

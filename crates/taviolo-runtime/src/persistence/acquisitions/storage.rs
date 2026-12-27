@@ -22,6 +22,10 @@ pub(crate) struct CleanupPlan {
     pub bytes: u64,
     pub confirmed: bool,
 }
+pub(crate) struct RetiredStagePlan {
+    pub lease: AcquisitionLease,
+    pub entry: crate::content::RetiredPartial,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RootRecord {
@@ -39,6 +43,15 @@ pub(crate) struct StagePlan {
     pub byte_length: Option<u64>,
 }
 pub(crate) enum ContentOperation {
+    RetiredStage {
+        root: RootRecord,
+        id: crate::content::RetiredStageId,
+    },
+    RetiredPartials {
+        root: RootRecord,
+        after: Option<crate::content::RetiredStageId>,
+        limit: NonZeroU8,
+    },
     BeginCleanup(crate::content::NativeCleanupRequest),
     ConfirmCleanup(crate::content::NativeCleanupProof),
     PendingCleanups {
@@ -79,6 +92,8 @@ pub(crate) enum ContentOperation {
     },
 }
 pub(crate) enum ContentOutcome {
+    RetiredStage(RetiredStagePlan),
+    RetiredPartials(crate::content::RetiredPartialBatch),
     CleanupPlan(CleanupPlan),
     Cleanup(crate::content::PartialCleanup),
     Partial(crate::content::PartialReconciliation),
@@ -334,6 +349,12 @@ async fn apply_in(
     operation: ContentOperation,
 ) -> Result<ContentOutcome, ContentError> {
     match operation {
+        ContentOperation::RetiredStage { root, id } => cleanup::lookup(connection, root, id)
+            .await
+            .map(ContentOutcome::RetiredStage),
+        ContentOperation::RetiredPartials { root, after, limit } => {
+            cleanup::list(connection, root, after, limit).await
+        }
         ContentOperation::BeginCleanup(request) => {
             cleanup::begin(connection, runtime, request).await
         }
