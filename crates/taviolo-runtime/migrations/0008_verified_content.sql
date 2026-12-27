@@ -47,7 +47,7 @@ CREATE TABLE acquisition_stages (
 ) STRICT;
 CREATE INDEX acquisition_stages_recovery ON acquisition_stages(phase,job_id);
 CREATE TRIGGER acquisition_stage_insert BEFORE INSERT ON acquisition_stages
-WHEN EXISTS(SELECT 1 FROM acquisition_stages WHERE id=NEW.id OR
+WHEN NEW.phase<>0 OR EXISTS(SELECT 1 FROM acquisition_stages WHERE id=NEW.id OR
     (job_id=NEW.job_id AND generation=NEW.generation AND owner=NEW.owner))
     OR NOT EXISTS(SELECT 1 FROM acquisition_jobs j JOIN acquisition_attempts a ON a.job_id=j.id
     JOIN acquisition_state s ON s.id=j.state_id WHERE j.id=NEW.job_id AND j.phase=1

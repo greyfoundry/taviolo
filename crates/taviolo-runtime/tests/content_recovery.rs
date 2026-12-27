@@ -485,6 +485,71 @@ fn counts(root: &Path) -> (i64, i64, i64, i64) {
 }
 
 #[test]
+fn native_stage_schema_requires_streaming_entry_before_any_finalization() {
+    let root = tempfile::tempdir().unwrap();
+    let (_, owner, _) = setup(root.path(), 100);
+    drop(
+        LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap(),
+    );
+    block_on(owner.shutdown()).unwrap();
+    let guard = StateAuthority::try_acquire(root.path()).unwrap();
+    block_on(async {
+        let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(guard.root().join("state.sqlite3"))
+            .foreign_keys(true)
+            .connect()
+            .await
+            .unwrap();
+        for phase in [1_i64, 2] {
+            let inserted = sqlx::query("INSERT INTO acquisition_stages(id,job_id,incarnation,generation,owner,storage_id,phase,sha256,byte_length) SELECT x'11111111111111111111111111111111',j.id,s.execution_incarnation,a.generation,a.owner,r.id,?,zeroblob(32),0 FROM acquisition_jobs j JOIN acquisition_attempts a ON a.job_id=j.id JOIN acquisition_state s ON s.id=j.state_id JOIN storage_roots r ON r.name='native-local'")
+                .bind(phase).execute(&mut c).await;
+            assert!(
+                inserted.is_err(),
+                "prepared/completed stages require the prior streaming transition"
+            );
+        }
+        let inserted = sqlx::query("INSERT INTO acquisition_stages(id,job_id,incarnation,generation,owner,storage_id,phase) SELECT x'11111111111111111111111111111111',j.id,s.execution_incarnation,a.generation,a.owner,r.id,0 FROM acquisition_jobs j JOIN acquisition_attempts a ON a.job_id=j.id JOIN acquisition_state s ON s.id=j.state_id JOIN storage_roots r ON r.name='native-local'")
+            .execute(&mut c).await.unwrap();
+        assert_eq!(inserted.rows_affected(), 1);
+        assert!(
+            sqlx::query("UPDATE acquisition_stages SET phase=2,sha256=zeroblob(32),byte_length=0")
+                .execute(&mut c)
+                .await
+                .is_err()
+        );
+        assert!(
+            sqlx::query(
+                "UPDATE acquisition_stages SET phase=1,sha256=zeroblob(32),byte_length=101"
+            )
+            .execute(&mut c)
+            .await
+            .is_err()
+        );
+        sqlx::query("UPDATE acquisition_stages SET phase=1,sha256=zeroblob(32),byte_length=0")
+            .execute(&mut c)
+            .await
+            .unwrap();
+        assert!(
+            sqlx::query("UPDATE acquisition_stages SET phase=2")
+                .execute(&mut c)
+                .await
+                .is_err()
+        );
+        let completed: i64 = sqlx::query_scalar("SELECT count(*) FROM acquisition_results")
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+        assert_eq!(completed, 0);
+        c.close().await.unwrap();
+    });
+}
+
+#[test]
 fn blocked_recovery_cursor_allows_later_prepared_work_without_releasing_the_blocked_attempt() {
     let root = tempfile::tempdir().unwrap();
     let (scope, owner, first) = setup(root.path(), 100);
