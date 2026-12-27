@@ -190,6 +190,7 @@ test("runtime ownership has exact platform and mandatory Windows link gates", ()
   assert.equal(link?.if, "runner.os == 'Windows'");
   assert.equal(link.shell, "pwsh");
   const command = "cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected";
+  const sourceCommand = "cargo test -p taviolo-runtime --test acquisition_admission --locked --offline -- --ignored --exact windows_source_key_symlink_is_rejected";
   assert.equal(link.run, [
     `$cases = ${command} --list`,
     "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
@@ -197,6 +198,13 @@ test("runtime ownership has exact platform and mandatory Windows link gates", ()
     "  throw 'Expected exactly one Windows file-symlink test'",
     "}",
     command,
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    `$sourceCases = ${sourceCommand} --list`,
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "if (@($sourceCases | Where-Object { $_ -eq 'windows_source_key_symlink_is_rejected: test' }).Count -ne 1) {",
+    "  throw 'Expected exactly one acquisition-key symlink test'",
+    "}",
+    sourceCommand,
     "exit $LASTEXITCODE",
     "",
   ].join("\n"));

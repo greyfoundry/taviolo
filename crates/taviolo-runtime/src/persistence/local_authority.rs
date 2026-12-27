@@ -187,6 +187,11 @@ pub fn revoke_local_grant(
 
 pub(super) enum AuthorityOperation {
     Provision(ProvisioningKey),
+    Grant {
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+    },
     Check {
         principal: PrincipalId,
         library: LibraryId,
@@ -202,11 +207,26 @@ pub(super) enum AuthorityOperation {
 
 pub(super) enum AuthorityOutcome {
     Provisioned(ProvisionedScope),
+    Granted(bool),
     Allowed(bool),
     Revoked(bool),
 }
 
 impl AuthorityOperation {
+    pub(super) fn grant(
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+    ) -> Option<Self> {
+        if local_id(principal.0).is_none() || local_id(library.0).is_none() {
+            return None;
+        }
+        Some(Self::Grant {
+            principal,
+            library,
+            action,
+        })
+    }
     pub(super) fn check(
         principal: PrincipalId,
         library: LibraryId,
@@ -368,6 +388,27 @@ async fn apply_change(
                 .execute(connection)
                 .await?;
             Ok(AuthorityOutcome::Provisioned(scope))
+        }
+        AuthorityOperation::Grant {
+            principal,
+            library,
+            action,
+        } => {
+            let principal = local_id(principal.0).ok_or(AuthorityError::Integrity)?;
+            let library = local_id(library.0).ok_or(AuthorityError::Integrity)?;
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM authority_principals WHERE id=?) AND EXISTS(SELECT 1 FROM authority_libraries WHERE id=?)")
+                .bind(principal).bind(library).fetch_one(&mut *connection).await?;
+            if !exists {
+                return Ok(AuthorityOutcome::Granted(false));
+            }
+            let changed = sqlx::query("INSERT INTO authority_grants(principal_id,library_id,action) VALUES(?,?,?) ON CONFLICT(principal_id,library_id,action) DO NOTHING")
+                .bind(principal).bind(library).bind(action_code(action)).execute(&mut *connection).await?.rows_affected();
+            let present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM authority_grants WHERE principal_id=? AND library_id=? AND action=?)")
+                .bind(principal).bind(library).bind(action_code(action)).fetch_one(connection).await?;
+            if changed > 1 || !present {
+                return Err(AuthorityError::Integrity);
+            }
+            Ok(AuthorityOutcome::Granted(changed == 1))
         }
         AuthorityOperation::Revoke {
             principal,

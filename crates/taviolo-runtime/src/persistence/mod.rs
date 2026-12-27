@@ -1,5 +1,6 @@
 //! Exclusive local state ownership and bounded SQLite database preparation.
 
+pub mod acquisitions;
 mod authority;
 pub mod local_authority;
 mod local_credentials;

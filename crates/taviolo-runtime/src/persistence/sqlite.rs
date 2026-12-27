@@ -1,5 +1,6 @@
 //! Bounded preparation using a worker-owned authority and acknowledged closure.
 
+use super::acquisitions::{self, AcquisitionError, SourceRuntime};
 use super::local_authority::{self, AuthorityError, AuthorityOperation, AuthorityOutcome};
 use super::local_credentials;
 use super::local_profiles::{self, ProfileOperation, ProfileOutcome, ProfileStoreError};
@@ -227,7 +228,9 @@ pub(super) fn run_authority(
     let access = match &operation {
         AuthorityOperation::Provision(_) => DatabaseAccess::Prepare,
         AuthorityOperation::Check { .. } => DatabaseAccess::ReadCurrent,
-        AuthorityOperation::Revoke { .. } => DatabaseAccess::WriteCurrent,
+        AuthorityOperation::Revoke { .. } | AuthorityOperation::Grant { .. } => {
+            DatabaseAccess::WriteCurrent
+        }
     };
     let task = start_owner(root, move |root, lifecycle| {
         let history = migrations::embedded();
@@ -332,11 +335,23 @@ pub(super) fn start_store(
                 .map_err(DatabaseError::HostThread)?;
             runtime.block_on(async {
                 let mut connection = open_store_connection(root, lifecycle, &manifest).await?;
+                let mut acquisition = SourceRuntime::new(root);
                 if started.send(Ok(())).is_err() {
                     return close_after(connection, Ok(()), lifecycle).await;
                 }
                 while let Some(command) = requests.recv().await {
                     let (failed, uncertain) = match command {
+                        Command::Acquisition(operation, reply) => {
+                            let outcome =
+                                acquisitions::apply(&mut connection, &mut acquisition, operation)
+                                    .await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(AcquisitionError::OutcomeUnknown)),
+                            );
+                            finish_store_request(lifecycle, reply, outcome)?;
+                            state
+                        }
                         Command::Session(operation, reply) => {
                             let outcome = local_sessions::apply(&mut connection, operation).await;
                             let state = (
