@@ -38,7 +38,8 @@ use sqlx::{Connection, SqliteConnection};
 use std::fmt;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU128};
 use std::path::Path;
-use taviolo_core::jobs::{Job, JobSnapshot, JobState};
+pub use taviolo_core::jobs::JobState;
+use taviolo_core::jobs::{Job, JobSnapshot};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
 use zeroize::Zeroizing;
 

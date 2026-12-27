@@ -109,6 +109,23 @@ Both new commands acknowledge owner closure before returning fixed metadata with
 
 Legacy exact schema1 reads and identical historical retries remain valid after schema2 edits. Legacy mutation targeting an existing schema2 conflicts; appending after a schema2 head or explaining a schema2 through the old command requires the behavior-profile operation. There is one immutable revision sequence, with no alternate namespace or silent conversion. Profile schema2, database format14 and bootstrap JSON schema1 are separate version axes. Older binaries refuse the upgraded format; recovery to an older binary requires a consistent pre-upgrade backup, not ledger edits or an in-place downgrade. The saved desired revision/explanation is not later effect permission or execution enforcement.
 
+## Discovery cycle commands
+
+These offline operator commands use the existing scoped SDK and current CreateJob grant. The root must already be prepared/current and exclusively available. Opening or closing a cycle and admitting an item start no download or listener.
+
+```sh
+taviolo open-discovery-cycle --config operator.json --principal 1 --library 1 --cycle-key creator-check --item-limit 4
+taviolo inspect-discovery-cycle --config operator.json --principal 1 --library 1 --cycle 1
+printf '%s\n' 'https://owned.example.invalid/item-1' | taviolo admit-cycle-http --config operator.json --principal 1 --library 1 --cycle 1 --item-key item-1 --request-key item-request-1 --max-bytes 100 --max-attempts 2 --max-pending 1024
+taviolo close-discovery-cycle --config operator.json --principal 1 --library 1 --cycle 1
+```
+
+Use actual scope/cycle IDs and an authorized source; the example host is fictional. URLs arrive only through bounded piped stdin. The other three commands read no stdin. Keys, URLs and paths are omitted from fixed metadata output, which shows cycle/job IDs, counts, closure, replay and current job state. The pending ceiling is explicit local operator input; it does not grant permission or set executor concurrency.
+
+A four-item cycle admits four distinct items from six. Repeat the original cycle key/limit or exact cycle/item/request/source/limit tuple to recover lost output. Opening with a different limit conflicts; replay never reopens a closed cycle. A cancelled or failed job retains its logical-item charge. Closing stops new item admission without cancelling existing jobs or refunding charges. Use a new cycle key only for a new cycle, never to recover a lost reply.
+
+Canonical argument/range validation precedes configuration/state/source reads. IDs and bytes must fit positive signed local handles. Attempts accept 1..65535; item and pending limits accept positive 32-bit values. Success output follows acknowledged native store closure. The commands queue intents only; execution/recovery remain explicit through the existing native operations. Discovery adapters/cursors, backfill, automatic interval/calendar scheduling, wire resources and effective profile-plan composition remain integration work.
+
 ## Local password administration
 
 After explicit `prepare-state` and provisioning, use the returned local principal ID:
