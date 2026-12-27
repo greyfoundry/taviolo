@@ -81,6 +81,13 @@ jobs:
             throw 'Expected exactly one Windows file-symlink test'
           }
           cargo test -p taviolo-runtime --test state_authority --locked --offline -- --ignored --exact windows_file_symlink_is_rejected
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sourceCases = cargo test -p taviolo-runtime --test acquisition_admission --locked --offline -- --ignored --exact windows_source_key_symlink_is_rejected --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@($sourceCases | Where-Object { $_ -eq 'windows_source_key_symlink_is_rejected: test' }).Count -ne 1) {
+            throw 'Expected exactly one acquisition-key symlink test'
+          }
+          cargo test -p taviolo-runtime --test acquisition_admission --locked --offline -- --ignored --exact windows_source_key_symlink_is_rejected
           exit $LASTEXITCODE
 
   workflow-security:

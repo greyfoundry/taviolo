@@ -40,6 +40,7 @@ export default defineConfig({
           items: [
             { label: "Architecture", slug: "architecture" },
             { label: "Runtime decision", slug: "decisions/runtime-and-coordination" },
+            { label: "Acquisition input storage", slug: "decisions/acquisition-input-storage" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },

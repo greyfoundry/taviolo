@@ -4,6 +4,10 @@
 //! Requests acknowledge typed operations on one owned connection; final native
 //! closure and root release are acknowledged by shutdown. State must be current.
 
+use super::acquisitions::{
+    self, AcquisitionAdmission, AcquisitionError, AcquisitionId, AcquisitionKey,
+    AcquisitionOperation, AcquisitionOutcome, AcquisitionRecord, HttpAcquisitionRequest,
+};
 use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
 };
@@ -15,7 +19,7 @@ use super::{DatabaseError, sqlite};
 use crate::credentials::sessions::{SessionError, SessionOperation, SessionOutcome};
 use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
 use std::fmt;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
@@ -101,6 +105,10 @@ impl<E: fmt::Display> fmt::Display for RequestError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
 
 pub(super) enum Command {
+    Acquisition(
+        AcquisitionOperation,
+        oneshot::Sender<Result<AcquisitionOutcome, RequestError<AcquisitionError>>>,
+    ),
     Session(
         SessionOperation,
         oneshot::Sender<Result<SessionOutcome, RequestError<SessionError>>>,
@@ -222,6 +230,108 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    async fn acquisition(
+        &self,
+        operation: AcquisitionOperation,
+    ) -> Result<AcquisitionOutcome, RequestError<AcquisitionError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Acquisition(operation, reply))?;
+        result.await.map_err(|_| RequestError::Unavailable)?
+    }
+
+    /// Commits scoped HTTP input and a ready intent atomically; does not download.
+    ///
+    /// This is privileged composition, not authentication. The operator supplies
+    /// the pending ceiling; user request fields cannot override it. Equal-key
+    /// replay checks the exact original input and current grant, even at capacity.
+    ///
+    /// # Errors
+    /// Unavailable/unknown output can follow commit. Retry the identical tuple;
+    /// never replace an existing missing/damaged acquisition key automatically.
+    pub async fn admit_http_acquisition(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        key: &AcquisitionKey,
+        request: HttpAcquisitionRequest,
+        max_pending: NonZeroU32,
+    ) -> Result<AcquisitionAdmission, RequestError<AcquisitionError>> {
+        if !acquisitions::valid_scope(principal, library, operator_permits) {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Admit {
+                principal,
+                library,
+                operator_permits,
+                key: key.clone(),
+                request,
+                max_pending,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Admitted(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    /// Reads current own-scope metadata without needing/decrypting source material.
+    ///
+    /// # Errors
+    /// Requires current CreateJob grant and operator approval; no foreign row leaks.
+    pub async fn inspect_acquisition(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    ) -> Result<Option<AcquisitionRecord>, RequestError<AcquisitionError>> {
+        if !acquisitions::valid_scope(principal, library, operator_permits) {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Inspect {
+                principal,
+                library,
+                operator_permits,
+                id,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Record(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    /// Persists best-effort cancellation using core policy; no physical stop claim.
+    ///
+    /// # Errors
+    /// Current own-scope grant is required. Key loss does not prevent cancellation.
+    pub async fn cancel_acquisition(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    ) -> Result<Option<AcquisitionRecord>, RequestError<AcquisitionError>> {
+        if !acquisitions::valid_scope(principal, library, operator_permits) {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Cancel {
+                principal,
+                library,
+                operator_permits,
+                id,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Record(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     pub(crate) async fn sessions(
         &self,
         operation: SessionOperation,
@@ -320,6 +430,29 @@ impl StoreClient {
         };
         match self.authority(operation).await? {
             AuthorityOutcome::Allowed(value) => Ok(value),
+            _ => Err(RequestError::Operation(AuthorityError::Integrity)),
+        }
+    }
+
+    /// Explicitly grants one action to existing local identities.
+    ///
+    /// Privileged operator composition only; this does not authenticate callers.
+    /// Provisioning remains read-only. Returns whether a grant was inserted;
+    /// unknown/impossible identities return false without creating them.
+    ///
+    /// # Errors
+    /// Inspect/retry the same grant after uncertain outcomes or lost delivery.
+    pub async fn grant_local_action(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        action: Action,
+    ) -> Result<bool, RequestError<AuthorityError>> {
+        let Some(operation) = AuthorityOperation::grant(principal, library, action) else {
+            return Ok(false);
+        };
+        match self.authority(operation).await? {
+            AuthorityOutcome::Granted(value) => Ok(value),
             _ => Err(RequestError::Operation(AuthorityError::Integrity)),
         }
     }

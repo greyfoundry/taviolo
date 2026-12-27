@@ -1,0 +1,673 @@
+//! Scoped durable HTTP acquisition input and intent, behind the one store owner.
+//!
+//! This privileged interface does not authenticate callers, authorize network
+//! destinations or start transfers. Source material is encrypted; job metadata
+//! contains no URL. Input keys and local IDs are not authentication credentials.
+
+mod key_file;
+
+use super::local_authority::{self, AuthorityOperation, AuthorityOutcome};
+use key_file::KeyFile;
+use serde::{Deserialize, Serialize};
+use sqlx::{Connection, SqliteConnection};
+use std::fmt;
+use std::num::{NonZeroU32, NonZeroU128};
+use std::path::Path;
+use taviolo_core::jobs::{Job, JobSnapshot, JobState};
+use taviolo_core::security::{Action, LibraryId, PrincipalId};
+use zeroize::Zeroizing;
+
+const MAX_URI: usize = 8192;
+const MAX_PLAINTEXT: usize = 32768;
+const MAX_CIPHERTEXT: usize = MAX_PLAINTEXT + 40;
+const CHECK_MARKER: &[u8] = b"taviolo-acquisition-key-v1:";
+
+/// Bounded owned source address. Debug is redacted; parser/OS copies are not erased.
+pub struct SourceUri(Zeroizing<String>);
+
+impl SourceUri {
+    /// Parses an HTTP(S) source without contacting or authorizing its host.
+    ///
+    /// # Errors
+    /// Rejects empty/oversized/control-bearing, whitespace-padded or invalid URLs.
+    pub fn from_owned(value: String) -> Result<Self, AcquisitionError> {
+        let value = Zeroizing::new(value);
+        if value.is_empty()
+            || value.len() > MAX_URI
+            || value.trim() != value.as_str()
+            || value.chars().any(char::is_control)
+        {
+            return Err(AcquisitionError::InvalidSource);
+        }
+        let parsed = url::Url::parse(&value).map_err(|_| AcquisitionError::InvalidSource)?;
+        if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
+            return Err(AcquisitionError::InvalidSource);
+        }
+        Ok(Self(value))
+    }
+
+    /// Explicit secret exposure for trusted native adapters; never log this value.
+    pub fn expose_secret(&self) -> &str {
+        &self.0
+    }
+}
+impl fmt::Debug for SourceUri {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SourceUri([REDACTED])")
+    }
+}
+
+/// One immutable direct-HTTP request. Limits are separate from runtime admission.
+pub struct HttpAcquisitionRequest {
+    source: SourceUri,
+    max_bytes: i64,
+    max_attempts: NonZeroU32,
+}
+impl HttpAcquisitionRequest {
+    /// Validates positive representable bytes and a finite 1..65535 attempt budget.
+    ///
+    /// # Errors
+    /// Returns a value-free limit failure; owned source is cleaned up on rejection.
+    pub fn new(
+        source: SourceUri,
+        max_bytes: u64,
+        max_attempts: u32,
+    ) -> Result<Self, AcquisitionError> {
+        let max_bytes = i64::try_from(max_bytes)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(AcquisitionError::InvalidLimits)?;
+        let max_attempts = NonZeroU32::new(max_attempts)
+            .filter(|value| value.get() <= 65535)
+            .ok_or(AcquisitionError::InvalidLimits)?;
+        Ok(Self {
+            source,
+            max_bytes,
+            max_attempts,
+        })
+    }
+}
+impl fmt::Debug for HttpAcquisitionRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HttpAcquisitionRequest([REDACTED])")
+    }
+}
+
+/// Principal/library-scoped retry identity, not a credential or content identity.
+#[derive(Clone)]
+pub struct AcquisitionKey(String);
+impl AcquisitionKey {
+    /// Accepts 1..64 ASCII letters/digits/`.`/`_`/`-` without normalization.
+    ///
+    /// # Errors
+    /// Rejects invalid input without retaining its value.
+    pub fn parse(value: &str) -> Result<Self, AcquisitionError> {
+        if value.is_empty()
+            || value.len() > 64
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err(AcquisitionError::InvalidRequestKey);
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
+impl fmt::Debug for AcquisitionKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AcquisitionKey([REDACTED])")
+    }
+}
+
+/// Positive installation-local storage handle, not an authenticated wire claim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcquisitionId(i64);
+impl AcquisitionId {
+    /// # Errors
+    /// Rejects zero or values not representable by the local store.
+    pub fn from_u64(value: u64) -> Result<Self, AcquisitionError> {
+        i64::try_from(value)
+            .ok()
+            .filter(|id| *id > 0)
+            .map(Self)
+            .ok_or(AcquisitionError::InvalidId)
+    }
+    #[must_use]
+    pub fn get(self) -> u64 {
+        self.0 as u64
+    }
+}
+
+/// Safe local metadata; no source URI, key bytes or ciphertext are exposed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcquisitionRecord {
+    pub id: AcquisitionId,
+    pub principal: PrincipalId,
+    pub library: LibraryId,
+    pub max_bytes: u64,
+    pub snapshot: JobSnapshot,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcquisitionAdmission {
+    pub record: AcquisitionRecord,
+    pub replayed: bool,
+}
+
+/// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcquisitionError {
+    InvalidSource,
+    InvalidLimits,
+    InvalidRequestKey,
+    InvalidId,
+    Denied,
+    Conflict,
+    Capacity,
+    KeyUnavailable,
+    Integrity,
+    Storage,
+    Clock,
+    OutcomeUnknown,
+}
+impl fmt::Display for AcquisitionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidSource => "invalid acquisition source",
+            Self::InvalidLimits => "invalid acquisition limits",
+            Self::InvalidRequestKey => "invalid acquisition request key",
+            Self::InvalidId => "invalid acquisition identifier",
+            Self::Denied => "acquisition permission denied",
+            Self::Conflict => "acquisition request key conflicts with its original input",
+            Self::Capacity => "acquisition queue ceiling reached",
+            Self::KeyUnavailable => {
+                "acquisition key registration unavailable; restore a consistent backup offline"
+            }
+            Self::Integrity => "acquisition state is incompatible or damaged",
+            Self::Storage => "acquisition storage failed",
+            Self::Clock => "acquisition clock is invalid",
+            Self::OutcomeUnknown => "acquisition outcome unknown; retry the identical request",
+        })
+    }
+}
+impl std::error::Error for AcquisitionError {}
+impl From<sqlx::Error> for AcquisitionError {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Storage
+    }
+}
+
+pub(super) enum AcquisitionOperation {
+    Admit {
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        key: AcquisitionKey,
+        request: HttpAcquisitionRequest,
+        max_pending: NonZeroU32,
+    },
+    Inspect {
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    },
+    Cancel {
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    },
+}
+pub(super) enum AcquisitionOutcome {
+    Admitted(AcquisitionAdmission),
+    Record(Option<AcquisitionRecord>),
+}
+
+pub(super) fn valid_scope(principal: PrincipalId, library: LibraryId, permits: bool) -> bool {
+    AuthorityOperation::check(principal, library, Action::CreateJob, permits).is_some()
+}
+
+struct State {
+    material: [u8; 16],
+    incarnation: NonZeroU128,
+    key_check: Vec<u8>,
+    pending: i64,
+}
+
+/// Exists only inside the root owner's serial store loop; no independent writer.
+pub(super) struct SourceRuntime<'a> {
+    root: &'a Path,
+    key: Option<KeyFile>,
+    audited_material: Option<[u8; 16]>,
+}
+impl<'a> SourceRuntime<'a> {
+    pub(super) fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            key: None,
+            audited_material: None,
+        }
+    }
+
+    fn key(&mut self) -> Result<&mut KeyFile, AcquisitionError> {
+        self.key.as_mut().ok_or(AcquisitionError::KeyUnavailable)
+    }
+
+    async fn ensure(
+        &mut self,
+        connection: &mut SqliteConnection,
+    ) -> Result<State, AcquisitionError> {
+        let state = match read_state(connection).await? {
+            Some(state) => {
+                if self.key.is_none() {
+                    self.key = Some(KeyFile::load(self.root)?);
+                }
+                let check = self
+                    .key()?
+                    .open(&state.key_check)
+                    .map_err(|_| AcquisitionError::KeyUnavailable)?;
+                if check.as_slice() != check_plaintext(&state.material).as_slice() {
+                    return Err(AcquisitionError::KeyUnavailable);
+                }
+                state
+            }
+            None => {
+                let orphan_jobs: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM acquisition_jobs)")
+                        .fetch_one(&mut *connection)
+                        .await?;
+                if orphan_jobs {
+                    return Err(AcquisitionError::Integrity);
+                }
+                self.key = None; // A prior registration may have rolled back.
+                self.audited_material = None;
+                self.key = Some(KeyFile::initialize(self.root)?);
+                let material = random_identity()?;
+                let incarnation = NonZeroU128::new(u128::from_be_bytes(random_identity()?))
+                    .ok_or(AcquisitionError::Storage)?;
+                let key_check = self.key()?.seal(&check_plaintext(&material))?;
+                let inserted = sqlx::query("INSERT INTO acquisition_state(id,material_id,execution_incarnation,key_check,pending_jobs) VALUES(1,?,?,?,0)")
+                    .bind(material.as_slice()).bind(incarnation.get().to_be_bytes().as_slice()).bind(&key_check)
+                    .execute(&mut *connection).await?;
+                if inserted.rows_affected() != 1 {
+                    return Err(AcquisitionError::Integrity);
+                }
+                State {
+                    material,
+                    incarnation,
+                    key_check,
+                    pending: 0,
+                }
+            }
+        };
+        if self.audited_material != Some(state.material) {
+            let actual: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM acquisition_jobs WHERE phase IN (0,1,2,3)",
+            )
+            .fetch_one(connection)
+            .await?;
+            if actual != state.pending {
+                return Err(AcquisitionError::Integrity);
+            }
+            self.audited_material = Some(state.material);
+        }
+        Ok(state)
+    }
+}
+
+fn random_identity() -> Result<[u8; 16], AcquisitionError> {
+    let mut bytes = [0; 16];
+    orion::util::secure_rand_bytes(&mut bytes).map_err(|_| AcquisitionError::Storage)?;
+    if bytes == [0; 16] {
+        return Err(AcquisitionError::Storage);
+    }
+    Ok(bytes)
+}
+fn check_plaintext(material: &[u8; 16]) -> Vec<u8> {
+    [CHECK_MARKER, material.as_slice()].concat()
+}
+
+async fn read_state(connection: &mut SqliteConnection) -> Result<Option<State>, AcquisitionError> {
+    type Raw = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>, i64);
+    let row: Option<Raw> = sqlx::query_as("SELECT CASE WHEN length(material_id)=16 THEN material_id END, CASE WHEN length(execution_incarnation)=16 THEN execution_incarnation END, CASE WHEN length(key_check) BETWEEN 41 AND 128 THEN key_check END, pending_jobs FROM acquisition_state WHERE id=1")
+        .fetch_optional(connection).await?;
+    row.map(|(material, incarnation, key_check, pending)| {
+        let material = material
+            .ok_or(AcquisitionError::Integrity)?
+            .try_into()
+            .map_err(|_| AcquisitionError::Integrity)?;
+        let incarnation: [u8; 16] = incarnation
+            .ok_or(AcquisitionError::Integrity)?
+            .try_into()
+            .map_err(|_| AcquisitionError::Integrity)?;
+        if pending < 0 {
+            return Err(AcquisitionError::Integrity);
+        }
+        Ok(State {
+            material,
+            incarnation: NonZeroU128::new(u128::from_be_bytes(incarnation))
+                .ok_or(AcquisitionError::Integrity)?,
+            key_check: key_check.ok_or(AcquisitionError::Integrity)?,
+            pending,
+        })
+    })
+    .transpose()
+}
+
+#[derive(Serialize)]
+struct Envelope<'a> {
+    schema: u8,
+    material: [u8; 16],
+    job: i64,
+    principal: i64,
+    library: i64,
+    request_key: &'a str,
+    max_bytes: i64,
+    max_attempts: u32,
+    source: &'a str,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecodedEnvelope {
+    schema: u8,
+    material: [u8; 16],
+    job: i64,
+    principal: i64,
+    library: i64,
+    request_key: String,
+    max_bytes: i64,
+    max_attempts: u32,
+    #[serde(deserialize_with = "deserialize_source")]
+    source: SourceUri,
+}
+fn deserialize_source<'de, D: serde::Deserializer<'de>>(input: D) -> Result<SourceUri, D::Error> {
+    SourceUri::from_owned(String::deserialize(input)?)
+        .map_err(|_| serde::de::Error::custom("invalid stored acquisition source"))
+}
+
+pub(super) async fn apply(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    operation: AcquisitionOperation,
+) -> Result<AcquisitionOutcome, AcquisitionError> {
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let outcome = apply_in(&mut transaction, runtime, operation).await;
+    match outcome {
+        Ok(value) => {
+            transaction
+                .commit()
+                .await
+                .map_err(|_| AcquisitionError::OutcomeUnknown)?;
+            Ok(value)
+        }
+        Err(error) => {
+            transaction
+                .rollback()
+                .await
+                .map_err(|_| AcquisitionError::OutcomeUnknown)?;
+            Err(error)
+        }
+    }
+}
+
+async fn authorize(
+    connection: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    permits: bool,
+) -> Result<(), AcquisitionError> {
+    let check = AuthorityOperation::check(principal, library, Action::CreateJob, permits)
+        .ok_or(AcquisitionError::Denied)?;
+    match local_authority::apply(connection, check)
+        .await
+        .map_err(|_| AcquisitionError::Storage)?
+    {
+        AuthorityOutcome::Allowed(true) => Ok(()),
+        AuthorityOutcome::Allowed(false) => Err(AcquisitionError::Denied),
+        _ => Err(AcquisitionError::Integrity),
+    }
+}
+
+async fn apply_in(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    operation: AcquisitionOperation,
+) -> Result<AcquisitionOutcome, AcquisitionError> {
+    match operation {
+        AcquisitionOperation::Admit {
+            principal,
+            library,
+            operator_permits,
+            key,
+            request,
+            max_pending,
+        } => {
+            authorize(connection, principal, library, operator_permits).await?;
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            if now < 0 {
+                return Err(AcquisitionError::Clock);
+            }
+            let state = runtime.ensure(connection).await?;
+            let existing_id: Option<i64> = sqlx::query_scalar("SELECT id FROM acquisition_jobs WHERE principal_id=? AND library_id=? AND request_key=?")
+                .bind(principal.0 as i64).bind(library.0 as i64).bind(&key.0).fetch_optional(&mut *connection).await?;
+            if let Some(id) = existing_id {
+                let record = load_record(connection, principal, library, AcquisitionId(id))
+                    .await?
+                    .ok_or(AcquisitionError::Integrity)?;
+                let stored: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT CASE WHEN length(ciphertext) BETWEEN 41 AND 32808 THEN ciphertext END FROM acquisition_inputs WHERE job_id=?")
+                    .bind(id).fetch_optional(&mut *connection).await?;
+                let ciphertext = stored.flatten().ok_or(AcquisitionError::Integrity)?;
+                let plaintext = runtime.key()?.open(&ciphertext)?;
+                let decoded: DecodedEnvelope =
+                    serde_json::from_slice(&plaintext).map_err(|_| AcquisitionError::Integrity)?;
+                if decoded.schema != 1
+                    || decoded.material != state.material
+                    || decoded.job != id
+                    || decoded.principal != principal.0 as i64
+                    || decoded.library != library.0 as i64
+                    || decoded.request_key != key.0
+                    || decoded.max_bytes != record.max_bytes as i64
+                    || decoded.max_attempts != record.snapshot.max_attempts.get()
+                {
+                    return Err(AcquisitionError::Integrity);
+                }
+                if decoded.source.expose_secret() != request.source.expose_secret()
+                    || decoded.max_bytes != request.max_bytes
+                    || decoded.max_attempts != request.max_attempts.get()
+                {
+                    return Err(AcquisitionError::Conflict);
+                }
+                return Ok(AcquisitionOutcome::Admitted(AcquisitionAdmission {
+                    record,
+                    replayed: true,
+                }));
+            }
+            if state.pending >= i64::from(max_pending.get()) {
+                return Err(AcquisitionError::Capacity);
+            }
+            let id: i64 = sqlx::query_scalar("INSERT INTO acquisition_jobs(principal_id,library_id,request_key,max_bytes,max_attempts,attempts,phase,not_before,cancel_requested,created_at) VALUES(?,?,?,?,?,0,0,?,0,?) RETURNING id")
+                .bind(principal.0 as i64).bind(library.0 as i64).bind(&key.0).bind(request.max_bytes).bind(request.max_attempts.get())
+                .bind(now).bind(now).fetch_one(&mut *connection).await?;
+            let id = AcquisitionId::from_u64(
+                u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
+            )?;
+            let job = Job::new(
+                NonZeroU128::new(id.0 as u128).ok_or(AcquisitionError::Integrity)?,
+                state.incarnation,
+                request.max_attempts,
+                now,
+            )
+            .map_err(|_| AcquisitionError::Integrity)?;
+            let envelope = Envelope {
+                schema: 1,
+                material: state.material,
+                job: id.0,
+                principal: principal.0 as i64,
+                library: library.0 as i64,
+                request_key: &key.0,
+                max_bytes: request.max_bytes,
+                max_attempts: request.max_attempts.get(),
+                source: request.source.expose_secret(),
+            };
+            let plaintext = Zeroizing::new(
+                serde_json::to_vec(&envelope).map_err(|_| AcquisitionError::Integrity)?,
+            );
+            let ciphertext = runtime.key()?.seal(&plaintext)?;
+            let inserted =
+                sqlx::query("INSERT INTO acquisition_inputs(job_id,ciphertext) VALUES(?,?)")
+                    .bind(id.0)
+                    .bind(ciphertext)
+                    .execute(connection)
+                    .await?;
+            if inserted.rows_affected() != 1 {
+                return Err(AcquisitionError::Integrity);
+            }
+            Ok(AcquisitionOutcome::Admitted(AcquisitionAdmission {
+                record: AcquisitionRecord {
+                    id,
+                    principal,
+                    library,
+                    max_bytes: request.max_bytes as u64,
+                    snapshot: job.snapshot(),
+                    created_at: now,
+                },
+                replayed: false,
+            }))
+        }
+        AcquisitionOperation::Inspect {
+            principal,
+            library,
+            operator_permits,
+            id,
+        } => {
+            authorize(connection, principal, library, operator_permits).await?;
+            Ok(AcquisitionOutcome::Record(
+                load_record(connection, principal, library, id).await?,
+            ))
+        }
+        AcquisitionOperation::Cancel {
+            principal,
+            library,
+            operator_permits,
+            id,
+        } => {
+            authorize(connection, principal, library, operator_permits).await?;
+            let Some(mut record) = load_record(connection, principal, library, id).await? else {
+                return Ok(AcquisitionOutcome::Record(None));
+            };
+            let mut job =
+                Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
+            if job.request_cancel() {
+                let (phase, cancel) = match job.snapshot().state {
+                    JobState::Cancelled => (5, 0),
+                    JobState::Cancelling => (2, 0),
+                    JobState::Reconciling { cancel_requested } => (3, i64::from(cancel_requested)),
+                    _ => return Err(AcquisitionError::Integrity),
+                };
+                let changed = sqlx::query("UPDATE acquisition_jobs SET phase=?,cancel_requested=? WHERE id=? AND principal_id=? AND library_id=? AND attempts=?")
+                    .bind(phase).bind(cancel).bind(id.0).bind(principal.0 as i64).bind(library.0 as i64).bind(record.snapshot.attempts)
+                    .execute(connection).await?;
+                if changed.rows_affected() != 1 {
+                    return Err(AcquisitionError::Integrity);
+                }
+                record.snapshot = job.snapshot();
+            }
+            Ok(AcquisitionOutcome::Record(Some(record)))
+        }
+    }
+}
+
+async fn load_record(
+    connection: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    id: AcquisitionId,
+) -> Result<Option<AcquisitionRecord>, AcquisitionError> {
+    type Raw = (
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        Option<Vec<u8>>,
+    );
+    let row: Option<Raw> = sqlx::query_as("SELECT j.id,j.principal_id,j.library_id,j.max_bytes,j.max_attempts,j.attempts,j.phase,j.not_before,j.cancel_requested,j.created_at,CASE WHEN length(s.execution_incarnation)=16 THEN s.execution_incarnation END FROM acquisition_jobs AS j JOIN acquisition_state AS s ON s.id=j.state_id WHERE j.id=? AND j.principal_id=? AND j.library_id=?")
+        .bind(id.0).bind(principal.0 as i64).bind(library.0 as i64).fetch_optional(connection).await?;
+    row.map(
+        |(
+            id,
+            p,
+            l,
+            max_bytes,
+            max_attempts,
+            attempts,
+            phase,
+            due,
+            cancel,
+            created_at,
+            incarnation,
+        )| {
+            if p <= 0
+                || l <= 0
+                || max_bytes <= 0
+                || created_at < 0
+                || due < 0
+                || !(0..=1).contains(&cancel)
+                || (phase != 3 && cancel != 0)
+            {
+                return Err(AcquisitionError::Integrity);
+            }
+            let max_attempts = u32::try_from(max_attempts)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .filter(|value| value.get() <= 65535)
+                .ok_or(AcquisitionError::Integrity)?;
+            let attempts = u32::try_from(attempts).map_err(|_| AcquisitionError::Integrity)?;
+            let incarnation: [u8; 16] = incarnation
+                .ok_or(AcquisitionError::Integrity)?
+                .try_into()
+                .map_err(|_| AcquisitionError::Integrity)?;
+            let state = match phase {
+                0 => JobState::Ready { not_before: due },
+                1 => JobState::Running,
+                2 => JobState::Cancelling,
+                3 => JobState::Reconciling {
+                    cancel_requested: cancel == 1,
+                },
+                4 => JobState::Completed,
+                5 => JobState::Cancelled,
+                6 => JobState::Failed,
+                _ => return Err(AcquisitionError::Integrity),
+            };
+            let id = AcquisitionId::from_u64(
+                u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
+            )?;
+            let snapshot = Job::from_snapshot(JobSnapshot {
+                id: NonZeroU128::new(id.0 as u128).ok_or(AcquisitionError::Integrity)?,
+                incarnation: NonZeroU128::new(u128::from_be_bytes(incarnation))
+                    .ok_or(AcquisitionError::Integrity)?,
+                attempts,
+                max_attempts,
+                state,
+            })
+            .map_err(|_| AcquisitionError::Integrity)?
+            .snapshot();
+            Ok(AcquisitionRecord {
+                id,
+                principal: PrincipalId(p as u128),
+                library: LibraryId(l as u128),
+                max_bytes: max_bytes as u64,
+                snapshot,
+                created_at,
+            })
+        },
+    )
+    .transpose()
+}

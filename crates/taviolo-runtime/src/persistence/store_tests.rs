@@ -49,6 +49,63 @@ fn reacquire_after_cleanup(root: &Path) -> StateAuthority {
 }
 
 #[test]
+fn admitted_acquisition_outlives_a_dropped_caller_and_shutdown_drains_it() {
+    use crate::persistence::acquisitions::{AcquisitionKey, HttpAcquisitionRequest, SourceUri};
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(2).unwrap()).unwrap();
+    let client = owner.client();
+    let scope =
+        block_on(client.provision_local_scope(&ProvisioningKey::parse("source-owner").unwrap()))
+            .unwrap();
+    assert!(
+        block_on(client.grant_local_action(scope.principal, scope.library, Action::CreateJob))
+            .unwrap()
+    );
+    let release = pause(&client, ProbeMode::Close);
+    let key = AcquisitionKey::parse("abandoned-source").unwrap();
+    let source = || {
+        HttpAcquisitionRequest::new(
+            SourceUri::from_owned("https://fixture.invalid/SYNTHETIC-SOURCE".to_owned()).unwrap(),
+            100,
+            2,
+        )
+        .unwrap()
+    };
+    let mut accepted = Box::pin(client.admit_http_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        &key,
+        source(),
+        NonZeroU32::new(4).unwrap(),
+    ));
+    assert!(poll_once(accepted.as_mut()).is_pending());
+    drop(accepted);
+    let mut shutdown = Box::pin(owner.shutdown());
+    assert!(poll_once(shutdown.as_mut()).is_pending());
+    assert!(matches!(
+        StateAuthority::try_acquire(root.path()),
+        Err(OwnershipError::AlreadyOwned)
+    ));
+    release.send(()).unwrap();
+    block_on(shutdown).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(2).unwrap()).unwrap();
+    let replay = block_on(owner.client().admit_http_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        &key,
+        source(),
+        NonZeroU32::new(4).unwrap(),
+    ))
+    .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.record.snapshot.attempts, 0);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
 fn full_queue_drop_drains_abandoned_requests_then_releases() {
     let root = tempfile::tempdir().unwrap();
     prepare_database(root.path()).unwrap();

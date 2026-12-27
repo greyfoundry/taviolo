@@ -7,6 +7,8 @@ Taviolo's intended architecture is **one authoritative Rust modular monolith**, 
 
 The [runtime and worker coordination ADR](../decisions/runtime-and-coordination/) records the current Rust production choice, resource ownership and conditions for reconsidering a BEAM component.
 
+The [acquisition input storage ADR](../decisions/acquisition-input-storage/) records the implemented admission component's scoped encrypted inputs, single-writer transactions and key recovery boundary. Acquisition execution remains subsequent work.
+
 ## Four responsibility seams
 
 - **`taviolo-core`:** framework-independent domain types, invariants, authority, policy and application operations.

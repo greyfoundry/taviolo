@@ -9,6 +9,7 @@ const canonicalBase = settings.site ? `${settings.site}${settings.base}` : undef
 const routes = [
   "", "overview/", "status/", "architecture/", "developers/contributing/",
   "decisions/runtime-and-coordination/",
+  "decisions/acquisition-input-storage/",
   "documentation/authoring/", "documentation/deployment/",
   "documentation/versioning/", "documentation/api-references/",
 ];
