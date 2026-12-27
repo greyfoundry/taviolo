@@ -8,7 +8,7 @@ use crate::{
     persistence::{
         acquisitions::{
             AcquisitionCapacity, AcquisitionError, AcquisitionId, AcquisitionKey,
-            AcquisitionRecord, HttpAcquisitionRequest, SourceUri,
+            AcquisitionQueuePage, AcquisitionRecord, HttpAcquisitionRequest, SourceUri,
         },
         local_authority::{AuthorityError, ProvisionedScope},
         store::{RequestError, StoreError, StoreOwner},
@@ -462,6 +462,31 @@ pub fn inspect_http(
             .map_err(NativeContentError::Request)
     })
 }
+/// Lists bounded scoped metadata through the sole store owner, without source
+/// access or transfer side effects. See the store page's live cursor semantics.
+///
+/// # Errors
+/// Requires prepared current state, exclusive root ownership, the current
+/// download grant and acknowledged final owner shutdown.
+pub fn list_http_jobs(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    after: Option<AcquisitionId>,
+    limit: NonZeroU8,
+) -> Result<AcquisitionQueuePage, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().list_http_acquisitions(
+                scope.principal,
+                scope.library,
+                true,
+                after,
+                limit,
+            ))
+            .map_err(NativeContentError::Request)
+    })
+}
+
 /// Requests cancellation through the existing durable job policy.
 /// This acknowledges metadata only, not physical stop or released reservations.
 ///

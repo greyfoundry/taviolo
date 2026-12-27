@@ -40,6 +40,7 @@ const USAGE: &str = "usage:
   fetch-http reads one bounded source URL line from piped stdin only
   taviolo inspect-http --config <path> --principal <id> --library <id> --job <id>
   taviolo cancel-http --config <path> --principal <id> --library <id> --job <id>
+  taviolo list-http --config <path> --principal <id> --library <id> --after-job <0-or-id> --limit <1..255>
   taviolo verify-asset|read-asset --config <path> --principal <id> --library <id> --asset <id>
   taviolo recover-http-partials --config <path> --after-job <0-or-id> --limit <1..255>
   taviolo retry-http-partials --config <path> --after-job <0-or-id> --limit <1..255> --not-before <UTC-seconds>

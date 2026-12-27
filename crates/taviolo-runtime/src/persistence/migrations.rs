@@ -95,6 +95,13 @@ pub(super) fn embedded() -> Vec<Migration> {
             SqlStr::from_static(include_str!("../../migrations/0011_source_cooldowns.sql")),
             false,
         ),
+        Migration::new(
+            12,
+            "scoped queue index".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(include_str!("../../migrations/0012_scoped_queue_index.sql")),
+            false,
+        ),
     ]
 }
 
@@ -493,7 +500,7 @@ mod tests {
                 rows
             })
         };
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         {
             let authority = StateAuthority::try_acquire(root.path()).unwrap();
             block_on(async {
@@ -511,7 +518,7 @@ mod tests {
                         .fetch_all(&mut c)
                         .await
                         .unwrap();
-                assert_eq!(versions, (1..=11).collect::<Vec<_>>());
+                assert_eq!(versions, (1..=12).collect::<Vec<_>>());
                 c.close().await.unwrap();
             });
         }
@@ -601,7 +608,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let identity = embedded()[0].clone();
         prepare_with(root.path(), vec![identity.clone()]).unwrap();
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -630,7 +637,7 @@ mod tests {
             prepare_with(root.path(), vec![identity]),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
     }
 
     #[test]
@@ -643,7 +650,7 @@ mod tests {
                 .schema_version,
             2
         );
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(matches!(
             prepare_with(root.path(), old_history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(3)))
@@ -678,7 +685,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -715,7 +722,7 @@ mod tests {
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 11);
+        assert_eq!(history.len(), 12);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
@@ -727,6 +734,7 @@ mod tests {
         assert_eq!(history[8].version, 9);
         assert_eq!(history[9].version, 10);
         assert_eq!(history[10].version, 11);
+        assert_eq!(history[11].version, 12);
         assert!(
             history
                 .iter()
@@ -769,7 +777,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -895,7 +903,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1130,7 +1138,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1219,7 +1227,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(!root.path().join("acquisition.key").exists());
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -1373,7 +1381,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1490,7 +1498,7 @@ mod tests {
         drop(guard);
         let key =
             zeroize::Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1515,6 +1523,75 @@ mod tests {
             prepare_with(root.path(), history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(10)))
         ));
+    }
+
+    #[test]
+    fn queue_index_upgrade_preserves_prior_native_content_and_rolls_back_failed_ddl() {
+        let root = tempfile::tempdir().unwrap();
+        let fixture = native_v10_fixture(root.path());
+        let prior = embedded()[..11].to_vec();
+        assert_eq!(
+            prepare_with(root.path(), prior.clone())
+                .unwrap()
+                .schema_version,
+            11
+        );
+        async fn observation(root: &std::path::Path) -> serde_json::Value {
+            let authority = StateAuthority::try_acquire(root).unwrap();
+            let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(authority.root().join("state.sqlite3"))
+                .read_only(true)
+                .connect()
+                .await
+                .unwrap();
+            let records = v10_records(&mut connection).await;
+            let ledger: Vec<(i64,String,String,bool,String,i64)> = sqlx::query_as(
+                "SELECT version,description,CAST(installed_on AS TEXT),success,hex(checksum),execution_time FROM _sqlx_migrations WHERE version<=11 ORDER BY version")
+                .fetch_all(&mut connection).await.unwrap();
+            let schema: Vec<(String,String,String)> = sqlx::query_as(
+                "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name<>'acquisition_jobs_scope_id' ORDER BY type,name")
+                .fetch_all(&mut connection).await.unwrap();
+            connection.close().await.unwrap();
+            serde_json::json!({"records":records,"ledger":ledger,"schema":schema})
+        }
+        let before = block_on(observation(root.path()));
+        let mut failing = prior.clone();
+        failing.push(migration(12,
+            "CREATE INDEX acquisition_jobs_scope_id ON acquisition_jobs(principal_id,library_id,id);
+             INSERT INTO missing_queue_upgrade_fixture VALUES(1);"));
+        assert!(matches!(
+            prepare_with(root.path(), failing),
+            Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
+                _,
+                12
+            )))
+        ));
+        assert_eq!(block_on(observation(root.path())), before);
+        // The failed index and ledger append must both be absent, so retrying
+        // the actual migration can create the same index and succeed.
+        assert_eq!(
+            prepare_with(root.path(), prior.clone())
+                .unwrap()
+                .schema_version,
+            11
+        );
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
+        assert_eq!(block_on(observation(root.path())), before);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
+        assert_eq!(block_on(observation(root.path())), before);
+        assert!(matches!(
+            prepare_with(root.path(), prior),
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(12)))
+        ));
+        for (name, value) in fixture["files"].as_object().unwrap() {
+            if name != "state.sqlite3" {
+                assert!(
+                    std::fs::read(root.path().join(name)).unwrap()
+                        == fixture_bytes(value.as_str().unwrap())
+                );
+            }
+        }
+        assert_eq!(block_on(observation(root.path())), before);
     }
 
     #[test]
@@ -1553,7 +1630,7 @@ mod tests {
             prepare_with(root.path(), changed),
             Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 12);
     }
 
     #[test]
@@ -1561,7 +1638,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut history = embedded();
         history.push(migration(
-            12,
+            13,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
         ));
         prepare_with(root.path(), history.clone()).unwrap();
@@ -1596,7 +1673,7 @@ mod tests {
                     .fetch_all(&mut connection)
                     .await
                     .unwrap();
-            assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+            assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
             connection.close().await.unwrap();
         });
     }
@@ -1606,7 +1683,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut failing = embedded();
         failing.push(migration(
-            12,
+            13,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
              INSERT INTO fixture VALUES (1);
              INSERT INTO absent_fixture VALUES (1);",
@@ -1615,7 +1692,7 @@ mod tests {
             prepare_with(root.path(), failing),
             Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
                 _,
-                12
+                13
             )))
         ));
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
@@ -1627,12 +1704,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 11);
+            assert_eq!(rows, 12);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
@@ -1644,16 +1721,16 @@ mod tests {
         drop(authority);
         let mut corrected = embedded();
         corrected.push(migration(
-            12,
+            13,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
         ));
         assert_eq!(
             prepare_with(root.path(), corrected).unwrap().schema_version,
-            12
+            13
         );
         assert!(matches!(
             prepare_database(root.path()),
-            Err(DatabaseError::Migration(MigrateError::VersionMissing(12)))
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(13)))
         ));
         let _next = StateAuthority::try_acquire(root.path()).unwrap();
     }
