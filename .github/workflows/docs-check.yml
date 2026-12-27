@@ -45,3 +45,11 @@ jobs:
         run: pnpm --dir docs exec playwright install --with-deps chromium
       - name: Verify static links, search, navigation, accessibility and privacy
         run: pnpm --dir docs test:browser
+      - name: Build the legacy root-base artifact
+        env:
+          DOCS_SITE: https://greyfoundry.github.io
+        run: pnpm --dir docs build
+      - name: Verify the legacy root base with pinned Chromium
+        env:
+          DOCS_SITE: https://greyfoundry.github.io
+        run: pnpm --dir docs test:browser

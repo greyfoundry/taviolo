@@ -48,7 +48,7 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 11 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
+Database version 12 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
 
 ## Immutable local profile revisions
 

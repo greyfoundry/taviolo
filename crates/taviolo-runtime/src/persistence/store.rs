@@ -7,7 +7,8 @@
 use super::acquisitions::storage::{ContentOperation, ContentOutcome};
 use super::acquisitions::{
     self, AcquisitionAdmission, AcquisitionError, AcquisitionId, AcquisitionKey,
-    AcquisitionOperation, AcquisitionOutcome, AcquisitionRecord, HttpAcquisitionRequest,
+    AcquisitionOperation, AcquisitionOutcome, AcquisitionQueuePage, AcquisitionRecord,
+    HttpAcquisitionRequest,
 };
 use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
@@ -21,7 +22,7 @@ use crate::content::ContentError;
 use crate::credentials::sessions::{SessionError, SessionOperation, SessionOutcome};
 use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
 use std::fmt;
-use std::num::{NonZeroU16, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -553,6 +554,39 @@ impl StoreClient {
             .await?
         {
             AcquisitionOutcome::Record(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    /// Observes bounded ascending-ID metadata under the current own-scope grant.
+    /// No input key is opened and no job or content is changed. A cursor is a
+    /// local position, not an authorization credential or multi-page snapshot.
+    ///
+    /// # Errors
+    /// Current operator permission and CreateJob grant, intact query state and
+    /// a live owner are required. Per-record integrity failures are blocked entries.
+    pub async fn list_http_acquisitions(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        after: Option<AcquisitionId>,
+        limit: NonZeroU8,
+    ) -> Result<AcquisitionQueuePage, RequestError<AcquisitionError>> {
+        if !acquisitions::valid_scope(principal, library, operator_permits) {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::List {
+                principal,
+                library,
+                operator_permits,
+                after,
+                limit,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Page(page) => Ok(page),
             _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
         }
     }
