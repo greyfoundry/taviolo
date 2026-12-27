@@ -10,6 +10,7 @@ Prepare state and provision a local scope using the commands below. Then explici
 taviolo grant-local-download --config operator.json --principal 1 --library 1
 taviolo fetch-http --config operator.json --principal 1 --library 1 --request-key download-1 --max-bytes 104857600 --max-temp-bytes 1073741824
 taviolo inspect-http --config operator.json --principal 1 --library 1 --job 1
+taviolo cancel-http --config operator.json --principal 1 --library 1 --job 1
 taviolo verify-asset --config operator.json --principal 1 --library 1 --asset 1
 taviolo read-asset --config operator.json --principal 1 --library 1 --asset 1
 taviolo recover-http-partials --config operator.json --after-job 0 --limit 32
@@ -25,6 +26,8 @@ taviolo revoke-local-download --config operator.json --principal 1 --library 1
 Supply exactly one UTF-8 HTTP(S) URL through **piped stdin** to `fetch-http`, optionally ending in LF or CRLF. Terminal URL input is refused; the bound is 8192 bytes before the line ending. Avoid source URLs in shell history, arguments or shared logs. Supply piped stdout to `read-asset`; check its exit status and stage output if you need atomic export. Reads pre-verify and stream bounded chunks with final verification; output/storage failure can still leave partial stdout. No downloaded content is executed.
 
 Fetch prints/flushes a safe job ID before transfer and claims only it. Repeat the same scope/key/URL/file limit after lost output. A completed replay verifies its stored asset offline and returns the original metadata without connecting; changed input conflicts. Active/reconciling/failed/cancelled jobs require explicit recovery. Errors preserve partials and reservations, never silently delete or redownload them. Asset output contains ID, byte length and SHA-256; diagnostics omit source/pin/root/raw I/O.
+
+`cancel-http` requests the existing durable cancellation policy for exactly one own-scope job, using the current download grant. A queued job becomes cancelled, an active attempt records cancellation, and terminal outcomes remain unchanged. The command reports the observed state after acknowledged store closure. It starts no source and requires no source key; it confirms neither physical stop nor release of slots, bytes or retained partials. Inspect and reconcile retained work explicitly. Repeating the same job after lost output is safe. A separate command cannot bypass an active store owner; use the running command's interrupt mechanism when it owns the root.
 
 `--max-bytes` bounds file bytes. `--max-temp-bytes` admits active plus retained maximum reservations, including small retained files charged at their conservative maximum. These are logical ceilings, not free-space or OS quotas. A fetch uses one native context within every nonzero bootstrap parallelism ceiling and makes one attempt. Relevant HTTP feedback persists a cooldown; it does not automatically retry or schedule another attempt.
 

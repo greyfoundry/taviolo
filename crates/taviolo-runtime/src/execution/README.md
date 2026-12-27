@@ -28,6 +28,8 @@ Startup failure admits no work. A worker panic, corrupt/duplicate completion or 
 
 ## Recovery and verification
 
+The blocking native `cancel_http` helper composes the existing scoped durable cancellation operation and acknowledged store shutdown. It returns the actual job state without opening a source or native writer. Cancellation is a metadata request, not physical-stop evidence or permission to release reservations or remove partials. Current download grants still apply; source-key loss does not prevent the request. See the [native CLI commands](../../../taviolo/README.md#native-content-commands).
+
 The native operator helpers retain `recover_http_partials` as terminal Fail retirement, add `retry_http_partials` for explicit nonnegative UTC eligibility, and expose `recover_prepared_assets` through the existing content authority. Batches remain bounded by cursor/limit. Retry checks current original grants and core cancellation/attempt limits; prepared recovery verifies prior effects without starting a source. Neither creates a second scheduler or deletes partials. See the [CLI recovery commands](../../../taviolo/README.md#native-content-commands) for output-loss, immutable retirement and operator boundaries.
 
 `list_retained_partials` and `cleanup_retained_partial` use the same owned-store lifecycle for bounded retirement inspection and one explicitly selected native cleanup. They accept canonical stage IDs, restore no source credentials and delegate eligibility and physical effects to the existing content authority. Historical cleanup confirmation is replayable; it is not a measurement of reclaimed disk space.

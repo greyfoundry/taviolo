@@ -24,6 +24,7 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "revoke-local-download"
                 | "fetch-http"
                 | "inspect-http"
+                | "cancel-http"
                 | "verify-asset"
                 | "read-asset"
                 | "recover-http-partials"
@@ -379,14 +380,26 @@ pub(super) fn execute(
                 .map_err(Failure::Content)?;
             asset_line(output, asset, "available")
         }
-        (Some("inspect-http"), [flag, id]) if flag == "--job" => {
+        (Some("inspect-http" | "cancel-http"), [flag, id]) if flag == "--job" => {
             let id = AcquisitionId::from_u64(number(id)?)
                 .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
             let config =
                 BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
-            let record = native::inspect_http(&config, scope, id)
-                .map_err(Failure::Content)?
-                .ok_or(Failure::Content(NativeContentError::NotFound))?;
+            let record = if command == "cancel-http" {
+                native::cancel_http(&config, scope, id)
+            } else {
+                native::inspect_http(&config, scope, id)
+            }
+            .map_err(Failure::Content)?
+            .ok_or(Failure::Content(NativeContentError::NotFound))?;
+            if command == "cancel-http" {
+                return writeln!(
+                    output,
+                    "HTTP cancellation: job {}, state {:?}, attempts {}; physical stop not confirmed",
+                    record.id.get(), record.snapshot.state, record.snapshot.attempts
+                )
+                .map_err(|_| Failure::Content(NativeContentError::Output));
+            }
             writeln!(
                 output,
                 "HTTP job: {}, state {:?}, attempts {}",
@@ -540,6 +553,147 @@ mod tests {
         ];
         result.extend(tail.iter().map(OsString::from));
         result
+    }
+    #[test]
+    fn cancellation_grammar_and_ids_precede_configuration_and_input() {
+        for id in [
+            "0",
+            "01",
+            "-1",
+            "+1",
+            "1\n",
+            "9223372036854775808",
+            "18446744073709551616",
+        ] {
+            assert!(matches!(
+                execute(
+                    &args("cancel-http", &["--job", id]),
+                    &mut Vec::new(),
+                    NeverRead,
+                    true,
+                    true
+                ),
+                Err(Failure::Content(NativeContentError::InvalidInput))
+            ));
+        }
+        for tail in [
+            &[][..],
+            &["--job"],
+            &["--asset", "1"],
+            &["--job", "1", "extra"],
+        ] {
+            assert!(matches!(
+                execute(
+                    &args("cancel-http", tail),
+                    &mut Vec::new(),
+                    NeverRead,
+                    true,
+                    true
+                ),
+                Err(Failure::Usage)
+            ));
+        }
+        for id in ["1", "9223372036854775807"] {
+            assert!(matches!(
+                execute(
+                    &args("cancel-http", &["--job", id]),
+                    &mut Vec::new(),
+                    NeverRead,
+                    true,
+                    true
+                ),
+                Err(Failure::Configuration(_))
+            ));
+        }
+    }
+    #[test]
+    fn cancellation_output_loss_preserves_the_commit_and_allows_same_job_replay() {
+        use std::num::{NonZeroU16, NonZeroU32};
+        use taviolo_runtime::persistence::{
+            acquisitions::HttpAcquisitionRequest,
+            local_authority::{ProvisioningKey, provision_local_scope},
+            store::StoreOwner,
+        };
+        struct RejectOutput;
+        impl Write for RejectOutput {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("synthetic output failure"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let config_path = directory.path().join("operator.json");
+        let root = directory.path().join("state");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            &config_path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version":1,"state_root":root,"max_parallelism":1,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let config = BootstrapConfig::from_file(&config_path).unwrap();
+        let scope = provision_local_scope(&root, &ProvisioningKey::parse("cancel-output").unwrap())
+            .unwrap();
+        native::set_download_grant(&config, scope, true).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let owner = StoreOwner::open(&root, NonZeroU16::new(8).unwrap()).unwrap();
+        let job = runtime.block_on(async {
+            let record = owner
+                .client()
+                .admit_http_acquisition(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &AcquisitionKey::parse("output-job").unwrap(),
+                    HttpAcquisitionRequest::new(
+                        SourceUri::from_owned("https://fixture.invalid/no-network".into()).unwrap(),
+                        256,
+                        3,
+                    )
+                    .unwrap(),
+                    NonZeroU32::new(4).unwrap(),
+                )
+                .await
+                .unwrap()
+                .record;
+            owner.shutdown().await.unwrap();
+            record.id
+        });
+        let arguments: Vec<OsString> = vec![
+            "cancel-http".into(),
+            "--config".into(),
+            config_path.as_os_str().to_owned(),
+            "--principal".into(),
+            scope.principal.0.to_string().into(),
+            "--library".into(),
+            scope.library.0.to_string().into(),
+            "--job".into(),
+            job.get().to_string().into(),
+        ];
+        assert!(matches!(
+            execute(&arguments, &mut RejectOutput, NeverRead, true, true),
+            Err(Failure::Content(NativeContentError::Output))
+        ));
+        let committed = native::inspect_http(&config, scope, job).unwrap().unwrap();
+        assert_eq!(format!("{:?}", committed.snapshot.state), "Cancelled");
+        assert_eq!(committed.snapshot.attempts, 0);
+        let mut output = Vec::new();
+        assert!(execute(&arguments, &mut output, NeverRead, true, true).is_ok());
+        assert_eq!(
+            native::inspect_http(&config, scope, job).unwrap(),
+            Some(committed)
+        );
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .contains("state Cancelled, attempts 0")
+        );
     }
     #[test]
     fn cleanup_selectors_and_grammar_fail_before_config_or_input() {
