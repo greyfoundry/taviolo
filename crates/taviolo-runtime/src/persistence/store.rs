@@ -485,7 +485,7 @@ impl StoreClient {
         }))
     }
 
-    async fn acquisition(
+    pub(in crate::persistence) async fn acquisition(
         &self,
         operation: AcquisitionOperation,
     ) -> Result<AcquisitionOutcome, RequestError<AcquisitionError>> {

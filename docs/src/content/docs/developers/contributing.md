@@ -104,7 +104,7 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 13 is independent of bootstrap JSON version 1. Migration12 adds a scoped job-ID index; migration13 adds one immutable profile revision identity with legacy and sparse payloads. Earlier migrations and legacy records remain unchanged. Prepare state explicitly before using the current binary. Older manifests refuse the upgraded store; an older binary requires a consistent pre-upgrade backup, not an in-place downgrade.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 14 is independent of bootstrap JSON version 1. Migration12 adds a scoped job-ID index; migration13 adds one immutable profile revision identity with legacy and sparse payloads. Migration14 adds immutable scoped discovery-cycle/item charges coupled to the existing HTTP intent transaction. Earlier migrations and legacy records remain unchanged. Prepare state explicitly before using the current binary. Older manifests refuse the upgraded store; an older binary requires a consistent pre-upgrade backup, not an in-place downgrade.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
@@ -138,7 +138,13 @@ taviolo revise-behavior-profile --config operator.json --library 1 --profile-key
 taviolo explain-behavior-profile --config operator.json --library 1 --profile-key child --revision 1
 ```
 
-Use actual provisioned IDs and an existing exact parent. Profile schema2, database format13 and bootstrap JSON schema1 are independent. Prepare explicitly before using the current binary; older manifests refuse the upgraded database. No in-place downgrade, generic restore or untrusted-host enforcement is certified by these tests.
+Use actual provisioned IDs and an existing exact parent. Profile schema2, database format14 and bootstrap JSON schema1 are independent. Prepare explicitly before using the current binary; older manifests refuse the upgraded database. No in-place downgrade, generic restore or untrusted-host enforcement is certified by these tests.
+
+### Logical-item cycle SDK
+
+The trusted local StoreClient can open/replay an immutable scoped cycle limit, inspect/close that cycle and atomically admit one logical item with its ordinary HTTP intent/input and one charge. Six new items with limit4 admit four. Exact original item/input replay remains recoverable after capacity, closure or owner restart; current grants still apply. Closing, cancellation, failure and unknown execution do not refund a charge. Reused manual/other-cycle job keys cannot manufacture a new item receipt.
+
+The native tests cover current scope, original-input conflicts, lost waiters, failed/ignored writes, actual job/input/count rollback and coupled immutable SQLite constraints. The genuine historical fixture verifies all earlier table/ledger/sequence and file preservation through13-to14, rollback, idempotence and old-manifest refusal. These are SDK operations; cycle CLI/wire resources, source discovery/aliases/cursors, backfill, interval/calendar/catch-up and effective profile-plan composition remain integration work. See the [cycle contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/README.md#logical-item-discovery-cycles).
 
 ## Documentation development
 

@@ -48,7 +48,7 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 13 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
+Database version 14 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
 
 ## Immutable local profile revisions
 
@@ -85,3 +85,7 @@ The [acquisition component](acquisitions/README.md) persists scoped requests, en
 Migration8 adds storage identities, immutable blobs, verified locations, library assets, durable stage plans and bound acquisition results. A successful native result transaction inserts one logical asset, records its location/result, completes the exact core attempt and releases its reservations together. Physical publication precedes that transaction; an interrupted or uncertain result is reconciled by verifying actual bytes against the original prepared plan. SQL transactions do not make filesystem operations atomic.
 
 Migration9 tracks immutable stopped-attempt receipts and conservative retained temporary-byte charges. [Partial reconciliation](../content/README.md#stopped-partials-and-explicit-retry) owns native exclusion and explicit retry; persistence never accepts a public caller-supplied stopped/success flag. Active slots are released by the exact transaction, while retained bytes remain in the claim ceiling. Migration10 adds immutable explicit cleanup intents and confirmations. Native namespace-removal proof releases the matching retained charge once; startup accounting sums receipts without confirmations. General storage quota policy remains separate work.
+
+## Logical-item discovery cycles
+
+The [acquisition component](acquisitions/README.md#logical-item-discovery-cycles) provides typed StoreClient cycle operations. One immediate transaction, existing owner and ordinary HTTP input path bind a stable scoped logical item to its original job and one pure-core budget charge. Metadata reads require current grants but need no source key. Admission/replay still validates the original source input and current permission. No second scheduler, connection or authority is added.

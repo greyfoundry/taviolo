@@ -1,0 +1,499 @@
+//! Scoped logical-item charges through the existing acquisition transaction.
+
+use super::{
+    AcquisitionError, AcquisitionId, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome,
+    AcquisitionRecord, HttpAcquisitionRequest, HttpAdmission, SourceRuntime, admit_owned,
+    authorize, load_record, valid_scope,
+};
+use crate::persistence::store::{RequestError, StoreClient};
+use sqlx::SqliteConnection;
+use std::{
+    fmt,
+    num::{NonZeroU32, NonZeroU128},
+};
+use taviolo_core::{
+    security::{LibraryId, PrincipalId},
+    subscriptions::{CycleBudget, CycleBudgetError, CycleBudgetSnapshot},
+};
+
+/// Scoped retry identity for one cycle, not a source identity or credential.
+#[derive(Clone)]
+pub struct DiscoveryCycleKey(String);
+impl DiscoveryCycleKey {
+    /// # Errors
+    /// Accepts the same bounded case-sensitive ASCII grammar as request keys.
+    pub fn parse(value: &str) -> Result<Self, AcquisitionError> {
+        AcquisitionKey::parse(value).map(|key| Self(key.0))
+    }
+}
+impl fmt::Debug for DiscoveryCycleKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DiscoveryCycleKey([REDACTED])")
+    }
+}
+/// Adapter-established logical-item identity within one cycle, not a URL.
+#[derive(Clone)]
+pub struct DiscoveryItemKey(String);
+impl DiscoveryItemKey {
+    /// # Errors
+    /// Accepts 1..64 ASCII letters, digits, dot, underscore and hyphen.
+    pub fn parse(value: &str) -> Result<Self, AcquisitionError> {
+        AcquisitionKey::parse(value).map(|key| Self(key.0))
+    }
+}
+impl fmt::Debug for DiscoveryItemKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DiscoveryItemKey([REDACTED])")
+    }
+}
+/// Positive database-local cycle handle; no authenticated wire meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryCycleId(i64);
+impl DiscoveryCycleId {
+    /// # Errors
+    /// Rejects zero and values outside the positive SQLite handle domain.
+    pub fn from_u64(value: u64) -> Result<Self, AcquisitionError> {
+        i64::try_from(value)
+            .ok()
+            .filter(|n| *n > 0)
+            .map(Self)
+            .ok_or(AcquisitionError::InvalidId)
+    }
+    #[must_use]
+    pub fn get(self) -> u64 {
+        self.0 as u64
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryCycleRecord {
+    pub id: DiscoveryCycleId,
+    pub principal: PrincipalId,
+    pub library: LibraryId,
+    pub item_limit: NonZeroU32,
+    pub admitted: u32,
+    pub closed: bool,
+    pub created_at: i64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryCycleOpened {
+    pub cycle: DiscoveryCycleRecord,
+    pub replayed: bool,
+}
+/// One complete intent; Debug preserves source/key redaction.
+#[derive(Debug)]
+pub struct DiscoveryHttpItem {
+    pub cycle: DiscoveryCycleId,
+    pub item_key: DiscoveryItemKey,
+    pub request_key: AcquisitionKey,
+    pub request: HttpAcquisitionRequest,
+}
+/// Original job/ordinal with the cycle's current observed count and closure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryItemAdmission {
+    pub cycle: DiscoveryCycleRecord,
+    pub ordinal: NonZeroU32,
+    pub record: AcquisitionRecord,
+    pub replayed: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::persistence) struct Scope {
+    principal: PrincipalId,
+    library: LibraryId,
+    permits: bool,
+}
+impl Scope {
+    fn new(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+    ) -> Result<Self, RequestError<AcquisitionError>> {
+        if !valid_scope(principal, library, permits) {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        Ok(Self {
+            principal,
+            library,
+            permits,
+        })
+    }
+}
+pub(in crate::persistence) enum CycleOperation {
+    Open {
+        scope: Scope,
+        key: DiscoveryCycleKey,
+        limit: NonZeroU32,
+    },
+    Inspect {
+        scope: Scope,
+        id: DiscoveryCycleId,
+    },
+    Close {
+        scope: Scope,
+        id: DiscoveryCycleId,
+    },
+    Admit {
+        scope: Scope,
+        item: DiscoveryHttpItem,
+        max_pending: NonZeroU32,
+    },
+}
+pub(in crate::persistence) enum CycleOutcome {
+    Opened(DiscoveryCycleOpened),
+    Record(Option<DiscoveryCycleRecord>),
+    Closed(DiscoveryCycleRecord),
+    Admitted(DiscoveryItemAdmission),
+}
+
+impl StoreClient {
+    /// Opens/replays one scoped cycle with a frozen logical-item limit.
+    ///
+    /// # Errors
+    /// Requires current CreateJob grant/operator permission; a changed limit
+    /// conflicts. Lost output is recovered with the same key and limit.
+    pub async fn open_discovery_cycle(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        key: &DiscoveryCycleKey,
+        limit: NonZeroU32,
+    ) -> Result<DiscoveryCycleOpened, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        match self
+            .acquisition(AcquisitionOperation::Cycle(CycleOperation::Open {
+                scope,
+                key: key.clone(),
+                limit,
+            }))
+            .await?
+        {
+            AcquisitionOutcome::Cycle(CycleOutcome::Opened(value)) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    /// Reads own-scope cycle metadata without reading source material.
+    ///
+    /// # Errors
+    /// Requires the current grant/operator permission and valid stored state.
+    pub async fn inspect_discovery_cycle(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: DiscoveryCycleId,
+    ) -> Result<Option<DiscoveryCycleRecord>, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        match self
+            .acquisition(AcquisitionOperation::Cycle(CycleOperation::Inspect {
+                scope,
+                id,
+            }))
+            .await?
+        {
+            AcquisitionOutcome::Cycle(CycleOutcome::Record(value)) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    /// Closes new item admission idempotently; does not cancel jobs or refund.
+    ///
+    /// # Errors
+    /// Requires current permission and an exact own-scope cycle. Unknown output
+    /// may follow commit; retrying the same cycle does not reopen it.
+    pub async fn close_discovery_cycle(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: DiscoveryCycleId,
+    ) -> Result<DiscoveryCycleRecord, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        match self
+            .acquisition(AcquisitionOperation::Cycle(CycleOperation::Close {
+                scope,
+                id,
+            }))
+            .await?
+        {
+            AcquisitionOutcome::Cycle(CycleOutcome::Closed(value)) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    /// Commits one logical item, HTTP intent/input and cycle charge together.
+    /// Exact original item/input replay precedes closure/budget/pending checks.
+    /// Starts no transfer; the adapter owns stable logical-item identities.
+    ///
+    /// # Errors
+    /// Current grant/operator policy still apply to replay. Changed input,
+    /// reused job keys, full/closed cycles or queue pressure never charge.
+    pub async fn admit_discovery_http_item(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        item: DiscoveryHttpItem,
+        max_pending: NonZeroU32,
+    ) -> Result<DiscoveryItemAdmission, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        match self
+            .acquisition(AcquisitionOperation::Cycle(CycleOperation::Admit {
+                scope,
+                item,
+                max_pending,
+            }))
+            .await?
+        {
+            AcquisitionOutcome::Cycle(CycleOutcome::Admitted(value)) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+}
+
+fn budget(record: DiscoveryCycleRecord) -> Result<CycleBudget, AcquisitionError> {
+    CycleBudget::from_snapshot(CycleBudgetSnapshot {
+        cycle: NonZeroU128::new(record.id.0 as u128).ok_or(AcquisitionError::Integrity)?,
+        limit: record.item_limit,
+        admitted: record.admitted,
+        closed: record.closed,
+    })
+    .map_err(|_| AcquisitionError::Integrity)
+}
+async fn read(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    id: DiscoveryCycleId,
+) -> Result<Option<DiscoveryCycleRecord>, AcquisitionError> {
+    let raw:Option<(i64,i64,i64,i64)>=sqlx::query_as("SELECT item_limit,admitted,closed,created_at FROM discovery_cycles WHERE id=? AND principal_id=? AND library_id=?")
+        .bind(id.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(c).await?;
+    raw.map(|(limit, admitted, closed, created_at)| {
+        let item_limit = u32::try_from(limit)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(AcquisitionError::Integrity)?;
+        let admitted = u32::try_from(admitted).map_err(|_| AcquisitionError::Integrity)?;
+        if !(0..=1).contains(&closed) || created_at < 0 {
+            return Err(AcquisitionError::Integrity);
+        }
+        let record = DiscoveryCycleRecord {
+            id,
+            principal: scope.principal,
+            library: scope.library,
+            item_limit,
+            admitted,
+            closed: closed == 1,
+            created_at,
+        };
+        budget(record)?;
+        Ok(record)
+    })
+    .transpose()
+}
+async fn read_item(
+    c: &mut SqliteConnection,
+    cycle: DiscoveryCycleId,
+    key: &DiscoveryItemKey,
+) -> Result<Option<(NonZeroU32, AcquisitionId)>, AcquisitionError> {
+    let raw: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT ordinal,job_id FROM discovery_cycle_items WHERE cycle_id=? AND item_key=?",
+    )
+    .bind(cycle.0)
+    .bind(&key.0)
+    .fetch_optional(c)
+    .await?;
+    raw.map(|(ordinal, id)| {
+        let ordinal = u32::try_from(ordinal)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(AcquisitionError::Integrity)?;
+        let id = u64::try_from(id)
+            .ok()
+            .and_then(|n| AcquisitionId::from_u64(n).ok())
+            .ok_or(AcquisitionError::Integrity)?;
+        Ok((ordinal, id))
+    })
+    .transpose()
+}
+
+pub(super) async fn apply(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    operation: CycleOperation,
+) -> Result<CycleOutcome, AcquisitionError> {
+    let scope = match &operation {
+        CycleOperation::Open { scope, .. }
+        | CycleOperation::Inspect { scope, .. }
+        | CycleOperation::Close { scope, .. }
+        | CycleOperation::Admit { scope, .. } => *scope,
+    };
+    authorize(c, scope.principal, scope.library, scope.permits).await?;
+    match operation {
+        CycleOperation::Open { key, limit, .. } => {
+            let existing:Option<i64>=sqlx::query_scalar("SELECT id FROM discovery_cycles WHERE principal_id=? AND library_id=? AND cycle_key=?").bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(&key.0).fetch_optional(&mut *c).await?;
+            if let Some(id) = existing {
+                let id = DiscoveryCycleId::from_u64(
+                    u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
+                )?;
+                let cycle = read(c, scope, id)
+                    .await?
+                    .ok_or(AcquisitionError::Integrity)?;
+                if cycle.item_limit != limit {
+                    return Err(AcquisitionError::CycleConflict);
+                }
+                return Ok(CycleOutcome::Opened(DiscoveryCycleOpened {
+                    cycle,
+                    replayed: true,
+                }));
+            }
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            if now < 0 {
+                return Err(AcquisitionError::Clock);
+            }
+            let id:Option<i64>=sqlx::query_scalar("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) VALUES(?,?,?,?,?) RETURNING id").bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(&key.0).bind(i64::from(limit.get())).bind(now).fetch_optional(&mut *c).await?;
+            let id = DiscoveryCycleId::from_u64(
+                u64::try_from(id.ok_or(AcquisitionError::Integrity)?)
+                    .map_err(|_| AcquisitionError::Integrity)?,
+            )?;
+            let cycle = read(c, scope, id)
+                .await?
+                .ok_or(AcquisitionError::Integrity)?;
+            if cycle.item_limit != limit
+                || cycle.admitted != 0
+                || cycle.closed
+                || cycle.created_at != now
+            {
+                return Err(AcquisitionError::Integrity);
+            }
+            Ok(CycleOutcome::Opened(DiscoveryCycleOpened {
+                cycle,
+                replayed: false,
+            }))
+        }
+        CycleOperation::Inspect { id, .. } => read(c, scope, id).await.map(CycleOutcome::Record),
+        CycleOperation::Close { id, .. } => {
+            let mut cycle = read(c, scope, id)
+                .await?
+                .ok_or(AcquisitionError::CycleNotFound)?;
+            if cycle.closed {
+                return Ok(CycleOutcome::Closed(cycle));
+            }
+            let changed=sqlx::query("UPDATE discovery_cycles SET closed=1 WHERE id=? AND principal_id=? AND library_id=? AND closed=0").bind(id.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).execute(&mut *c).await?;
+            if changed.rows_affected() != 1 {
+                return Err(AcquisitionError::Integrity);
+            }
+            cycle.closed = true;
+            if read(c, scope, id).await? != Some(cycle) {
+                return Err(AcquisitionError::Integrity);
+            }
+            Ok(CycleOutcome::Closed(cycle))
+        }
+        CycleOperation::Admit {
+            item, max_pending, ..
+        } => admit(c, runtime, scope, item, max_pending)
+            .await
+            .map(CycleOutcome::Admitted),
+    }
+}
+
+async fn admit(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    item: DiscoveryHttpItem,
+    max_pending: NonZeroU32,
+) -> Result<DiscoveryItemAdmission, AcquisitionError> {
+    let DiscoveryHttpItem {
+        cycle: id,
+        item_key,
+        request_key,
+        request,
+    } = item;
+    let cycle = read(c, scope, id)
+        .await?
+        .ok_or(AcquisitionError::CycleNotFound)?;
+    if let Some((ordinal, job)) = read_item(c, id, &item_key).await? {
+        let policy = budget(cycle)?;
+        let receipt = taviolo_core::subscriptions::CycleAdmissionReceipt {
+            cycle: policy.snapshot().cycle,
+            ordinal,
+        };
+        policy
+            .replay(receipt)
+            .map_err(|_| AcquisitionError::Integrity)?;
+        let stored_key:Option<String>=sqlx::query_scalar("SELECT request_key FROM acquisition_jobs WHERE id=? AND principal_id=? AND library_id=?").bind(job.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
+        if stored_key.as_deref() != Some(request_key.0.as_str()) {
+            return Err(AcquisitionError::CycleConflict);
+        }
+        let original = admit_owned(
+            c,
+            runtime,
+            HttpAdmission {
+                principal: scope.principal,
+                library: scope.library,
+                operator_permits: scope.permits,
+                key: request_key,
+                request,
+                max_pending,
+            },
+        )
+        .await?;
+        if !original.replayed || original.record.id != job {
+            return Err(AcquisitionError::Integrity);
+        }
+        return Ok(DiscoveryItemAdmission {
+            cycle,
+            ordinal,
+            record: original.record,
+            replayed: true,
+        });
+    }
+    let mut policy = budget(cycle)?;
+    let receipt = policy.admit_new().map_err(|e| match e {
+        CycleBudgetError::Closed => AcquisitionError::CycleClosed,
+        CycleBudgetError::Exhausted => AcquisitionError::CycleBudgetExhausted,
+        _ => AcquisitionError::Integrity,
+    })?;
+    let admitted = admit_owned(
+        c,
+        runtime,
+        HttpAdmission {
+            principal: scope.principal,
+            library: scope.library,
+            operator_permits: scope.permits,
+            key: request_key,
+            request,
+            max_pending,
+        },
+    )
+    .await?;
+    if admitted.replayed {
+        return Err(AcquisitionError::CycleConflict);
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO discovery_cycle_items(cycle_id,item_key,ordinal,job_id) VALUES(?,?,?,?)",
+    )
+    .bind(id.0)
+    .bind(&item_key.0)
+    .bind(i64::from(receipt.ordinal.get()))
+    .bind(admitted.record.id.0)
+    .execute(&mut *c)
+    .await?;
+    if inserted.rows_affected() != 1
+        || read_item(c, id, &item_key).await? != Some((receipt.ordinal, admitted.record.id))
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    let mut expected = cycle;
+    expected.admitted = policy.snapshot().admitted;
+    if read(c, scope, id).await? != Some(expected)
+        || load_record(c, scope.principal, scope.library, admitted.record.id).await?
+            != Some(admitted.record)
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(DiscoveryItemAdmission {
+        cycle: expected,
+        ordinal: receipt.ordinal,
+        record: admitted.record,
+        replayed: false,
+    })
+}

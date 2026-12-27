@@ -6,6 +6,11 @@
 
 mod attempts;
 mod cooldowns;
+pub(super) mod cycles;
+pub use cycles::{
+    DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
+    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey,
+};
 mod key_file;
 mod selection;
 pub(crate) mod storage;
@@ -241,6 +246,10 @@ pub enum AcquisitionError {
     SourceCooling,
     CooldownNotFound,
     CooldownConflict,
+    CycleNotFound,
+    CycleConflict,
+    CycleClosed,
+    CycleBudgetExhausted,
 }
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -263,6 +272,10 @@ impl fmt::Display for AcquisitionError {
             Self::SourceCooling => {
                 "source cooldown active; inspect source cooldowns before retrying"
             }
+            Self::CycleNotFound => "discovery cycle not found",
+            Self::CycleConflict => "discovery cycle input conflicts with its original receipt",
+            Self::CycleClosed => "discovery cycle is closed",
+            Self::CycleBudgetExhausted => "discovery cycle item budget exhausted",
             Self::CooldownNotFound => "source cooldown not found",
             Self::CooldownConflict => {
                 "source cooldown changed; inspect before choosing a clear revision"
@@ -278,6 +291,7 @@ impl From<sqlx::Error> for AcquisitionError {
 }
 
 pub(super) enum AcquisitionOperation {
+    Cycle(cycles::CycleOperation),
     SourceGate {
         lease: AcquisitionLease,
         host: SourceHost,
@@ -341,6 +355,7 @@ pub(super) enum AcquisitionOperation {
     },
 }
 pub(super) enum AcquisitionOutcome {
+    Cycle(cycles::CycleOutcome),
     SourceGate(Option<SourceCooldownDelay>),
     Cooldown(SourceCooldownMetadata),
     Cooldowns(SourceCooldownBatch),
@@ -613,6 +628,9 @@ async fn apply_in(
             )
             .await
         }
+        AcquisitionOperation::Cycle(operation) => cycles::apply(connection, runtime, operation)
+            .await
+            .map(AcquisitionOutcome::Cycle),
         AcquisitionOperation::Admit {
             principal,
             library,
@@ -620,83 +638,20 @@ async fn apply_in(
             key,
             request,
             max_pending,
-        } => {
-            authorize(connection, principal, library, operator_permits).await?;
-            let now = time::OffsetDateTime::now_utc().unix_timestamp();
-            if now < 0 {
-                return Err(AcquisitionError::Clock);
-            }
-            let state = runtime.ensure(connection).await?;
-            let existing_id: Option<i64> = sqlx::query_scalar("SELECT id FROM acquisition_jobs WHERE principal_id=? AND library_id=? AND request_key=?")
-                .bind(principal.0 as i64).bind(library.0 as i64).bind(&key.0).fetch_optional(&mut *connection).await?;
-            if let Some(id) = existing_id {
-                let record = load_record(connection, principal, library, AcquisitionId(id))
-                    .await?
-                    .ok_or(AcquisitionError::Integrity)?;
-                let source = load_source(connection, runtime, &state, &record, &key.0).await?;
-                if source.expose_secret() != request.source.expose_secret()
-                    || record.max_bytes as i64 != request.max_bytes
-                    || record.snapshot.max_attempts != request.max_attempts
-                {
-                    return Err(AcquisitionError::Conflict);
-                }
-                return Ok(AcquisitionOutcome::Admitted(AcquisitionAdmission {
-                    record,
-                    replayed: true,
-                }));
-            }
-            if state.pending >= i64::from(max_pending.get()) {
-                return Err(AcquisitionError::Capacity);
-            }
-            let id: i64 = sqlx::query_scalar("INSERT INTO acquisition_jobs(principal_id,library_id,request_key,max_bytes,max_attempts,attempts,phase,not_before,cancel_requested,created_at) VALUES(?,?,?,?,?,0,0,?,0,?) RETURNING id")
-                .bind(principal.0 as i64).bind(library.0 as i64).bind(&key.0).bind(request.max_bytes).bind(request.max_attempts.get())
-                .bind(now).bind(now).fetch_one(&mut *connection).await?;
-            let id = AcquisitionId::from_u64(
-                u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
-            )?;
-            let job = Job::new(
-                NonZeroU128::new(id.0 as u128).ok_or(AcquisitionError::Integrity)?,
-                state.incarnation,
-                request.max_attempts,
-                now,
-            )
-            .map_err(|_| AcquisitionError::Integrity)?;
-            let envelope = Envelope {
-                schema: 1,
-                material: state.material,
-                job: id.0,
-                principal: principal.0 as i64,
-                library: library.0 as i64,
-                request_key: &key.0,
-                max_bytes: request.max_bytes,
-                max_attempts: request.max_attempts.get(),
-                source: request.source.expose_secret(),
-            };
-            let plaintext = Zeroizing::new(
-                serde_json::to_vec(&envelope).map_err(|_| AcquisitionError::Integrity)?,
-            );
-            let ciphertext = runtime.key()?.seal(&plaintext)?;
-            let inserted =
-                sqlx::query("INSERT INTO acquisition_inputs(job_id,ciphertext) VALUES(?,?)")
-                    .bind(id.0)
-                    .bind(ciphertext)
-                    .execute(connection)
-                    .await?;
-            if inserted.rows_affected() != 1 {
-                return Err(AcquisitionError::Integrity);
-            }
-            Ok(AcquisitionOutcome::Admitted(AcquisitionAdmission {
-                record: AcquisitionRecord {
-                    id,
-                    principal,
-                    library,
-                    max_bytes: request.max_bytes as u64,
-                    snapshot: job.snapshot(),
-                    created_at: now,
-                },
-                replayed: false,
-            }))
-        }
+        } => admit_owned(
+            connection,
+            runtime,
+            HttpAdmission {
+                principal,
+                library,
+                operator_permits,
+                key,
+                request,
+                max_pending,
+            },
+        )
+        .await
+        .map(AcquisitionOutcome::Admitted),
         AcquisitionOperation::List {
             principal,
             library,
@@ -895,6 +850,107 @@ async fn load_record(
         },
     )
     .transpose()
+}
+
+struct HttpAdmission {
+    principal: PrincipalId,
+    library: LibraryId,
+    operator_permits: bool,
+    key: AcquisitionKey,
+    request: HttpAcquisitionRequest,
+    max_pending: NonZeroU32,
+}
+
+async fn admit_owned(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    input: HttpAdmission,
+) -> Result<AcquisitionAdmission, AcquisitionError> {
+    let HttpAdmission {
+        principal,
+        library,
+        operator_permits,
+        key,
+        request,
+        max_pending,
+    } = input;
+    authorize(connection, principal, library, operator_permits).await?;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    if now < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let state = runtime.ensure(connection).await?;
+    let existing_id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM acquisition_jobs WHERE principal_id=? AND library_id=? AND request_key=?",
+    )
+    .bind(principal.0 as i64)
+    .bind(library.0 as i64)
+    .bind(&key.0)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(id) = existing_id {
+        let record = load_record(connection, principal, library, AcquisitionId(id))
+            .await?
+            .ok_or(AcquisitionError::Integrity)?;
+        let source = load_source(connection, runtime, &state, &record, &key.0).await?;
+        if source.expose_secret() != request.source.expose_secret()
+            || record.max_bytes as i64 != request.max_bytes
+            || record.snapshot.max_attempts != request.max_attempts
+        {
+            return Err(AcquisitionError::Conflict);
+        }
+        return Ok(AcquisitionAdmission {
+            record,
+            replayed: true,
+        });
+    }
+    if state.pending >= i64::from(max_pending.get()) {
+        return Err(AcquisitionError::Capacity);
+    }
+    let id: i64 = sqlx::query_scalar("INSERT INTO acquisition_jobs(principal_id,library_id,request_key,max_bytes,max_attempts,attempts,phase,not_before,cancel_requested,created_at) VALUES(?,?,?,?,?,0,0,?,0,?) RETURNING id")
+                .bind(principal.0 as i64).bind(library.0 as i64).bind(&key.0).bind(request.max_bytes).bind(request.max_attempts.get())
+                .bind(now).bind(now).fetch_one(&mut *connection).await?;
+    let id = AcquisitionId::from_u64(u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?)?;
+    let job = Job::new(
+        NonZeroU128::new(id.0 as u128).ok_or(AcquisitionError::Integrity)?,
+        state.incarnation,
+        request.max_attempts,
+        now,
+    )
+    .map_err(|_| AcquisitionError::Integrity)?;
+    let envelope = Envelope {
+        schema: 1,
+        material: state.material,
+        job: id.0,
+        principal: principal.0 as i64,
+        library: library.0 as i64,
+        request_key: &key.0,
+        max_bytes: request.max_bytes,
+        max_attempts: request.max_attempts.get(),
+        source: request.source.expose_secret(),
+    };
+    let plaintext =
+        Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| AcquisitionError::Integrity)?);
+    let ciphertext = runtime.key()?.seal(&plaintext)?;
+    let inserted = sqlx::query("INSERT INTO acquisition_inputs(job_id,ciphertext) VALUES(?,?)")
+        .bind(id.0)
+        .bind(ciphertext)
+        .execute(connection)
+        .await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(AcquisitionAdmission {
+        record: AcquisitionRecord {
+            id,
+            principal,
+            library,
+            max_bytes: request.max_bytes as u64,
+            snapshot: job.snapshot(),
+            created_at: now,
+        },
+        replayed: false,
+    })
 }
 
 #[cfg(test)]
