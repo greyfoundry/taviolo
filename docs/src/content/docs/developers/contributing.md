@@ -3,7 +3,7 @@ title: Contributing
 description: Real repository and documentation development commands, verification responsibilities and contribution boundaries.
 ---
 
-Start with the implementation state, not an assumed content-service build. Rust core rules, independent draft DTOs/schema, state ownership, SQLite preparation, trusted-local authority records, bootstrap validation/loading and explicit offline commands exist. Other runtime modules/clients remain ownership placeholders. No content service is runnable.
+Start with the implementation state, not an assumed content-service build. Rust core rules, independent draft DTOs/schema, owned SQLite state, trusted-local authority, acquisition claims and supplied-byte native storage exist alongside bootstrap validation, offline commands and browser/TLS library hosting. Other runtime modules/clients remain ownership placeholders. No deployed content service is runnable.
 
 ## Repository tooling
 
@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules, independent draft DTO/schema components, cooperating-process state ownership and SQLite preparation/migration contracts. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. The typed installation-owned store below adds local clients; server/authentication, full profile inheritance and public SQL/session access remain separate work.
+These checks cover dependency-free core rules, draft DTO/schema components, owned SQLite state/migrations, credentials/sessions, browser/TLS mapping and native acquisition/storage. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. Server CLI composition, full profile inheritance and separately scoped device/API access remain separate work; no public raw SQL API is provided.
 
 ### Runtime ownership fixtures
 
@@ -104,7 +104,7 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 7 is independent of bootstrap JSON version 1.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 8 is independent of bootstrap JSON version 1.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
@@ -121,7 +121,7 @@ cargo run -p taviolo --locked --offline -- revise-local-profile --config operato
 cargo run -p taviolo --locked --offline -- explain-local-profile --config operator.json --library 1 --profile-key normal --revision 1 --parallelism 2
 ```
 
-Runtime can append immutable library-scoped parallelism revisions and explain an exact revision against a currently supplied ceiling. Identical retry returns the addressed snapshot even after later edits; stale/gapped edits and changed target contents conflict. An explicit explanation value replaces the stored preference without changing history or silently clamping. Both APIs require an existing current database; explicit preparation upgrades to database7 while preserving prior state/history, and profile values retain independent schema1.
+Runtime can append immutable library-scoped parallelism revisions and explain an exact revision against a currently supplied ceiling. Identical retry returns the addressed snapshot even after later edits; stale/gapped edits and changed target contents conflict. An explicit explanation value replaces the stored preference without changing history or silently clamping. Both APIs require an existing current database; explicit preparation upgrades to database8 while preserving prior state/history, and profile values retain independent schema1.
 
 Use the actual library handle returned by provisioning; `1` is illustrative. CLI numbers must be canonical ASCII decimal without signs, whitespace or leading zeros. Only expected revision0 is valid as zero; other IDs/revisions and parallelism must be positive within local storage bounds. Malformed syntax returns2, invalid values/operation failures1, and success0. Paths and profile keys never print; explanations read the ceiling from the current validated configuration, not stored history. A failed output write can follow commit: after any required restart, retry the same expected revision and complete desired contents rather than advancing to a new edit.
 
@@ -175,7 +175,7 @@ cargo test -p taviolo --test local_password_commands --locked --offline
 
 `CredentialService` binds an exact local login handle to an existing principal, hashes/verifies with maintained primitives outside the database actor and rechecks the active credential revision after successful verification. Reset/revoke/re-enable during verification invalidates the older observation; library grants remain separate. Shared service clones bound expensive work, and abandoned result delivery cannot free an active work slot prematurely. An authenticated identity observation is not a session or later effect permit.
 
-Offline `set-local-password`, `revoke-local-password` and `inspect-local-password` require current prepared database7 and existing OS authority. Set reads one bounded password line from piped stdin only, never a password argument or config field; terminal input is refused. Exact expected revisions fence changes. Lost output can follow commit: inspect current metadata before recovery rather than automatically advancing the expected revision. Success/error output omits passwords, handles, paths and verifiers.
+Offline `set-local-password`, `revoke-local-password` and `inspect-local-password` require current prepared database8 and existing OS authority. Set reads one bounded password line from piped stdin only, never a password argument or config field; terminal input is refused. Exact expected revisions fence changes. Lost output can follow commit: inspect current metadata before recovery rather than automatically advancing the expected revision. Success/error output omits passwords, handles, paths and verifiers.
 
 The actual fixtures include synthetic stored-format compatibility, binding/transition constraints, ignored writes, statement rollback, deferred commit failure, work cancellation/limits and password-reset/revocation/shutdown races. Migration4 preserves the first three migration checksums, principals and profiles. See [credential API and limits](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/credentials/README.md) and [offline input/recovery](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md#local-password-administration). Network session transport/device/API authentication, network protections and external credential references remain separate work.
 
@@ -192,6 +192,19 @@ Run `cargo test -p taviolo-runtime --test browser_auth --locked --offline`, the 
 Run `cargo test -p taviolo-runtime --test tls_server --locked --offline` and the runtime HTTP unit suite. `BrowserServer` hosts only native-backed `BrowserAuth` routes over Rustls/Tokio and Hyper HTTP/1.1. Real TCP fixtures use generated certificates with normal trust/hostname verification; they exercise login/logout/revocation, plaintext denial, parser/router bounds, capacity recovery, cancellation, graceful drain and separate StoreOwner shutdown. Paused-time duplex cases verify handshake/header/request/drain deadlines without timing sleeps. Tests change no global trust store. Windows connection-refusal observation uses a bounded deadline appropriate to its TCP behavior.
 
 `TlsIdentity` checks bounded regular-file PEM and certificate/key consistency with maintained safe defaults; operators still provide appropriate chain trust, hostname coverage, renewal and permissions. This adapter does not add a server CLI, full deployment configuration, HTTP/2/upgrades or real-browser cookie qualification. See [native listener contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/http/README.md#native-tls-listener).
+
+## Native verified content
+
+Run `cargo test -p taviolo-runtime --test verified_content --test content_recovery --locked --offline` and the runtime content unit tests. These cases use synthetic bytes and controlled local sources; never load-test public sites. They cover actual stored/offline bytes, corruption/truncation, deduplication, cancellation, root ownership during native work, prepared recovery and owned child termination. Unit cases inject partial-write/sync failures and abandoned result delivery. A physical full-disk or power-loss campaign remains separate qualification.
+
+The Windows special-file gate must list exactly one test and then execute it:
+
+```sh
+cargo test -p taviolo-runtime --test content_recovery --locked --offline -- --ignored --exact windows_native_content_symlink_is_rejected --list
+cargo test -p taviolo-runtime --test content_recovery --locked --offline -- --ignored --exact windows_native_content_symlink_is_rejected
+```
+
+This requires file-symlink creation privilege; do not silently skip it or change system settings to manufacture a local pass. CI runs it alongside the existing state/source-key cases. Unix includes native file/directory symlink and bounded-child FIFO cases in the normal suite. See the [native storage ADR](../../decisions/native-verified-content/) and [API contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/content/README.md). The controlled producer fixture does not establish production HTTP connection policy.
 
 ## Keep changes reviewable
 

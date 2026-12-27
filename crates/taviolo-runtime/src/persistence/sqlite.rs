@@ -8,6 +8,7 @@ use super::local_sessions;
 use super::migrations;
 use super::store::{Command, RequestError, StoreError};
 use super::{OwnershipError, StateAuthority};
+use crate::content::ContentError;
 use crate::credentials::CredentialError;
 use crate::credentials::sessions::SessionError;
 use sqlx::migrate::{MigrateError, Migration, Migrator};
@@ -320,7 +321,7 @@ async fn profile_owned(
 pub(super) fn start_store(
     root: &Path,
     mut requests: tokio::sync::mpsc::Receiver<Command>,
-    started: mpsc::Sender<Result<(), StoreError>>,
+    started: mpsc::Sender<Result<std::path::PathBuf, StoreError>>,
     completed: tokio::sync::oneshot::Sender<Result<(), StoreError>>,
 ) -> Result<(), StoreError> {
     let startup_failure = started.clone();
@@ -336,11 +337,31 @@ pub(super) fn start_store(
             runtime.block_on(async {
                 let mut connection = open_store_connection(root, lifecycle, &manifest).await?;
                 let mut acquisition = SourceRuntime::new(root);
-                if started.send(Ok(())).is_err() {
+                if started.send(Ok(root.to_owned())).is_err() {
                     return close_after(connection, Ok(()), lifecycle).await;
                 }
                 while let Some(command) = requests.recv().await {
                     let (failed, uncertain) = match command {
+                        Command::Content(operation, reply) => {
+                            let outcome = acquisitions::storage::apply(
+                                &mut connection,
+                                &mut acquisition,
+                                operation,
+                            )
+                            .await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(outcome, Err(ContentError::OutcomeUnknown)),
+                            );
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
+                            state
+                        }
                         Command::Acquisition(operation, reply) => {
                             let outcome =
                                 acquisitions::apply(&mut connection, &mut acquisition, operation)
@@ -349,7 +370,13 @@ pub(super) fn start_store(
                                 outcome.is_err(),
                                 matches!(outcome, Err(AcquisitionError::OutcomeUnknown)),
                             );
-                            finish_store_request(lifecycle, reply, outcome)?;
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
                             state
                         }
                         Command::Session(operation, reply) => {
@@ -358,7 +385,13 @@ pub(super) fn start_store(
                                 outcome.is_err(),
                                 matches!(outcome, Err(SessionError::OutcomeUnknown)),
                             );
-                            finish_store_request(lifecycle, reply, outcome)?;
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
                             state
                         }
                         Command::Credential(operation, reply) => {
@@ -368,7 +401,13 @@ pub(super) fn start_store(
                                 outcome.is_err(),
                                 matches!(outcome, Err(CredentialError::OutcomeUnknown)),
                             );
-                            finish_store_request(lifecycle, reply, outcome)?;
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
                             state
                         }
                         Command::Shutdown => {
@@ -381,7 +420,13 @@ pub(super) fn start_store(
                                 outcome.is_err(),
                                 matches!(outcome, Err(AuthorityError::OutcomeUnknown)),
                             );
-                            finish_store_request(lifecycle, reply, outcome)?;
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
                             state
                         }
                         Command::Profile(operation, reply) => {
@@ -390,7 +435,13 @@ pub(super) fn start_store(
                                 outcome.is_err(),
                                 matches!(outcome, Err(ProfileStoreError::OutcomeUnknown)),
                             );
-                            finish_store_request(lifecycle, reply, outcome)?;
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
                             state
                         }
                         #[cfg(test)]
@@ -490,17 +541,17 @@ async fn open_store_write_connection(
 
 fn finish_store_request<T, E>(
     lifecycle: &ConnectionLifecycle,
-    reply: tokio::sync::oneshot::Sender<Result<T, RequestError<E>>>,
+    reply: impl FnOnce(Result<T, RequestError<E>>),
     outcome: Result<T, E>,
 ) -> Result<(), DatabaseError> {
     if lifecycle.unconfirmed != 1 {
-        let _ = reply.send(Err(RequestError::ShutdownUnconfirmed));
+        reply(Err(RequestError::ShutdownUnconfirmed));
         return Err(DatabaseError::ShutdownUnconfirmed);
     }
     // The one live connection remains owned until shutdown. Replies acknowledge
     // the typed operation, not connection closure. Abandoned delivery never
     // cancels admitted work or final cleanup.
-    let _ = reply.send(outcome.map_err(RequestError::Operation));
+    reply(outcome.map_err(RequestError::Operation));
     Ok(())
 }
 
