@@ -8,8 +8,11 @@ The first implementation is a dependency-free library:
 - `policy`: selects an explicit or inherited parallelism value and rejects zero or above-ceiling values without clamping.
 - `policy::profiles`: resolves bounded single-parent ancestry using exact immutable revisions, explains scalar precedence and rejects cycles, missing/duplicate revisions and excess depth before applying the current ceiling.
 - `jobs`: validates fixed-size job state, fences attempt observations by job/incarnation/generation, bounds retries and retains cancellation/uncertainty until a definitive outcome.
+- `subscriptions`: validates a fixed-size logical-item cycle budget, preserves consumed counts and closure on restoration, and checks original charge membership without charging replay again.
 
 These are pure rules, not authentication, complete authorisation, persistence or runtime concurrency enforcement. Numeric identity handles are internal inputs, not a wire or durable identity format. Job transitions must be authorized and committed by runtime before effects; rehydrating a snapshot does not reset attempts or resolve uncertain work. A stopped worker alone is insufficient evidence of a safe retry, verified content or remote completion.
+
+Cycle receipts identify charges, not logical items or jobs. Runtime must prove the original exact item/input binding, current permission and durable deduplication, then commit item/job/count together. The pure budget does not discover sources, schedule intervals or prove database restart recovery; see [subscriptions](src/subscriptions/README.md).
 
 From the repository root with the pinned Rust toolchain and locked workspace dependencies fetched:
 
