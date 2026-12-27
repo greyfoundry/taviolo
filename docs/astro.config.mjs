@@ -47,6 +47,7 @@ export default defineConfig({
             { label: "Explicit partial cleanup", slug: "decisions/native-partial-cleanup" },
             { label: "Bounded acquisition selection", slug: "decisions/bounded-acquisition-selection" },
             { label: "Joined HTTP execution", slug: "decisions/joined-http-execution" },
+            { label: "Native content commands", slug: "decisions/native-content-commands" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },

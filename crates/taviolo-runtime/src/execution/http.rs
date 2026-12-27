@@ -37,6 +37,8 @@ pub struct HttpExecutionLimits {
     lease_seconds: NonZeroU16,
     scan_limit: NonZeroU8,
     idle_poll: Duration,
+    target: Option<AcquisitionId>,
+    signals: bool,
 }
 impl HttpExecutionLimits {
     /// # Errors
@@ -60,7 +62,23 @@ impl HttpExecutionLimits {
             lease_seconds,
             scan_limit,
             idle_poll,
+            target: None,
+            signals: false,
         })
+    }
+    /// Executes at most this one job with one native context, then returns.
+    #[must_use]
+    pub fn one_job(mut self, job: AcquisitionId) -> Self {
+        self.target = Some(job);
+        self.workers = NonZeroU16::MIN;
+        self
+    }
+    /// Opts this process into OS interrupt/termination handling. Handlers may
+    /// outlive this run; embedders should normally own process signals themselves.
+    #[must_use]
+    pub fn with_process_signals(mut self) -> Self {
+        self.signals = true;
+        self
     }
 }
 
@@ -116,6 +134,7 @@ pub enum HttpExecutionError {
     Protocol,
     OutputClosed,
     LeaseUnavailable,
+    TargetUnavailable,
     Request(RequestError<AcquisitionError>),
     Source(HttpError),
 }
@@ -133,6 +152,9 @@ impl fmt::Display for HttpExecutionError {
             Self::OutputClosed => f.write_str("native HTTP execution observer unavailable"),
             Self::LeaseUnavailable => {
                 f.write_str("native HTTP execution lease requires inspection")
+            }
+            Self::TargetUnavailable => {
+                f.write_str("requested HTTP job is unavailable or constrained")
             }
             Self::Request(error) => error.fmt(f),
             Self::Source(error) => error.fmt(f),
@@ -167,6 +189,7 @@ pub enum HttpExecutionEvent {
 /// Saturating lifetime counters and bounded observations not handed to output.
 #[derive(Debug, Default)]
 pub struct HttpExecutionReport {
+    pub interrupted: bool,
     pub workers_started: u16,
     pub claimed: u64,
     pub scans: u64,
@@ -303,7 +326,7 @@ where
     };
     if report.fault.is_none() && !*control.0.borrow() && !output.0.is_closed() {
         match tokio::runtime::Builder::new_current_thread()
-            .enable_time()
+            .enable_all()
             .build()
         {
             Err(_) => report.fault = Some(HttpExecutionError::Startup),
@@ -448,6 +471,17 @@ async fn coordinate(
     let renewal = Duration::from_secs(u64::from(limits.lease_seconds.get() / 3).min(20));
     let mut next_renew = Instant::now() + renewal;
     let mut pressure = SelectionPressure::None;
+    let mut interrupts = if limits.signals {
+        match super::interrupt::Interrupt::new() {
+            Ok(value) => Some(value),
+            Err(_) => {
+                report.fault = Some(HttpExecutionError::Startup);
+                None
+            }
+        }
+    } else {
+        None
+    };
     loop {
         while let Ok(value) = received.try_recv() {
             if let Err(error) = message(pool, value, &mut pending, report) {
@@ -477,10 +511,29 @@ async fn coordinate(
             closing = true;
             pool.stop();
         }
+        if !closing
+            && limits.target.is_some()
+            && report.claimed > 0
+            && pool.workers.iter().all(|worker| worker.active.is_none())
+        {
+            closing = true;
+            pool.stop();
+        }
         // The last private completion sender is dropped only after its worker's
         // native acquire frame has ended. Its closure wakes idle teardown even
         // if the OS thread has not yet published is_finished. Actual join follows.
-        if closing && (pool.all_finished() || received.is_closed()) {
+        let terminal = closing && (pool.all_finished() || received.is_closed());
+        #[cfg(test)]
+        let terminal = if closing && pending.is_empty() && inject(Fault::ClosedCompletion) {
+            // Model channel closure between the terminal observation and select.
+            while !received.is_closed() {
+                std::thread::yield_now();
+            }
+            false
+        } else {
+            terminal
+        };
+        if terminal {
             // All sends have returned: drain their last receipts before joining.
             while let Ok(value) = received.try_recv() {
                 if let Err(error) = message(pool, value, &mut pending, report) {
@@ -572,7 +625,14 @@ async fn coordinate(
                 cursor,
                 limits.scan_limit,
                 excluded,
-            );
+            )
+            .map(|window| {
+                if let Some(job) = limits.target {
+                    window.only_job(job)
+                } else {
+                    window
+                }
+            });
             report.scans = report.scans.saturating_add(1);
             match window {
                 Err(error) => {
@@ -586,11 +646,13 @@ async fn coordinate(
                     .await
                 {
                     Err(error) => {
-                        if !matches!(
-                            error,
-                            RequestError::Busy
-                                | RequestError::Operation(AcquisitionError::KeyUnavailable)
-                        ) {
+                        if limits.target.is_some()
+                            || !matches!(
+                                error,
+                                RequestError::Busy
+                                    | RequestError::Operation(AcquisitionError::KeyUnavailable)
+                            )
+                        {
                             report
                                 .fault
                                 .get_or_insert(HttpExecutionError::Request(error));
@@ -601,6 +663,9 @@ async fn coordinate(
                         next_scan = Instant::now() + limits.idle_poll;
                     }
                     Ok(selection) => {
+                        if limits.target.is_some() && selection.claim.is_none() {
+                            report.fault = Some(HttpExecutionError::TargetUnavailable);
+                        }
                         cursor = selection.next_cursor;
                         report.examined = report
                             .examined
@@ -668,9 +733,14 @@ async fn coordinate(
             && pool.workers.iter().all(|worker| worker.ready)
             && pool.workers.iter().any(|worker| worker.active.is_none());
         tokio::select! {
+            _=async {if let Some(signal)=interrupts.as_mut(){signal.recv().await}else{std::future::pending::<()>().await}},if !closing=>{report.interrupted=true;control.stop();},
             _=stop.changed(),if !closing=>{},
-            value=received.recv(),if !received.is_closed()=>{
-                if let Some(value)=value && let Err(error)=message(pool,value,&mut pending,report){report.fault.get_or_insert(error);}
+            value=received.recv()=>{
+                match value {
+                    Some(value)=>if let Err(error)=message(pool,value,&mut pending,report){report.fault.get_or_insert(error);},
+                    None if !closing=>{report.fault.get_or_insert(HttpExecutionError::WorkerFailed);},
+                    None=>{},
+                }
                 next_scan=Instant::now();
             },
             permit=output.0.reserve(),if !output.0.is_closed() && (!pending.is_empty() || (!closing && output.0.capacity()==0))=>{
@@ -686,6 +756,7 @@ async fn coordinate(
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
+    ClosedCompletion,
     Spawn(usize),
     Handoff,
     Coordinator,

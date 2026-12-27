@@ -1,0 +1,372 @@
+//! Blocking local-operator content commands. No listener or implicit grants.
+use super::http::{
+    HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
+};
+use crate::{
+    configuration::BootstrapConfig,
+    content::{ContentError, LocalContent, StoredAsset, StoredAssetId},
+    persistence::{
+        acquisitions::{
+            AcquisitionCapacity, AcquisitionError, AcquisitionId, AcquisitionKey,
+            AcquisitionRecord, HttpAcquisitionRequest, SourceUri,
+        },
+        local_authority::{AuthorityError, ProvisionedScope},
+        store::{RequestError, StoreError, StoreOwner},
+    },
+    sources::http::{
+        HttpAcquisitionError, HttpDns, HttpError, HttpLimits, HttpSourceOwner, HttpTrust,
+        NetworkPolicy, PinnedOrigin,
+    },
+};
+use std::{
+    fmt,
+    io::Write,
+    net::IpAddr,
+    num::{NonZeroU8, NonZeroU16, NonZeroU32},
+    time::Duration,
+};
+use taviolo_core::{jobs::JobState, security::Action};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeContentError {
+    InvalidInput,
+    InputTerminal,
+    OutputTerminal,
+    InvalidContext,
+    Startup,
+    RecoveryRequired,
+    NotFound,
+    Output,
+    Interrupted,
+    Constrained(crate::persistence::acquisitions::SelectionPressure),
+    Store(StoreError),
+    Authority(RequestError<AuthorityError>),
+    Request(RequestError<AcquisitionError>),
+    Content(ContentError),
+    Source(HttpError),
+    Execution(super::http::HttpExecutionError),
+}
+impl fmt::Display for NativeContentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInput => f.write_str("invalid native content input"),
+            Self::InputTerminal => f.write_str("source input must come from piped stdin"),
+            Self::OutputTerminal => f.write_str("asset bytes require piped stdout"),
+            Self::InvalidContext => {
+                f.write_str("native content commands require a blocking context")
+            }
+            Self::Startup => f.write_str("native content command startup failed"),
+            Self::RecoveryRequired => {
+                f.write_str("HTTP job requires explicit recovery; inspect its admitted ID")
+            }
+            Self::NotFound => f.write_str("native content record unavailable"),
+            Self::Output => {
+                f.write_str("native content output failed; inspect or replay the same request")
+            }
+            Self::Interrupted => {
+                f.write_str("HTTP execution interrupted; partials and reservations preserved")
+            }
+            Self::Constrained(reason)=>match reason {
+                crate::persistence::acquisitions::SelectionPressure::Slots=>f.write_str("HTTP execution active-attempt ceiling reached; inspect stopped work"),
+                _=>f.write_str("HTTP execution temporary-byte ceiling reached; retained partials remain charged"),
+            },
+            Self::Store(error) => error.fmt(f),
+            Self::Authority(error) => error.fmt(f),
+            Self::Request(error) => error.fmt(f),
+            Self::Content(error) => error.fmt(f),
+            Self::Source(HttpError::HttpStatus {
+                status,
+                retry_after,
+            }) => {
+                write!(f, "HTTP source returned status {status}")?;
+                if let Some(seconds) = retry_after {
+                    write!(f, ", Retry-After {seconds} seconds")?;
+                }
+                Ok(())
+            }
+            Self::Source(error) => error.fmt(f),
+            Self::Execution(error) => error.fmt(f),
+        }
+    }
+}
+impl std::error::Error for NativeContentError {}
+
+/// Trusted operator settings. A pin is separate from untrusted source input.
+pub struct HttpFetchSettings {
+    max_bytes: u64,
+    max_temp: u64,
+    policy: NetworkPolicy,
+}
+impl HttpFetchSettings {
+    /// # Errors
+    /// Requires positive representable file/aggregate bounds and a valid optional pin.
+    pub fn new(
+        max_bytes: u64,
+        max_temp: u64,
+        pin: Option<(&str, IpAddr)>,
+    ) -> Result<Self, NativeContentError> {
+        if max_bytes == 0 || max_temp < max_bytes || max_temp > i64::MAX as u64 {
+            return Err(NativeContentError::InvalidInput);
+        }
+        let mut ports = vec![80, 443];
+        let mut pins = Vec::new();
+        if let Some((origin, address)) = pin {
+            let binding =
+                PinnedOrigin::new(origin, &[address]).map_err(NativeContentError::Source)?;
+            let parsed = url::Url::parse(origin).map_err(|_| NativeContentError::InvalidInput)?;
+            ports.push(
+                parsed
+                    .port_or_known_default()
+                    .ok_or(NativeContentError::InvalidInput)?,
+            );
+            ports.sort_unstable();
+            ports.dedup();
+            pins.push(binding);
+        }
+        let policy = NetworkPolicy::new(&ports, pins).map_err(NativeContentError::Source)?;
+        Ok(Self {
+            max_bytes,
+            max_temp,
+            policy,
+        })
+    }
+}
+fn owned<T>(
+    config: &BootstrapConfig,
+    operation: impl FnOnce(&StoreOwner, &tokio::runtime::Runtime) -> Result<T, NativeContentError>,
+) -> Result<T, NativeContentError> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(NativeContentError::InvalidContext);
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| NativeContentError::Startup)?;
+    let owner = StoreOwner::open(
+        config.state_root(),
+        NonZeroU16::new(64).ok_or(NativeContentError::InvalidInput)?,
+    )
+    .map_err(NativeContentError::Store)?;
+    let result = operation(&owner, &runtime);
+    runtime
+        .block_on(owner.shutdown())
+        .map_err(NativeContentError::Store)?;
+    result
+}
+/// Explicit OS-authorized local administration; fetch never calls this for you.
+pub fn set_download_grant(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    enabled: bool,
+) -> Result<bool, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(async {
+                if enabled {
+                    owner
+                        .client()
+                        .grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                        .await
+                } else {
+                    owner
+                        .client()
+                        .revoke_local_grant(scope.principal, scope.library, Action::CreateJob)
+                        .await
+                }
+            })
+            .map_err(NativeContentError::Authority)
+    })
+}
+/// Commits/replays one keyed target, prints its safe ID, then executes only it.
+///
+/// # Errors
+/// Failed attempts/unknown output remain durable and require explicit recovery.
+pub fn fetch_http(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    key: &AcquisitionKey,
+    source: SourceUri,
+    settings: HttpFetchSettings,
+    output: &mut impl Write,
+) -> Result<StoredAsset, NativeContentError> {
+    owned(config, move |owner, runtime| {
+        let admitted =
+            runtime
+                .block_on(owner.client().admit_http_acquisition(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    key,
+                    HttpAcquisitionRequest::new(source, settings.max_bytes, 3).map_err(
+                        |error| NativeContentError::Request(RequestError::Operation(error)),
+                    )?,
+                    NonZeroU32::new(1024).ok_or(NativeContentError::InvalidInput)?,
+                ))
+                .map_err(NativeContentError::Request)?;
+        writeln!(output, "HTTP job: {}", admitted.record.id.get())
+            .and_then(|()| output.flush())
+            .map_err(|_| NativeContentError::Output)?;
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        if admitted.record.snapshot.state == JobState::Completed {
+            let asset = content
+                .acquisition_result(scope.principal, scope.library, admitted.record.id, true)
+                .map_err(NativeContentError::Content)?
+                .ok_or(NativeContentError::NotFound)?;
+            content
+                .verify_asset(scope.principal, scope.library, asset.id, true)
+                .map_err(NativeContentError::Content)?;
+            return Ok(asset);
+        }
+        if !matches!(admitted.record.snapshot.state, JobState::Ready { .. }) {
+            return Err(NativeContentError::RecoveryRequired);
+        }
+        let source = HttpSourceOwner::new(
+            settings.policy,
+            HttpTrust::bundled().map_err(NativeContentError::Source)?,
+            HttpLimits::new(
+                NonZeroU16::MIN,
+                Duration::from_secs(15),
+                Duration::from_secs(60),
+                Duration::from_secs(86400),
+                10,
+            )
+            .map_err(NativeContentError::Source)?,
+            HttpDns::system(),
+        )
+        .map_err(NativeContentError::Source)?;
+        let capacity = AcquisitionCapacity::new(NonZeroU16::MIN, settings.max_temp)
+            .map_err(|error| NativeContentError::Request(RequestError::Operation(error)))?;
+        let limits = HttpExecutionLimits::new(
+            NonZeroU16::MIN,
+            capacity,
+            NonZeroU16::new(60).ok_or(NativeContentError::InvalidInput)?,
+            NonZeroU8::MIN,
+            Duration::from_secs(1),
+        )
+        .map_err(NativeContentError::Execution)?
+        .one_job(admitted.record.id)
+        .with_process_signals();
+        let (output, mut events) = HttpExecutionOutput::channel(
+            NonZeroU16::new(8).ok_or(NativeContentError::InvalidInput)?,
+        )
+        .map_err(NativeContentError::Execution)?;
+        let report = run_http(
+            &content,
+            source,
+            limits,
+            &HttpExecutionControl::new(),
+            output,
+            true,
+        );
+        let mut observations = report.undelivered;
+        while let Ok(event) = events.try_recv() {
+            observations.push(event);
+        }
+        // A verified commit wins an interrupt race; a close/runtime fault still
+        // remains explicit instead of presenting an unconfirmed run as healthy.
+        for event in &observations {
+            if let HttpExecutionEvent::Finished { lease, result } = event
+                && lease.attempt().job.get() as u64 == admitted.record.id.get()
+            {
+                if let Some(error) = report.fault {
+                    return Err(NativeContentError::Execution(error));
+                }
+                return result.map_err(|error| match error {
+                    HttpAcquisitionError::Source(error) => {
+                        if report.interrupted {
+                            NativeContentError::Interrupted
+                        } else {
+                            NativeContentError::Source(error)
+                        }
+                    }
+                    HttpAcquisitionError::Content(error) => NativeContentError::Content(error),
+                });
+            }
+        }
+        if report.interrupted {
+            return Err(NativeContentError::Interrupted);
+        }
+        for event in observations {
+            if let HttpExecutionEvent::Pressure(reason) = event
+                && reason != crate::persistence::acquisitions::SelectionPressure::None
+            {
+                return Err(NativeContentError::Constrained(reason));
+            }
+            if let HttpExecutionEvent::AdmissionBlocked { error, .. } = event {
+                return Err(NativeContentError::Request(RequestError::Operation(error)));
+            }
+        }
+        Err(report
+            .fault
+            .map(NativeContentError::Execution)
+            .unwrap_or(NativeContentError::RecoveryRequired))
+    })
+}
+
+/// Explicit bounded retirement of stopped prior-run streaming attempts. Keeps bytes.
+pub fn recover_http_partials(
+    config: &BootstrapConfig,
+    after: Option<AcquisitionId>,
+    limit: NonZeroU8,
+) -> Result<crate::content::PartialRecoveryBatch, NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        content
+            .recover_partials(after, limit, crate::content::PartialDisposition::Fail)
+            .map_err(NativeContentError::Content)
+    })
+}
+pub fn inspect_http(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    job: AcquisitionId,
+) -> Result<Option<AcquisitionRecord>, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(
+                owner
+                    .client()
+                    .inspect_acquisition(scope.principal, scope.library, true, job),
+            )
+            .map_err(NativeContentError::Request)
+    })
+}
+pub fn verify_asset(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    asset: StoredAssetId,
+) -> Result<StoredAsset, NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        Ok(content
+            .verify_asset(scope.principal, scope.library, asset, true)
+            .map_err(NativeContentError::Content)?
+            .asset)
+    })
+}
+pub fn read_asset(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    asset: StoredAssetId,
+    output: &mut impl Write,
+) -> Result<(), NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        content
+            .verify_asset(scope.principal, scope.library, asset, true)
+            .map_err(NativeContentError::Content)?;
+        let mut reader = content
+            .open_asset(scope.principal, scope.library, asset, true)
+            .map_err(NativeContentError::Content)?;
+        while let Some(chunk) = reader.next_chunk().map_err(NativeContentError::Content)? {
+            output
+                .write_all(chunk.bytes())
+                .map_err(|_| NativeContentError::Output)?;
+        }
+        output.flush().map_err(|_| NativeContentError::Output)
+    })
+}

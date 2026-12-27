@@ -1,6 +1,8 @@
-//! Explicit offline operator commands; no listener or long-lived state store.
+//! Local operator commands and joined outbound HTTP; no exposed listener.
 
 #![forbid(unsafe_code)]
+
+mod content;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -33,6 +35,12 @@ const USAGE: &str = "usage:
   taviolo revoke-local-password --config <path> --principal <id> --expected-revision <n>
   taviolo inspect-local-password --config <path> --principal <id>
   set-local-password reads one bounded password line from piped stdin only
+  taviolo grant-local-download|revoke-local-download --config <path> --principal <id> --library <id>
+  taviolo fetch-http --config <path> --principal <id> --library <id> --request-key <key> --max-bytes <n> --max-temp-bytes <n> [--pin-origin <origin> --pin-address <ip>]
+  fetch-http reads one bounded source URL line from piped stdin only
+  taviolo inspect-http --config <path> --principal <id> --library <id> --job <id>
+  taviolo verify-asset|read-asset --config <path> --principal <id> --library <id> --asset <id>
+  taviolo recover-http-partials --config <path> --after-job <0-or-id> --limit <1..255>
 ";
 
 enum Failure {
@@ -44,6 +52,7 @@ enum Failure {
     Credential(CredentialError),
     PasswordTerminal,
     Output,
+    Content(taviolo_runtime::execution::native::NativeContentError),
 }
 
 impl fmt::Display for Failure {
@@ -57,6 +66,7 @@ impl fmt::Display for Failure {
             Self::Credential(error) => write!(f, "{error}"),
             Self::PasswordTerminal => f.write_str("password input must come from piped stdin"),
             Self::Output => f.write_str("offline command output failed"),
+            Self::Content(error) => error.fmt(f),
         }
     }
 }
@@ -160,6 +170,19 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| content::recognizes(command))
+    {
+        let input = io::stdin();
+        return content::execute(
+            arguments,
+            output,
+            input.lock(),
+            input.is_terminal(),
+            io::stdout().is_terminal(),
+        );
+    }
     if arguments.len() == 1 && arguments[0] == "--help" {
         return output
             .write_all(USAGE.as_bytes())
@@ -325,11 +348,20 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ = writeln!(io::stderr().lock(), "{error}");
-            ExitCode::from(if matches!(error, Failure::Usage) {
-                2
-            } else {
-                1
-            })
+            ExitCode::from(
+                if matches!(
+                    error,
+                    Failure::Content(
+                        taviolo_runtime::execution::native::NativeContentError::Interrupted
+                    )
+                ) {
+                    130
+                } else if matches!(error, Failure::Usage) {
+                    2
+                } else {
+                    1
+                },
+            )
         }
     }
 }

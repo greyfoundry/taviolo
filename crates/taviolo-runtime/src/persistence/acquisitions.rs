@@ -37,6 +37,35 @@ const CHECK_MARKER: &[u8] = b"taviolo-acquisition-key-v1:";
 pub struct SourceUri(Zeroizing<String>);
 
 impl SourceUri {
+    /// Reads one bounded UTF8 line from a trusted local producer; no I/O deadline.
+    ///
+    /// # Errors
+    /// Rejects read failure, oversized/multiline/nontext input without retaining it.
+    pub fn from_reader(reader: impl std::io::Read) -> Result<Self, AcquisitionError> {
+        use std::io::Read;
+        let mut bytes = Zeroizing::new(Vec::new());
+        reader
+            .take((MAX_URI + 3) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| AcquisitionError::InvalidSource)?;
+        if bytes.len() > MAX_URI + 2 {
+            return Err(AcquisitionError::InvalidSource);
+        }
+        if bytes.last() == Some(&b'\n') {
+            bytes.pop();
+            if bytes.last() == Some(&b'\r') {
+                bytes.pop();
+            }
+        }
+        let value = match String::from_utf8(std::mem::take(&mut *bytes)) {
+            Ok(value) => value,
+            Err(error) => {
+                let _wiped = Zeroizing::new(error.into_bytes());
+                return Err(AcquisitionError::InvalidSource);
+            }
+        };
+        Self::from_owned(value)
+    }
     /// Parses an HTTP(S) source without contacting or authorizing its host.
     ///
     /// # Errors

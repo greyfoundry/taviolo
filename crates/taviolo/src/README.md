@@ -5,3 +5,5 @@
 `revise-local-profile` and `explain-local-profile` add explicit library/key/revision selection and canonical decimal arguments. Runtime owns immutable history and current-ceiling policy; explanation obtains that ceiling from the current validated configuration. Values/keys are validated before loading where possible. Output rejection after commit must retry the same target and contents. These commands add no direct core/SQLx dependency or remote authority boundary.
 
 No listener, raw SQL/connection handling, second settings authority or scheduler belongs here. Business policy stays in core and effects in runtime.
+
+`content.rs` adds explicit download grant/revoke, one-target private-input fetch, inspection, offline verify/read and bounded prior-run streaming recovery. It retains native paths/canonical numbers, rejects terminal URL/binary flows as applicable and delegates ownership, claims, signals, I/O and recovery to runtime. Fetch does not select unrelated jobs or implicitly grant authority. See the [command guide](../README.md).

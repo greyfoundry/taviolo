@@ -7,6 +7,8 @@ Taviolo is in **foundation development**. There is no released content applicati
 
 ## Implemented
 
+- [Native content commands](../decisions/native-content-commands/) accept one private piped HTTP(S) URL, commit keyed intent and execute only that job through joined workers. Explicit download grants, safe admitted IDs, source-offline replay/read/verification and bounded retained-partial recovery use the same authority. It is a local operator path; content listener/client composition, persisted source-rate policy and adaptive scheduling remain separate work.
+
 - [Bounded acquisition selection](../decisions/bounded-acquisition-selection/) checks a finite ready-work sweep before consuming attempts. Host and byte constraints defer work without reserving it; per-record failures advance the cursor, while global key/storage failures remain errors. Source host groups stay in memory and the same database authority commits at most one claim per call. The [joined execution run](../decisions/joined-http-execution/) consumes this boundary with fixed reusable native workers, independent lease renewal, bounded observations and actual stop/drain/join. Partial failures retain their bytes and reservations. Subscription/source-rate orchestration and measured adaptive scaling remain subsequent work.
 
 - Public monorepo with documented ownership boundaries.
