@@ -8,6 +8,7 @@ pub use files::{AssetReader, LocalContent, PublishedStage, SealedStage, StageWri
 
 use crate::persistence::acquisitions::AcquisitionId;
 use crate::persistence::acquisitions::storage::StagePlan;
+use crate::persistence::acquisitions::{AcquisitionLease, AcquisitionRecord};
 use crate::persistence::store::RequestError;
 use std::fmt;
 use taviolo_core::security::{LibraryId, PrincipalId};
@@ -87,6 +88,25 @@ pub struct RecoveryBatch {
     pub last_examined: Option<AcquisitionId>,
 }
 
+/// Explicit policy for a stopped native attempt; never a successful-byte receipt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartialDisposition {
+    Fail,
+    RetryAt { not_before: i64 },
+}
+/// Historical result for exactly one retired attempt, even after a later retry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartialReconciliation {
+    pub record: AcquisitionRecord,
+    pub retained_reservation_bytes: u64,
+}
+#[derive(Debug)]
+pub struct PartialRecoveryBatch {
+    pub reconciled: Vec<PartialReconciliation>,
+    pub blocked: Vec<RecoveryFailure>,
+    pub last_examined: Option<AcquisitionId>,
+}
+
 /// Value-free diagnostics; no paths, SQL, URLs, bytes or underlying error chains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContentError {
@@ -108,6 +128,7 @@ pub enum ContentError {
     MissingContent,
     TooLarge,
     OffsetConflict,
+    Conflict,
     RecoveryRequired,
     Clock,
 }
@@ -136,6 +157,7 @@ impl fmt::Display for ContentError {
             Self::MissingContent => "native content file is missing",
             Self::TooLarge => "native content exceeds its byte limit",
             Self::OffsetConflict => "native content offset or replay conflicts",
+            Self::Conflict => "native partial reconciliation conflicts",
             Self::RecoveryRequired => "native content requires explicit recovery",
             Self::Clock => "native content clock is invalid",
         })
@@ -176,5 +198,30 @@ impl NativeProof {
     }
     pub(crate) fn recovery(&self) -> bool {
         self.recovery
+    }
+}
+
+/// Constructed only while the exact native activity is exclusively registered.
+pub(crate) struct NativeStoppedProof {
+    lease: AcquisitionLease,
+    root: crate::persistence::acquisitions::storage::RootRecord,
+    disposition: PartialDisposition,
+    activity: std::sync::Arc<files::NativeActivity>,
+}
+impl NativeStoppedProof {
+    pub(crate) fn is_bound(&self) -> bool {
+        self.activity.matches(self.lease, self.root)
+    }
+    pub(crate) fn lease(&self) -> AcquisitionLease {
+        self.lease
+    }
+    pub(crate) fn root(&self) -> crate::persistence::acquisitions::storage::RootRecord {
+        self.root
+    }
+    pub(crate) fn disposition(&self) -> PartialDisposition {
+        self.disposition
+    }
+    pub(crate) fn hold(&self) -> std::sync::Arc<files::NativeActivity> {
+        std::sync::Arc::clone(&self.activity)
     }
 }

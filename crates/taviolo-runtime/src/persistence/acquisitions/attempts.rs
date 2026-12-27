@@ -35,6 +35,10 @@ pub struct AcquisitionLease {
     pub(super) owner: NonZeroU128,
 }
 impl AcquisitionLease {
+    #[cfg(test)]
+    pub(crate) fn for_migration_fixture(attempt: AttemptKey, owner: NonZeroU128) -> Self {
+        Self { attempt, owner }
+    }
     #[must_use]
     pub fn attempt(self) -> AttemptKey {
         self.attempt
@@ -68,15 +72,15 @@ impl SourceRuntime<'_> {
         Ok(run)
     }
 
-    async fn audit_leases(
+    pub(super) async fn audit_leases(
         &mut self,
         connection: &mut SqliteConnection,
     ) -> Result<(), AcquisitionError> {
         if self.leases_audited {
             return Ok(());
         }
-        let (count, bytes): (i64, i64) = sqlx::query_as(
-            "SELECT active_attempts,reserved_bytes FROM acquisition_state WHERE id=1",
+        let (count, bytes, retained): (i64, i64, i64) = sqlx::query_as(
+            "SELECT active_attempts,reserved_bytes,retained_bytes FROM acquisition_state WHERE id=1",
         )
         .fetch_one(&mut *connection)
         .await?;
@@ -86,8 +90,23 @@ impl SourceRuntime<'_> {
         .fetch_one(&mut *connection)
         .await?;
         let mismatch: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM acquisition_jobs j LEFT JOIN acquisition_attempts a ON a.job_id=j.id WHERE (j.phase IN (1,2,3) AND (a.job_id IS NULL OR a.generation<>j.attempts OR a.reservation_bytes<>j.max_bytes)) OR (j.phase NOT IN (1,2,3) AND a.job_id IS NOT NULL))")
-            .fetch_one(connection).await?;
-        if count < 0 || bytes < 0 || count != actual_count || bytes != actual_bytes || mismatch {
+            .fetch_one(&mut *connection).await?;
+        let actual_retained: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(reservation_bytes),0) FROM native_stopped_attempts",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        let retained_mismatch:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_stopped_attempts r LEFT JOIN acquisition_stages s ON s.id=r.stage_id JOIN acquisition_jobs j ON j.id=r.job_id WHERE r.stage_id IS NOT NULL AND (s.id IS NULL OR s.phase<>0 OR s.job_id<>r.job_id OR s.generation<>r.generation OR s.owner<>r.owner OR s.incarnation<>r.incarnation OR s.storage_id<>r.storage_id OR r.reservation_bytes<>j.max_bytes))").fetch_one(&mut *connection).await?;
+        if count < 0
+            || bytes < 0
+            || retained < 0
+            || bytes.checked_add(retained).is_none()
+            || retained != actual_retained
+            || retained_mismatch
+            || count != actual_count
+            || bytes != actual_bytes
+            || mismatch
+        {
             return Err(AcquisitionError::Integrity);
         }
         self.leases_audited = true;
@@ -161,12 +180,15 @@ pub(super) async fn apply(
                 return Ok(AcquisitionOutcome::Claimed(None));
             }
             runtime.audit_leases(connection).await?;
-            let (count, bytes): (i64, i64) = sqlx::query_as(
-                "SELECT active_attempts,reserved_bytes FROM acquisition_state WHERE id=1",
+            let (count, active_bytes, retained_bytes): (i64, i64, i64) = sqlx::query_as(
+                "SELECT active_attempts,reserved_bytes,retained_bytes FROM acquisition_state WHERE id=1",
             )
             .fetch_one(&mut *connection)
             .await?;
-            if count < 0 || bytes < 0 {
+            let bytes = active_bytes
+                .checked_add(retained_bytes)
+                .ok_or(AcquisitionError::Integrity)?;
+            if count < 0 || active_bytes < 0 || retained_bytes < 0 {
                 return Err(AcquisitionError::Integrity);
             }
             if count >= i64::from(capacity.count.get()) || bytes >= capacity.bytes {

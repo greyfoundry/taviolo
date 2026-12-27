@@ -26,6 +26,86 @@ use taviolo_runtime::{
 mod support;
 use support::{Fixture, Reply, response};
 
+#[test]
+fn interrupted_http_retries_with_retained_bytes_and_commits_only_the_complete_attempt() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use taviolo_runtime::content::PartialDisposition;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&requests);
+    let (gate, held) = tokio::sync::watch::channel(false);
+    let fixture = Fixture::new(move |_| {
+        if count.fetch_add(1, Ordering::AcqRel) == 0 {
+            Reply::Hold {
+                prefix: b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial".to_vec(),
+                suffix: vec![],
+                gate: held.clone(),
+            }
+        } else {
+            Reply::Raw(response(200, "", b"complete representation"))
+        }
+    });
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner, first) = setup(root.path(), &fixture.url("/file"), 100);
+    let lease = first.lease;
+    let content = LocalContent::open(
+        &owner,
+        NonZeroU16::new(2).unwrap(),
+        NonZeroU16::new(1).unwrap(),
+    )
+    .unwrap();
+    let source = source(&[(fixture.url(""), fixture.address)], 2);
+    std::thread::scope(|threads| {
+        let running = threads.spawn(|| source.acquire(&content, first));
+        wait_for(|| {
+            std::fs::read_dir(root.path().join("content-v1/staging"))
+                .unwrap()
+                .any(|entry| std::fs::read(entry.unwrap().path()).unwrap().len() == 7)
+        });
+        assert_eq!(
+            content.reconcile_partial(lease, PartialDisposition::Fail),
+            Err(taviolo_runtime::content::ContentError::Busy)
+        );
+        gate.send(true).unwrap();
+        assert_eq!(
+            running.join().unwrap(),
+            Err(HttpAcquisitionError::Source(HttpError::Protocol))
+        );
+    });
+    let retired = content
+        .reconcile_partial(lease, PartialDisposition::RetryAt { not_before: 0 })
+        .unwrap();
+    assert_eq!(retired.retained_reservation_bytes, 100);
+    let next = block_on(owner.client().claim_http_acquisition(
+        true,
+        AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 200).unwrap(),
+        NonZeroU16::new(600).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(next.record.snapshot.attempts, 2);
+    let asset = source.acquire(&content, next).unwrap();
+    content
+        .verify_asset(scope.principal, scope.library, asset.id, true)
+        .unwrap();
+    assert_eq!(
+        content
+            .reconcile_partial(lease, PartialDisposition::RetryAt { not_before: 0 })
+            .unwrap(),
+        retired
+    );
+    let retained = std::fs::read_dir(root.path().join("content-v1/staging"))
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(retained, vec![b"partial".to_vec()]);
+    drop(content);
+    source.shutdown().unwrap();
+    block_on(owner.shutdown()).unwrap();
+}
+
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

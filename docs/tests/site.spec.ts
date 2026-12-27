@@ -12,6 +12,7 @@ const routes = [
   "decisions/acquisition-input-storage/",
   "decisions/native-verified-content/",
   "decisions/native-http-source/",
+  "decisions/native-partial-recovery/",
   "documentation/authoring/", "documentation/deployment/",
   "documentation/versioning/", "documentation/api-references/",
 ];

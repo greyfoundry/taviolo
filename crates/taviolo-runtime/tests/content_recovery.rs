@@ -108,6 +108,16 @@ fn content_recovery_child() {
         std::io::stdin().read_line(&mut line).unwrap();
     }
     match mode.as_str() {
+        "retired" => {
+            drop(writer);
+            content
+                .reconcile_partial(
+                    claim.lease,
+                    taviolo_runtime::content::PartialDisposition::RetryAt { not_before: 0 },
+                )
+                .unwrap();
+            hold();
+        }
         "streaming" => {
             hold();
             drop(writer);
@@ -127,6 +137,56 @@ fn content_recovery_child() {
     drop(content);
     block_on(owner.shutdown()).unwrap();
     println!("CONTENT_STOPPED");
+}
+
+#[test]
+fn process_kill_before_or_after_partial_retirement_preserves_bytes_and_accounting() {
+    use taviolo_runtime::content::PartialDisposition;
+    for mode in ["streaming", "retired"] {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = OwnedContentChild::start(root.path(), mode);
+        child.kill_and_reap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let recovered = content
+            .recover_partials(
+                None,
+                NonZeroU8::new(1).unwrap(),
+                PartialDisposition::RetryAt { not_before: 0 },
+            )
+            .unwrap();
+        assert!(recovered.blocked.is_empty());
+        assert_eq!(recovered.reconciled.len(), usize::from(mode == "streaming"));
+        assert!(
+            block_on(owner.client().claim_http_acquisition(
+                true,
+                AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap(),
+                NonZeroU16::new(600).unwrap()
+            ))
+            .unwrap()
+            .is_none()
+        );
+        let retry = block_on(owner.client().claim_http_acquisition(
+            true,
+            AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 200).unwrap(),
+            NonZeroU16::new(600).unwrap(),
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(retry.record.snapshot.attempts, 2);
+        let partials = std::fs::read_dir(root.path().join("content-v1/staging"))
+            .unwrap()
+            .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(partials, vec![b"actual killed-process bytes".to_vec()]);
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
 }
 
 #[test]

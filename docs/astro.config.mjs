@@ -43,6 +43,7 @@ export default defineConfig({
             { label: "Acquisition input storage", slug: "decisions/acquisition-input-storage" },
             { label: "Native verified content", slug: "decisions/native-verified-content" },
             { label: "Native HTTP acquisition", slug: "decisions/native-http-source" },
+            { label: "Native partial recovery", slug: "decisions/native-partial-recovery" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },
