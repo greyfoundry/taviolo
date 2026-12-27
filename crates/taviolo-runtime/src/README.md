@@ -6,4 +6,4 @@ Infrastructure integration and application coordination around the pure core. Ke
 
 [Configuration](configuration/README.md) implements strict bootstrap JSON validation and bounded reader/regular-file loading with private settings, read-only accessors and safe diagnostics. `from_json` has no I/O; explicit loading reads only the selected source and does not acquire state, open SQLite, start a listener or enforce runtime limits.
 
-Other module directories remain ownership placeholders. No live database session, catalogue/job repository, executor, complete configuration/authentication subsystem or server is implemented.
+The [native HTTP source](sources/README.md) and [native content adapter](content/README.md) acquire and verify bytes through the existing store authority. See the [runtime overview](../README.md) for current credential, session, hosting and acquisition capabilities and their limitations. Reserved discovery/engine/destination integrations remain ownership placeholders; the complete content platform is not implemented.

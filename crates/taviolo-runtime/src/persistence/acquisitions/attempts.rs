@@ -105,6 +105,49 @@ pub(super) async fn apply(
         return Err(AcquisitionError::Clock);
     }
     match operation {
+        AcquisitionOperation::CurrentClaim {
+            lease,
+            operator_permits,
+        } => {
+            if !operator_permits {
+                return Err(AcquisitionError::Denied);
+            }
+            if runtime.run()? != lease.owner {
+                return Err(AcquisitionError::StaleAttempt);
+            }
+            runtime.audit_leases(connection).await?;
+            let (record, owner, observed, until) =
+                load_attempt(connection, lease.attempt.job.get()).await?;
+            let job =
+                Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
+            if owner != lease.owner
+                || job.active_attempt() != Some(lease.attempt)
+                || record.snapshot.state != JobState::Running
+                || now < observed
+                || now >= until
+            {
+                return Err(AcquisitionError::StaleAttempt);
+            }
+            authorize(
+                connection,
+                record.principal,
+                record.library,
+                operator_permits,
+            )
+            .await?;
+            let key:Option<String>=sqlx::query_scalar("SELECT CASE WHEN length(CAST(request_key AS BLOB)) BETWEEN 1 AND 64 THEN request_key END FROM acquisition_jobs WHERE id=?")
+                .bind(record.id.0).fetch_one(&mut *connection).await?;
+            let key = key.ok_or(AcquisitionError::Integrity)?;
+            super::AcquisitionKey::parse(&key).map_err(|_| AcquisitionError::Integrity)?;
+            let state = runtime.ensure(connection).await?;
+            let source = load_source(connection, runtime, &state, &record, &key).await?;
+            Ok(AcquisitionOutcome::Claimed(Some(AcquisitionClaim {
+                record,
+                source,
+                lease,
+                lease_until: until,
+            })))
+        }
         AcquisitionOperation::Claim {
             operator_permits,
             capacity,
@@ -421,6 +464,65 @@ mod tests {
             .fetch_one(connection)
             .await
             .unwrap()
+    }
+
+    #[test]
+    fn source_reload_requires_the_exact_current_running_lease_without_extending_it() {
+        let root = seed();
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        block_on(async {
+            let mut connection = open(&guard).await;
+            let mut runtime = SourceRuntime::new(guard.root());
+            let claim = claim(&mut connection, &mut runtime).await;
+            let current = |lease| AcquisitionOperation::CurrentClaim {
+                lease,
+                operator_permits: true,
+            };
+            let AcquisitionOutcome::Claimed(Some(original)) =
+                at(&mut connection, &mut runtime, current(claim.lease), 11)
+                    .await
+                    .unwrap()
+            else {
+                panic!("expected original intent");
+            };
+            assert_eq!(original.record, claim.record);
+            assert_eq!(
+                original.source.expose_secret(),
+                claim.source.expose_secret()
+            );
+            assert_eq!(original.lease_until, 20);
+            for now in [9, 20, 21] {
+                assert!(matches!(
+                    at(&mut connection, &mut runtime, current(claim.lease), now).await,
+                    Err(AcquisitionError::StaleAttempt)
+                ));
+            }
+            let mut other = SourceRuntime::new(guard.root());
+            assert!(matches!(
+                at(&mut connection, &mut other, current(claim.lease), 11).await,
+                Err(AcquisitionError::StaleAttempt)
+            ));
+            super::super::apply(
+                &mut connection,
+                &mut runtime,
+                AcquisitionOperation::Cancel {
+                    principal: claim.record.principal,
+                    library: claim.record.library,
+                    operator_permits: true,
+                    id: claim.record.id,
+                },
+            )
+            .await
+            .unwrap();
+            assert!(matches!(
+                at(&mut connection, &mut runtime, current(claim.lease), 12).await,
+                Err(AcquisitionError::StaleAttempt)
+            ));
+            assert_eq!(counts(&mut connection).await, (1, 100));
+            drop(runtime);
+            drop(other);
+            connection.close().await.unwrap();
+        });
     }
 
     #[test]
