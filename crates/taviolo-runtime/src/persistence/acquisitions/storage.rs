@@ -11,8 +11,17 @@ use std::num::{NonZeroU8, NonZeroU32, NonZeroU128};
 use taviolo_core::jobs::{AttemptKey, Job, JobState, StoppedOutcome};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
 
+#[path = "cleanup.rs"]
+mod cleanup;
 #[path = "partials.rs"]
 mod partials;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CleanupPlan {
+    pub stage_id: [u8; 16],
+    pub bytes: u64,
+    pub confirmed: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RootRecord {
@@ -30,6 +39,13 @@ pub(crate) struct StagePlan {
     pub byte_length: Option<u64>,
 }
 pub(crate) enum ContentOperation {
+    BeginCleanup(crate::content::NativeCleanupRequest),
+    ConfirmCleanup(crate::content::NativeCleanupProof),
+    PendingCleanups {
+        root: RootRecord,
+        after: Option<AcquisitionLease>,
+        limit: NonZeroU8,
+    },
     RetirePartial(crate::content::NativeStoppedProof),
     InterruptedPartials {
         root: RootRecord,
@@ -63,6 +79,8 @@ pub(crate) enum ContentOperation {
     },
 }
 pub(crate) enum ContentOutcome {
+    CleanupPlan(CleanupPlan),
+    Cleanup(crate::content::PartialCleanup),
     Partial(crate::content::PartialReconciliation),
     Leases(Vec<AcquisitionLease>),
     Root(Option<RootRecord>),
@@ -80,6 +98,8 @@ pub(in crate::persistence) async fn apply(
     // final commit/rollback, including when reply delivery is abandoned.
     let _activity = match &operation {
         ContentOperation::RetirePartial(proof) => Some(proof.hold()),
+        ContentOperation::BeginCleanup(request) => Some(request.hold()),
+        ContentOperation::ConfirmCleanup(proof) => Some(proof.request().hold()),
         _ => None,
     };
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
@@ -314,6 +334,15 @@ async fn apply_in(
     operation: ContentOperation,
 ) -> Result<ContentOutcome, ContentError> {
     match operation {
+        ContentOperation::BeginCleanup(request) => {
+            cleanup::begin(connection, runtime, request).await
+        }
+        ContentOperation::ConfirmCleanup(proof) => {
+            cleanup::confirm(connection, runtime, proof).await
+        }
+        ContentOperation::PendingCleanups { root, after, limit } => {
+            cleanup::pending(connection, root, after, limit).await
+        }
         ContentOperation::RetirePartial(proof) => {
             partials::retire(connection, runtime, proof).await
         }

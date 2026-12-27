@@ -107,6 +107,57 @@ pub struct PartialRecoveryBatch {
     pub last_examined: Option<AcquisitionId>,
 }
 
+/// Historical namespace-removal observation, not proof of reclaimed disk space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartialCleanup {
+    pub lease: AcquisitionLease,
+    pub released_reservation_bytes: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartialCleanupFailure {
+    pub lease: AcquisitionLease,
+    pub error: ContentError,
+}
+#[derive(Debug)]
+pub struct PartialCleanupBatch {
+    pub cleaned: Vec<PartialCleanup>,
+    pub blocked: Vec<PartialCleanupFailure>,
+    pub last_examined: Option<AcquisitionLease>,
+}
+
+pub(crate) struct NativeCleanupRequest {
+    lease: AcquisitionLease,
+    root: crate::persistence::acquisitions::storage::RootRecord,
+    activity: std::sync::Arc<files::NativeActivity>,
+}
+impl NativeCleanupRequest {
+    pub(crate) fn is_bound(&self) -> bool {
+        self.activity.matches(self.lease, self.root)
+    }
+    pub(crate) fn lease(&self) -> AcquisitionLease {
+        self.lease
+    }
+    pub(crate) fn root(&self) -> crate::persistence::acquisitions::storage::RootRecord {
+        self.root
+    }
+    pub(crate) fn hold(&self) -> std::sync::Arc<files::NativeActivity> {
+        std::sync::Arc::clone(&self.activity)
+    }
+}
+/// Constructed after the native adapter has observed absence under exact exclusion.
+pub(crate) struct NativeCleanupProof {
+    request: NativeCleanupRequest,
+    stage_id: [u8; 16],
+}
+impl NativeCleanupProof {
+    pub(crate) fn request(&self) -> &NativeCleanupRequest {
+        &self.request
+    }
+    pub(crate) fn stage_id(&self) -> [u8; 16] {
+        self.stage_id
+    }
+}
+
 /// Value-free diagnostics; no paths, SQL, URLs, bytes or underlying error chains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContentError {

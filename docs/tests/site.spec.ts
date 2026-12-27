@@ -13,6 +13,7 @@ const routes = [
   "decisions/native-verified-content/",
   "decisions/native-http-source/",
   "decisions/native-partial-recovery/",
+  "decisions/native-partial-cleanup/",
   "documentation/authoring/", "documentation/deployment/",
   "documentation/versioning/", "documentation/api-references/",
 ];

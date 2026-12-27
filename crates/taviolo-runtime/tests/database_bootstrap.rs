@@ -69,7 +69,7 @@ fn empty_directory_prepares_real_identity_and_history_then_releases() {
     let report = prepare_database(root.path()).unwrap();
     assert_eq!(report.sqlite_version, "3.54.1");
     assert_eq!(report.sqlite_source_id, SOURCE_ID);
-    assert_eq!(report.schema_version, 9);
+    assert_eq!(report.schema_version, 10);
     assert!(report.compile_options.iter().any(|o| o == "ENABLE_FTS5"));
     assert!(report.compile_options.iter().any(|o| o == "THREADSAFE=1"));
     assert!(report.compile_options.windows(2).all(|w| w[0] <= w[1]));
@@ -95,7 +95,7 @@ fn empty_directory_prepares_real_identity_and_history_then_releases() {
             "SELECT group_concat(name) FROM
              (SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY name)"
         ),
-        "_sqlx_migrations,acquisition_attempt_deleted,acquisition_attempt_expiry,acquisition_attempt_fixed,acquisition_attempt_inserted,acquisition_attempt_job_transition,acquisition_attempt_matches_job,acquisition_attempt_monotonic,acquisition_attempt_no_replace,acquisition_attempts,acquisition_input_immutable,acquisition_inputs,acquisition_job_deleted,acquisition_job_immutable,acquisition_job_inserted,acquisition_job_terminal,acquisition_job_updated,acquisition_jobs,acquisition_jobs_due,acquisition_result_binding,acquisition_result_fixed,acquisition_results,acquisition_stage_identity,acquisition_stage_insert,acquisition_stage_transition,acquisition_stages,acquisition_stages_recovery,acquisition_state,acquisition_state_immutable,acquisition_state_no_delete,asset_fixed,assets,assets_library,authority_grants,authority_libraries,authority_principals,authority_provisioning,content_blob_fixed,content_blobs,content_location_fixed,content_locations,local_authenticated_sessions,local_password_credentials,local_password_credentials_initial,local_password_credentials_no_delete,local_password_credentials_transition,local_profile_revisions,local_profile_revisions_no_delete,local_profile_revisions_no_update,local_profile_revisions_sequential,local_sessions_expiry,local_sessions_immutable,local_sessions_principal_expiry,native_stopped_attempts,native_stopped_charge,native_stopped_fixed,native_stopped_insert,native_stopped_retained,native_stopped_stage_fixed,storage_root_fixed,storage_roots"
+        "_sqlx_migrations,acquisition_attempt_deleted,acquisition_attempt_expiry,acquisition_attempt_fixed,acquisition_attempt_inserted,acquisition_attempt_job_transition,acquisition_attempt_matches_job,acquisition_attempt_monotonic,acquisition_attempt_no_replace,acquisition_attempts,acquisition_input_immutable,acquisition_inputs,acquisition_job_deleted,acquisition_job_immutable,acquisition_job_inserted,acquisition_job_terminal,acquisition_job_updated,acquisition_jobs,acquisition_jobs_due,acquisition_result_binding,acquisition_result_fixed,acquisition_results,acquisition_stage_identity,acquisition_stage_insert,acquisition_stage_transition,acquisition_stages,acquisition_stages_recovery,acquisition_state,acquisition_state_immutable,acquisition_state_no_delete,asset_fixed,assets,assets_library,authority_grants,authority_libraries,authority_principals,authority_provisioning,content_blob_fixed,content_blobs,content_location_fixed,content_locations,local_authenticated_sessions,local_password_credentials,local_password_credentials_initial,local_password_credentials_no_delete,local_password_credentials_transition,local_profile_revisions,local_profile_revisions_no_delete,local_profile_revisions_no_update,local_profile_revisions_sequential,local_sessions_expiry,local_sessions_immutable,local_sessions_principal_expiry,native_cleanup_confirmation_fixed,native_cleanup_confirmation_insert,native_cleanup_confirmation_retained,native_cleanup_confirmations,native_cleanup_intent_fixed,native_cleanup_intent_insert,native_cleanup_intent_retained,native_cleanup_intents,native_cleanup_release,native_stopped_attempts,native_stopped_charge,native_stopped_fixed,native_stopped_insert,native_stopped_retained,native_stopped_stage_fixed,storage_root_fixed,storage_roots"
     );
 }
 
@@ -105,13 +105,13 @@ fn repeated_preparation_is_idempotent_and_accepts_root_aliases() {
     let first = prepare_database(root.path()).unwrap();
     let second = prepare_database(&root.path().join(".")).unwrap();
     assert_eq!(first.sqlite_source_id, second.sqlite_source_id);
-    assert_eq!(second.schema_version, 9);
+    assert_eq!(second.schema_version, 10);
     assert_eq!(
         value(
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "9"
+        "10"
     );
 }
 
@@ -170,13 +170,13 @@ fn foreign_databases_are_refused_before_wal_or_format_stamping() {
 fn known_empty_ledger_can_recover_an_unapplied_first_migration() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path(), LEDGER);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 9);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
     assert_eq!(
         value(
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "9"
+        "10"
     );
 }
 
@@ -249,7 +249,7 @@ fn dirty_and_future_history_are_refused_without_repair() {
     for sql in [
         "UPDATE _sqlx_migrations SET success=0 WHERE version=1;",
         "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time)
-         SELECT 10,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
+         SELECT 11,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
     ] {
         let root = tempfile::tempdir().unwrap();
         prepare_database(root.path()).unwrap();
@@ -304,7 +304,7 @@ fn empty_or_triggered_known_history_is_refused() {
             root.path(),
             "SELECT CAST(count(*) AS TEXT) FROM _sqlx_migrations"
         ),
-        "9"
+        "10"
     );
 }
 
@@ -357,7 +357,7 @@ fn competing_writer_returns_classified_busy_within_process_deadline() {
     // Leave a legitimate pending second migration, rather than a read-only no-op.
     fixture(
         root.path(),
-        "DROP TABLE native_stopped_attempts; DROP TABLE acquisition_results; DROP TABLE acquisition_stages; DROP TABLE assets; DROP TABLE content_locations; DROP TABLE content_blobs; DROP TABLE storage_roots; DROP TABLE acquisition_attempts; DROP TABLE acquisition_inputs; DROP TABLE acquisition_jobs; DROP TABLE acquisition_state; DROP TABLE local_authenticated_sessions; DROP TABLE local_password_credentials; DROP TABLE local_profile_revisions; DROP TABLE authority_provisioning; DROP TABLE authority_grants;
+        "DROP TABLE native_cleanup_confirmations; DROP TABLE native_cleanup_intents; DROP TABLE native_stopped_attempts; DROP TABLE acquisition_results; DROP TABLE acquisition_stages; DROP TABLE assets; DROP TABLE content_locations; DROP TABLE content_blobs; DROP TABLE storage_roots; DROP TABLE acquisition_attempts; DROP TABLE acquisition_inputs; DROP TABLE acquisition_jobs; DROP TABLE acquisition_state; DROP TABLE local_authenticated_sessions; DROP TABLE local_password_credentials; DROP TABLE local_profile_revisions; DROP TABLE authority_provisioning; DROP TABLE authority_grants;
          DROP TABLE authority_libraries; DROP TABLE authority_principals;
          DELETE FROM _sqlx_migrations WHERE version>=2;",
     );
@@ -367,7 +367,7 @@ fn competing_writer_returns_classified_busy_within_process_deadline() {
     contender.expect("BUSY");
     contender.reap(true);
     writer.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 9);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
 }
 
 #[test]
@@ -455,7 +455,7 @@ fn independent_process_authority_prevents_database_creation() {
     ));
     assert!(!root.path().join("state.sqlite3").exists());
     child.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 9);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
 }
 
 #[test]
