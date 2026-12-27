@@ -243,23 +243,24 @@ test("runtime CI cannot narrow away native, bootstrap or owner lifecycle tests",
   }
 });
 
-test("offline composition and API run complete unprivileged suites on both platforms", () => {
+test("pure core, offline composition and API run complete unprivileged suites on both platforms", () => {
   const job = new Map(workflows()).get("ci.yml").jobs["runtime-ownership"];
   const commands = [
     "cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings",
+    "cargo test -p taviolo-core --all-targets --locked --offline",
     "cargo test -p taviolo --locked --offline",
     "cargo test -p taviolo-api --locked --offline",
   ];
   const requireComplete = (candidate) => {
     for (const command of commands) {
       const step = candidate.steps.find(step => step.run?.trim() === command);
-      assert.ok(step, "complete composition/API OS command is missing, narrowed or combined");
+      assert.ok(step, "complete core/composition/API OS command is missing, narrowed or combined");
       assert.equal(step.if, undefined);
       assert.equal(step["continue-on-error"], undefined);
     }
   };
   requireComplete(job);
-  for (const target of [1, 2]) {
+  for (const target of [1, 2, 3]) {
     for (const change of ["missing", "conditional", "ignored-only", "tolerated", "combined"]) {
       const candidate = structuredClone(job);
       const step = candidate.steps.find(step => step.run?.trim() === commands[target]);
