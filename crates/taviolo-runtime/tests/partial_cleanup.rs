@@ -37,6 +37,237 @@ fn retire(content: &LocalContent<'_>, claim: &AcquisitionClaim) {
         .reconcile_partial(claim.lease, PartialDisposition::RetryAt { not_before: 0 })
         .unwrap();
 }
+
+#[test]
+fn retired_stage_selection_keeps_a_newer_writer_and_cursor_history() {
+    use taviolo_runtime::content::{NativeCleanupState, RetiredStageId};
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path());
+    admit(&owner, scope, "same-job");
+    let first = claim(&owner, 100).unwrap();
+    let content = LocalContent::open(&owner, NonZeroU16::new(2).unwrap(), NonZeroU16::MIN).unwrap();
+    retire(&content, &first);
+    let listed = content.retired_partials(None, NonZeroU8::MIN).unwrap();
+    assert_eq!(listed.entries.len(), 1);
+    let entry = listed.entries[0];
+    assert_eq!(entry.job, first.record.id);
+    assert_eq!(entry.generation.get(), 1);
+    assert_eq!(entry.reservation_bytes, 100);
+    assert_eq!(entry.retained_reservation_bytes, 100);
+    assert_eq!(entry.cleanup, NativeCleanupState::Unrequested);
+    assert_eq!(
+        RetiredStageId::parse(&entry.id.to_string()).unwrap(),
+        entry.id
+    );
+    assert_eq!(listed.last_examined, Some(entry.id));
+    let next = claim(&owner, 200).unwrap();
+    let mut writer = content.begin(next.lease).unwrap();
+    writer.append(0, b"next generation stays safe").unwrap();
+    let cleaned = content.cleanup_retired_partial(entry.id).unwrap();
+    assert_eq!(cleaned.lease, first.lease);
+    assert_eq!(cleaned.released_reservation_bytes, 100);
+    assert_eq!(
+        partials(root.path()),
+        vec![b"next generation stays safe".to_vec()]
+    );
+    assert_eq!(content.cleanup_retired_partial(entry.id).unwrap(), cleaned);
+    let confirmed = content
+        .retired_partials(None, NonZeroU8::MIN)
+        .unwrap()
+        .entries[0];
+    assert_eq!(confirmed.cleanup, NativeCleanupState::Confirmed);
+    assert_eq!(confirmed.retained_reservation_bytes, 0);
+    assert_eq!(confirmed.reservation_bytes, 100);
+    assert!(
+        content
+            .retired_partials(Some(entry.id), NonZeroU8::MIN)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    let asset = writer.seal().unwrap().publish().unwrap().commit().unwrap();
+    content
+        .verify_asset(scope.principal, scope.library, asset.id, true)
+        .unwrap();
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+    assert_eq!(database(root.path(), ""), (0, 1, 1, 1));
+}
+
+#[test]
+fn retired_stage_cursor_is_bounded_across_generations_and_bound_to_its_root() {
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path());
+    admit(&owner, scope, "generations");
+    let first = claim(&owner, 100).unwrap();
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    retire(&content, &first);
+    let second = claim(&owner, 200).unwrap();
+    retire(&content, &second);
+    let page1 = content.retired_partials(None, NonZeroU8::MIN).unwrap();
+    assert_eq!(page1.entries.len(), 1);
+    assert_eq!(page1.entries[0].generation.get(), 1);
+    let page2 = content
+        .retired_partials(page1.last_examined, NonZeroU8::MIN)
+        .unwrap();
+    assert_eq!(page2.entries.len(), 1);
+    assert_eq!(page2.entries[0].generation.get(), 2);
+    assert_ne!(page1.entries[0].id, page2.entries[0].id);
+    content
+        .cleanup_retired_partial(page1.entries[0].id)
+        .unwrap();
+    let still_next = content
+        .retired_partials(page1.last_examined, NonZeroU8::MIN)
+        .unwrap();
+    assert_eq!(still_next.entries[0].id, page2.entries[0].id);
+    let foreign = tempfile::tempdir().unwrap();
+    let (_, other_owner) = setup(foreign.path());
+    let other = LocalContent::open(&other_owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    assert!(matches!(
+        other.retired_partials(page1.last_examined, NonZeroU8::MIN),
+        Err(ContentError::NotFound)
+    ));
+    assert_eq!(
+        other.cleanup_retired_partial(page2.entries[0].id),
+        Err(ContentError::NotFound)
+    );
+    assert!(
+        other
+            .retired_partials(None, NonZeroU8::MIN)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    drop(other);
+    block_on(other_owner.shutdown()).unwrap();
+    assert_eq!(partials(root.path()), vec![b"retained".to_vec()]);
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+    assert_eq!(database(root.path(), ""), (100, 2, 1, 1));
+}
+
+#[test]
+fn retired_stage_ids_are_canonical_bounded_selectors_not_paths() {
+    use taviolo_runtime::content::RetiredStageId;
+    for value in [
+        "",
+        "0",
+        "00000000000000000000000000000000",
+        "0000000000000000000000000000000A",
+        "0x000000000000000000000000000001",
+        "../00000000000000000000000000001",
+        "00000000000000000000000000000001\n",
+        "é0000000000000000000000000000001",
+    ] {
+        assert_eq!(
+            RetiredStageId::parse(value),
+            Err(ContentError::InvalidLimits)
+        );
+    }
+    let text = "00000000000000000000000000000001";
+    assert_eq!(RetiredStageId::parse(text).unwrap().to_string(), text);
+}
+
+#[test]
+fn stage_selectors_cannot_delete_active_prepared_or_completed_content() {
+    use taviolo_runtime::content::RetiredStageId;
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path());
+    admit(&owner, scope, "protected");
+    let claim = claim(&owner, 100).unwrap();
+    let content = LocalContent::open(&owner, NonZeroU16::new(2).unwrap(), NonZeroU16::MIN).unwrap();
+    let mut writer = content.begin(claim.lease).unwrap();
+    writer.append(0, b"original asset").unwrap();
+    let file = path(root.path());
+    let id = RetiredStageId::parse(file.file_stem().unwrap().to_str().unwrap()).unwrap();
+    assert_eq!(
+        content.cleanup_retired_partial(id),
+        Err(ContentError::NotFound)
+    );
+    assert!(matches!(
+        content.retired_partials(Some(id), NonZeroU8::MIN),
+        Err(ContentError::NotFound)
+    ));
+    let sealed = writer.seal().unwrap();
+    assert_eq!(
+        content.cleanup_retired_partial(id),
+        Err(ContentError::NotFound)
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"original asset");
+    drop(sealed);
+    let recovered = content.recover_prepared(None, NonZeroU8::MIN).unwrap();
+    assert_eq!(recovered.completed.len(), 1);
+    assert_eq!(
+        content.cleanup_retired_partial(id),
+        Err(ContentError::NotFound)
+    );
+    content
+        .verify_asset(
+            scope.principal,
+            scope.library,
+            recovered.completed[0].id,
+            true,
+        )
+        .unwrap();
+    assert!(
+        content
+            .retired_partials(None, NonZeroU8::MIN)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn selector_cleanup_reports_pending_and_preserves_reappeared_confirmed_names() {
+    use taviolo_runtime::content::NativeCleanupState;
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path());
+    admit(&owner, scope, "pending");
+    let claim = claim(&owner, 100).unwrap();
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    retire(&content, &claim);
+    let id = content
+        .retired_partials(None, NonZeroU8::MIN)
+        .unwrap()
+        .entries[0]
+        .id;
+    let file = path(root.path());
+    let permissions = std::fs::metadata(&file).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&file, readonly).unwrap();
+    assert_eq!(
+        content.cleanup_retired_partial(id),
+        Err(ContentError::Integrity)
+    );
+    let pending = content
+        .retired_partials(None, NonZeroU8::MIN)
+        .unwrap()
+        .entries[0];
+    assert_eq!(pending.cleanup, NativeCleanupState::Pending);
+    assert_eq!(pending.retained_reservation_bytes, 100);
+    assert_eq!(std::fs::read(&file).unwrap(), b"retained");
+    std::fs::set_permissions(&file, permissions).unwrap();
+    content.cleanup_retired_partial(id).unwrap();
+    std::fs::write(&file, b"reappeared, preserve").unwrap();
+    assert_eq!(
+        content.cleanup_retired_partial(id),
+        Err(ContentError::Integrity)
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"reappeared, preserve");
+    let confirmed = content
+        .retired_partials(None, NonZeroU8::MIN)
+        .unwrap()
+        .entries[0];
+    assert_eq!(confirmed.cleanup, NativeCleanupState::Confirmed);
+    assert_eq!(confirmed.retained_reservation_bytes, 0);
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+    assert_eq!(database(root.path(), ""), (0, 1, 1, 1));
+}
 fn database(root: &std::path::Path, sql: &'static str) -> (i64, i64, i64, i64) {
     let authority = taviolo_runtime::persistence::StateAuthority::try_acquire(root).unwrap();
     block_on(async {

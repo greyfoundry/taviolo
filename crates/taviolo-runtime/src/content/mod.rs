@@ -107,6 +107,68 @@ pub struct PartialRecoveryBatch {
     pub last_examined: Option<AcquisitionId>,
 }
 
+/// Installation-local stage selector. Every operation validates its retirement record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RetiredStageId([u8; 16]);
+impl RetiredStageId {
+    /// Parses an installation-local selector, not a credential or deletion permit.
+    ///
+    /// # Errors
+    /// Requires exactly32 lowercase ASCII hex digits encoding a nonzero ID.
+    pub fn parse(value: &str) -> Result<Self, ContentError> {
+        if value.len() != 32 || !value.bytes().all(|v| matches!(v,b'0'..=b'9'|b'a'..=b'f')) {
+            return Err(ContentError::InvalidLimits);
+        }
+        let value = u128::from_str_radix(value, 16).map_err(|_| ContentError::InvalidLimits)?;
+        Self::from_bytes(value.to_be_bytes())
+    }
+    pub(crate) fn from_bytes(value: [u8; 16]) -> Result<Self, ContentError> {
+        if value == [0; 16] {
+            return Err(ContentError::InvalidLimits);
+        }
+        Ok(Self(value))
+    }
+    pub(crate) fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+impl fmt::Display for RetiredStageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in &self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+impl fmt::Debug for RetiredStageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeCleanupState {
+    Unrequested,
+    Pending,
+    Confirmed,
+}
+
+/// Immutable receipt observations; not evidence of filesystem presence or free space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetiredPartial {
+    pub id: RetiredStageId,
+    pub job: AcquisitionId,
+    pub generation: std::num::NonZeroU16,
+    pub reservation_bytes: u64,
+    pub retained_reservation_bytes: u64,
+    pub cleanup: NativeCleanupState,
+}
+#[derive(Debug)]
+pub struct RetiredPartialBatch {
+    pub entries: Vec<RetiredPartial>,
+    pub last_examined: Option<RetiredStageId>,
+}
+
 /// Historical namespace-removal observation, not proof of reclaimed disk space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PartialCleanup {

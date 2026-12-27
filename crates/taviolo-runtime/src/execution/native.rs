@@ -375,6 +375,42 @@ pub fn recover_prepared_assets(
             .map_err(NativeContentError::Content)
     })
 }
+
+/// Inspects bounded immutable partial history; no filesystem presence is implied.
+///
+/// # Errors
+/// Invalid roots, records and unknown/foreign cursors are refused without fallback.
+pub fn list_retained_partials(
+    config: &BootstrapConfig,
+    after: Option<crate::content::RetiredStageId>,
+    limit: NonZeroU8,
+) -> Result<crate::content::RetiredPartialBatch, NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        content
+            .retired_partials(after, limit)
+            .map_err(NativeContentError::Content)
+    })
+}
+
+/// Explicitly cleans one operator-selected retired stage using native stop proof.
+///
+/// # Errors
+/// Active/prepared/completed/foreign or unsafe targets are preserved. Output can
+/// be lost after confirmation; replay the same selector, never a replacement path.
+pub fn cleanup_retained_partial(
+    config: &BootstrapConfig,
+    id: crate::content::RetiredStageId,
+) -> Result<crate::content::PartialCleanup, NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        content
+            .cleanup_retired_partial(id)
+            .map_err(NativeContentError::Content)
+    })
+}
 pub fn inspect_http(
     config: &BootstrapConfig,
     scope: ProvisionedScope,

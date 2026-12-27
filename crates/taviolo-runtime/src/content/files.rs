@@ -127,6 +127,44 @@ impl<'owner> LocalContent<'owner> {
     fn request(&self, operation: ContentOperation) -> Result<ContentOutcome, ContentError> {
         self.owner.client().content_blocking(operation)
     }
+    /// Lists bounded immutable retirement metadata; no file presence is implied.
+    ///
+    /// # Errors
+    /// Foreign/unknown cursors, corrupt records and changed roots are refused.
+    pub fn retired_partials(
+        &self,
+        after: Option<super::RetiredStageId>,
+        limit: NonZeroU8,
+    ) -> Result<super::RetiredPartialBatch, ContentError> {
+        self.disk.validate()?;
+        match self.request(ContentOperation::RetiredPartials {
+            root: self.root,
+            after,
+            limit,
+        })? {
+            ContentOutcome::RetiredPartials(batch) => Ok(batch),
+            _ => Err(ContentError::Integrity),
+        }
+    }
+    /// Cleans one explicitly selected retired stage through the existing native proof.
+    /// A parsed selector is not permission; the archive and root are revalidated.
+    ///
+    /// # Errors
+    /// Unknown/foreign IDs and unsafe, active, prepared or completed targets are refused.
+    pub fn cleanup_retired_partial(
+        &self,
+        id: super::RetiredStageId,
+    ) -> Result<PartialCleanup, ContentError> {
+        self.disk.validate()?;
+        let ContentOutcome::RetiredStage(plan) = self.request(ContentOperation::RetiredStage {
+            root: self.root,
+            id,
+        })?
+        else {
+            return Err(ContentError::Integrity);
+        };
+        self.cleanup_partial(plan.lease)
+    }
     /// Explicitly discards the archived streaming stage of a retired attempt.
     ///
     /// This trusted installation-owner capability needs no source key or user grant.

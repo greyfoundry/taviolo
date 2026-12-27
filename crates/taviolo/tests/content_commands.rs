@@ -279,6 +279,229 @@ fn wait_for(mut ready: impl FnMut() -> bool) {
     }
 }
 
+fn retire_cli_prefix(setup: &Setup, key: &str) -> String {
+    let prefix_count = || {
+        std::fs::read_dir(setup.root.join("content-v1/staging"))
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter(|entry| std::fs::read(entry.path()).is_ok_and(|b| b == b"partial"))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let before = prefix_count();
+    let server = Server::new(Reply::Truncated);
+    let child = start(&setup.fetch(key, &server), &server.uri());
+    wait_for(|| server.count() == 1 && prefix_count() == before + 1);
+    server.release();
+    assert!(!child.finish().status.success());
+    ok(call(
+        &setup.args(
+            "recover-http-partials",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "8"],
+        ),
+        b"",
+    ))
+}
+fn stage_ids(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| line.strip_prefix("retired stage: "))
+        .map(|line| line.split(',').next().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn cli_cleanup_selects_later_partial_and_preserves_an_earlier_partial_and_asset() {
+    let setup = Setup::new();
+    setup.grant();
+    let first = retire_cli_prefix(&setup, "first");
+    let first_id = stage_ids(&first)[0].clone();
+    killed_prepared(&setup, "asset", "published");
+    let completed = std::fs::read_dir(setup.root.join("content-v1/staging"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| std::fs::read(entry.path()).is_ok_and(|b| b == BYTES))
+        .unwrap()
+        .path();
+    let completed_id = completed.file_stem().unwrap().to_str().unwrap().to_owned();
+    ok(call(
+        &setup.args(
+            "recover-prepared-assets",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    let second = retire_cli_prefix(&setup, "second");
+    let ids = stage_ids(&second);
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[0], first_id);
+    let later = &ids[1];
+    let page = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", &first_id, "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert_eq!(stage_ids(&page), vec![later.clone()]);
+    let first_path = setup
+        .root
+        .join("content-v1/staging")
+        .join(format!("{first_id}.part"));
+    let later_path = setup
+        .root
+        .join("content-v1/staging")
+        .join(format!("{later}.part"));
+    let args = setup.args("cleanup-retained-partial", &["--stage", later]);
+    let cleaned = ok(call(&args, b""));
+    assert!(cleaned.contains("namespace cleanup confirmed"));
+    assert!(!later_path.exists());
+    assert_eq!(std::fs::read(&first_path).unwrap(), b"partial");
+    assert_eq!(ok(call(&args, b"")), cleaned);
+    let metadata = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    let first_line = metadata
+        .lines()
+        .find(|line| line.starts_with(&format!("retired stage: {first_id},")))
+        .unwrap();
+    let second_line = metadata
+        .lines()
+        .find(|line| line.starts_with(&format!("retired stage: {later},")))
+        .unwrap();
+    assert!(first_line.contains("retained 256, cleanup Unrequested"));
+    assert!(second_line.contains("retained 0, cleanup Confirmed"));
+    let bytes = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(bytes.status.success());
+    assert_eq!(bytes.stdout, BYTES);
+    assert!(
+        !call(
+            &setup.args("cleanup-retained-partial", &["--stage", &completed_id]),
+            b""
+        )
+        .status
+        .success()
+    );
+    let still_valid = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(still_valid.status.success());
+    assert_eq!(still_valid.stdout, BYTES);
+}
+
+#[test]
+fn cli_cleanup_preserves_pending_charge_then_replays_after_lost_output() {
+    let setup = Setup::new();
+    setup.grant();
+    let listing = retire_cli_prefix(&setup, "pending");
+    let id = stage_ids(&listing)[0].clone();
+    let path = setup
+        .root
+        .join("content-v1/staging")
+        .join(format!("{id}.part"));
+    let permissions = std::fs::metadata(&path).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&path, readonly).unwrap();
+    let args = setup.args("cleanup-retained-partial", &["--stage", &id]);
+    let failed = call(&args, b"");
+    assert!(!failed.status.success());
+    assert!(!String::from_utf8_lossy(&failed.stderr).contains(&setup.root.display().to_string()));
+    let pending = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert!(pending.contains("retained 256, cleanup Pending"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"partial");
+    std::fs::set_permissions(&path, permissions).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_taviolo"))
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert!(!OwnedChild(Some(child)).finish().status.success());
+    assert!(!path.exists());
+    let confirmed = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert!(confirmed.contains("retained 0, cleanup Confirmed"));
+    assert!(ok(call(&args, b"")).contains("namespace cleanup confirmed"));
+    std::fs::write(&path, b"reappeared, do not delete").unwrap();
+    assert!(!call(&args, b"").status.success());
+    assert_eq!(std::fs::read(&path).unwrap(), b"reappeared, do not delete");
+}
+
+#[test]
+fn cli_cleanup_is_root_bound_and_works_without_source_keys_or_user_grants() {
+    let setup = Setup::new();
+    setup.grant();
+    let listing = retire_cli_prefix(&setup, "keyless");
+    let id = stage_ids(&listing)[0].clone();
+    let path = setup
+        .root
+        .join("content-v1/staging")
+        .join(format!("{id}.part"));
+    let foreign = Setup::new();
+    for rejected in [&id, "00000000000000000000000000000001"] {
+        for arguments in [
+            foreign.args("cleanup-retained-partial", &["--stage", rejected]),
+            foreign.args(
+                "list-retained-partials",
+                &["--after-stage", rejected, "--limit", "1"],
+            ),
+        ] {
+            assert!(!call(&arguments, b"").status.success());
+            assert_eq!(std::fs::read(&path).unwrap(), b"partial");
+        }
+    }
+    ok(call(&setup.scoped("revoke-local-download", &[]), b""));
+    std::fs::remove_file(setup.root.join("acquisition.key")).unwrap();
+    let keyless = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert_eq!(stage_ids(&keyless), vec![id.clone()]);
+    assert!(keyless.contains("retained 256, cleanup Unrequested"));
+    ok(call(
+        &setup.args("cleanup-retained-partial", &["--stage", &id]),
+        b"",
+    ));
+    assert!(!path.exists());
+    let confirmed = ok(call(
+        &setup.args(
+            "list-retained-partials",
+            &["--after-stage", "0", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert!(confirmed.contains("retained 0, cleanup Confirmed"));
+    assert!(!setup.root.join("acquisition.key").exists());
+}
+
 #[test]
 #[ignore = "owned native recovery fixture, explicitly invoked and killed by parent"]
 fn native_recovery_fixture_child() {
