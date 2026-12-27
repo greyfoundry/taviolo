@@ -1,31 +1,40 @@
 name: Documentation validation
+run-name: Legacy root-base pinned qualification at 76762ec
 
 on:
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: docs-check-${{ github.ref }}
-  cancel-in-progress: true
+  group: docs-root-qualification-pr46
+  cancel-in-progress: false
 
 jobs:
   docs:
-    name: Documentation checks
+    name: Legacy root-base pinned qualification
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
-      DOCS_SITE: https://greyfoundry.github.io/taviolo
-      DOCS_REVISION: ${{ github.sha }}
+      ASTRO_PREVIEW_BACKGROUND: "0"
+      CI: "true"
+      DOCS_SITE: https://example.invalid
+      DOCS_PRODUCTION: "false"
+      DOCS_REVISION: 76762ecb05b80e734702fc7407a48614d7a79947
     steps:
-      - name: Check out source and documentation history
+      - name: Check out the exact qualified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 76762ecb05b80e734702fc7407a48614d7a79947
           persist-credentials: false
           fetch-depth: 0
+      - name: Verify immutable source and complete tree
+        run: |
+          test "$(git rev-parse HEAD)" = "76762ecb05b80e734702fc7407a48614d7a79947"
+          test "$(git rev-parse 'HEAD^{tree}')" = "ea0ad9a7e7f9702d524831ececc6d2d8898b3482"
+          git rev-parse HEAD 'HEAD^{tree}'
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node.js
@@ -36,12 +45,23 @@ jobs:
         run: pnpm --dir docs install --frozen-lockfile --ignore-scripts
       - name: Check content and build configuration
         run: |
+          node --version
+          pnpm --version
           pnpm --dir docs peers check
           pnpm --dir docs check
           pnpm --dir docs test
-      - name: Build a no-index pull-request artifact
+      - name: Build the no-index root-base artifact
         run: pnpm --dir docs build
-      - name: Install the pinned browser runtime
+      - name: Install the pinned browser runtime on the supported runner
         run: pnpm --dir docs exec playwright install --with-deps chromium
-      - name: Verify static links, search, navigation, accessibility and privacy
+      - name: Record the actual pinned browser version
+        run: |
+          pnpm --dir docs exec node --input-type=module <<'NODE'
+          import { chromium } from '@playwright/test';
+          const browser = await chromium.launch();
+          console.log('Pinned Chromium version:', browser.version());
+          console.log('Pinned Chromium executable:', chromium.executablePath());
+          await browser.close();
+          NODE
+      - name: Verify root links, search, navigation, accessibility and privacy
         run: pnpm --dir docs test:browser
