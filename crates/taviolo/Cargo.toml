@@ -13,6 +13,7 @@ taviolo-runtime = { path = "../taviolo-runtime" }
 serde_json.workspace = true
 tempfile = "=3.27.0"
 wait-timeout = "=0.2.1"
+tokio = { version = "=1.55.0", default-features = false, features = ["rt"] }
 
 [lints]
 workspace = true

@@ -13,6 +13,8 @@ taviolo inspect-http --config operator.json --principal 1 --library 1 --job 1
 taviolo verify-asset --config operator.json --principal 1 --library 1 --asset 1
 taviolo read-asset --config operator.json --principal 1 --library 1 --asset 1
 taviolo recover-http-partials --config operator.json --after-job 0 --limit 32
+taviolo retry-http-partials --config operator.json --after-job 0 --limit 32 --not-before 0
+taviolo recover-prepared-assets --config operator.json --after-job 0 --limit 32
 taviolo revoke-local-download --config operator.json --principal 1 --library 1
 ```
 
@@ -26,7 +28,13 @@ Default networking permits public HTTP on port 80 and HTTPS on port 443 with act
 
 Fetch registers Unix SIGINT/SIGTERM or Windows CTRL-C/CTRL-BREAK streams before claims. It requests stop and actually joins owned work before store shutdown; interrupted work exits 130 while a verified commit wins an interrupt/completion race. Signal handlers can remain process-wide until exit; the SDK default installs none. Actual Windows console-event delivery remains a separate manual qualification. No timer certifies termination of wedged OS file I/O.
 
-`recover-http-partials` explicitly retires a bounded window of stopped prior-owner streaming attempts as failed, preserving bytes and charge. Start with `--after-job 0`, then continue with the reported cursor, including past blocked entries. It does not discard/retry files or treat prepared results as streaming partials. Prepared recovery and archived cleanup use the [native recovery APIs](../taviolo-runtime/src/content/README.md). Unconfirmed store closure requires process restart. Local IDs and OS administration authenticate no remote caller.
+`recover-http-partials` explicitly retires a bounded window of stopped prior-owner streaming attempts as failed, preserving bytes and charge. `retry-http-partials` instead requests an absolute UTC retry time using `--not-before`; `0` requests immediate eligibility. It checks current download authority and preserves the original attempt budget, cancellation and exhaustion rules. The output reports actual resulting states and retained charges. Neither command starts a transfer or resumes partial bytes. A later explicit fetch of the original scope/key/input can execute eligible work.
+
+Choose retry before terminal failure retirement. A previously retired Fail, cancelled or exhausted outcome is not rearmed by another batch. A zero count may mean an earlier operation already committed; it does not prove a retry was scheduled. Inspect the original job instead of automatically creating a different request key. Manual retry times are not persisted source cooldown enforcement or an automatic interpretation of Retry-After.
+
+`recover-prepared-assets` verifies sealed or published prior results and commits only verified content, without source input or networking. This installation-owner recovery does not need a new download grant; asset reads still require catalogue authority. Corrupt or unsafe files remain blocked and preserved. A verified existing identical blob can supply recovery without trusting a corrupt staged copy.
+
+All three commands take `--after-job 0` initially and `--limit 1..255`; continue with the reported cursor, including past blocked entries. They report bounded summaries and per-job blocks. Output can fail after commits: inspect original jobs or replay their original fetch keys to recover metadata without duplicating completed downloads. Archived cleanup remains in the [native recovery APIs](../taviolo-runtime/src/content/README.md); these commands delete no files. Unconfirmed store closure requires process restart. Local IDs and OS administration authenticate no remote caller.
 
 Build/run this developer binary with `cargo run -p taviolo --locked --offline -- ...` after fetching the graph. Installer/distribution and content listener remain separate work. See the [native host ADR](../../docs/src/content/docs/decisions/native-content-commands.md).
 

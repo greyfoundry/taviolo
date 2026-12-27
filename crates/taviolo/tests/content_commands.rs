@@ -19,6 +19,7 @@ enum Reply {
     Hold,
     RateLimited,
     Truncated,
+    TruncatedThenSuccess,
 }
 struct Server {
     port: u16,
@@ -71,7 +72,12 @@ impl Server {
                 if !input.ends_with(b"\r\n\r\n") {
                     continue;
                 }
-                count.fetch_add(1, Ordering::AcqRel);
+                let previous = count.fetch_add(1, Ordering::AcqRel);
+                let reply = if reply == Reply::TruncatedThenSuccess && previous > 0 {
+                    Reply::Success
+                } else {
+                    reply
+                };
                 match reply {
                     Reply::Success => {
                         let _ = write!(
@@ -84,7 +90,7 @@ impl Server {
                     Reply::RateLimited => {
                         let _=stream.write_all(b"HTTP/1.1 429 Fixture\r\nContent-Length: 0\r\nRetry-After: 120\r\nConnection: close\r\n\r\n");
                     }
-                    Reply::Truncated => {
+                    Reply::Truncated | Reply::TruncatedThenSuccess => {
                         let _=stream.write_all(b"HTTP/1.1 200 Fixture\r\nContent-Length: 100\r\nConnection: close\r\n\r\npartial");
                         while !done.load(Ordering::Acquire) && !released.load(Ordering::Acquire) {
                             std::thread::sleep(Duration::from_millis(5));
@@ -274,6 +280,286 @@ fn wait_for(mut ready: impl FnMut() -> bool) {
 }
 
 #[test]
+#[ignore = "owned native recovery fixture, explicitly invoked and killed by parent"]
+fn native_recovery_fixture_child() {
+    use std::num::{NonZeroU16, NonZeroU32};
+    use taviolo_runtime::{
+        content::LocalContent,
+        credentials::PrincipalId,
+        persistence::{
+            acquisitions::{
+                AcquisitionCapacity, AcquisitionKey, HttpAcquisitionRequest, SourceUri,
+            },
+            local_profiles::LibraryId,
+            store::StoreOwner,
+        },
+    };
+    let root = std::env::var_os("TAVIOLO_RECOVERY_TEST_ROOT").unwrap();
+    let key = std::env::var("TAVIOLO_RECOVERY_TEST_KEY").unwrap();
+    let mode = std::env::var("TAVIOLO_RECOVERY_TEST_MODE").unwrap();
+    let ready = std::env::var_os("TAVIOLO_RECOVERY_TEST_READY").unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let owner =
+        StoreOwner::open(std::path::Path::new(&root), NonZeroU16::new(16).unwrap()).unwrap();
+    let claim = runtime.block_on(async {
+        let client = owner.client();
+        client
+            .admit_http_acquisition(
+                PrincipalId(1),
+                LibraryId(1),
+                true,
+                &AcquisitionKey::parse(&key).unwrap(),
+                HttpAcquisitionRequest::new(
+                    SourceUri::from_owned("https://fixture.invalid/recovery".into()).unwrap(),
+                    256,
+                    3,
+                )
+                .unwrap(),
+                NonZeroU32::new(32).unwrap(),
+            )
+            .await
+            .unwrap();
+        client
+            .claim_http_acquisition(
+                true,
+                AcquisitionCapacity::new(NonZeroU16::new(8).unwrap(), 4096).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let mut writer = content.begin(claim.lease).unwrap();
+    let bytes = if key == "corrupt" {
+        b"original corrupt-candidate bytes".as_slice()
+    } else {
+        BYTES
+    };
+    writer.append(0, bytes).unwrap();
+    let sealed = writer.seal().unwrap();
+    let hold = || {
+        std::fs::write(&ready, b"NATIVE_RECOVERY_READY").unwrap();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+    };
+    match mode.as_str() {
+        "sealed" => {
+            let _sealed = sealed;
+            hold();
+        }
+        "published" => {
+            let _published = sealed.publish().unwrap();
+            hold();
+        }
+        _ => panic!("unknown recovery fixture mode"),
+    }
+    drop(content);
+    runtime.block_on(owner.shutdown()).unwrap();
+}
+
+fn killed_prepared(setup: &Setup, key: &str, mode: &str) {
+    let ready = setup.directory.path().join(format!("ready-{key}"));
+    let mut child = OwnedChild(Some(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "native_recovery_fixture_child",
+                "--nocapture",
+            ])
+            .env("TAVIOLO_RECOVERY_TEST_ROOT", &setup.root)
+            .env("TAVIOLO_RECOVERY_TEST_KEY", key)
+            .env("TAVIOLO_RECOVERY_TEST_MODE", mode)
+            .env("TAVIOLO_RECOVERY_TEST_READY", &ready)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    wait_for(|| {
+        let process = child.0.as_mut().unwrap();
+        if let Some(status) = process.try_wait().unwrap() {
+            let mut error = String::new();
+            process
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut error)
+                .unwrap();
+            panic!("recovery fixture exited {status}: {error}");
+        }
+        std::fs::read(&ready).is_ok_and(|value| value == b"NATIVE_RECOVERY_READY")
+    });
+    child.0.as_mut().unwrap().kill().unwrap();
+    assert!(!child.finish().status.success());
+}
+
+#[test]
+fn cli_recovers_killed_prepared_and_published_content_without_network_or_duplicates() {
+    for mode in ["sealed", "published"] {
+        let setup = Setup::new();
+        setup.grant();
+        killed_prepared(&setup, "original", mode);
+        if mode == "published" {
+            ok(call(&setup.scoped("revoke-local-download", &[]), b""));
+        }
+        let args = setup.args(
+            "recover-prepared-assets",
+            &["--after-job", "0", "--limit", "8"],
+        );
+        let recovered = ok(call(&args, b""));
+        assert!(recovered.contains("completed 1, blocked 0"));
+        assert!(recovered.contains("asset 1"));
+        if mode == "published" {
+            assert!(
+                !call(&setup.scoped("inspect-http", &["--job", "1"]), b"")
+                    .status
+                    .success()
+            );
+            setup.grant();
+        }
+        assert!(
+            ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b"")).contains("Completed")
+        );
+        let bytes = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+        assert!(bytes.status.success());
+        assert_eq!(bytes.stdout, BYTES);
+        assert!(ok(call(&args, b"")).contains("completed 0, blocked 0"));
+        assert!(
+            !call(&setup.scoped("verify-asset", &["--asset", "2"]), b"")
+                .status
+                .success()
+        );
+        assert_eq!(
+            std::fs::read_dir(setup.root.join("content-v1/objects"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn cli_prepared_cursor_advances_past_corrupt_bytes_and_preserves_them() {
+    let setup = Setup::new();
+    setup.grant();
+    killed_prepared(&setup, "corrupt", "sealed");
+    let corrupt = std::fs::read_dir(setup.root.join("content-v1/staging"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let corrupt_length = std::fs::metadata(&corrupt).unwrap().len() as usize;
+    std::fs::write(&corrupt, vec![b'x'; corrupt_length]).unwrap();
+    killed_prepared(&setup, "valid", "sealed");
+    let blocked = ok(call(
+        &setup.args(
+            "recover-prepared-assets",
+            &["--after-job", "0", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert!(blocked.contains("completed 0, blocked 1, after-job 1"));
+    assert_eq!(std::fs::read(&corrupt).unwrap(), vec![b'x'; corrupt_length]);
+    let recovered = ok(call(
+        &setup.args(
+            "recover-prepared-assets",
+            &["--after-job", "1", "--limit", "1"],
+        ),
+        b"",
+    ));
+    assert!(recovered.contains("completed 1, blocked 0, after-job 2"));
+    let read = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(read.status.success());
+    assert_eq!(read.stdout, BYTES);
+    let replay = ok(call(
+        &setup.args(
+            "recover-prepared-assets",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    assert!(replay.contains("completed 0, blocked 1"));
+    assert_eq!(std::fs::read(&corrupt).unwrap(), vec![b'x'; corrupt_length]);
+}
+
+#[test]
+fn cli_explicit_retry_preserves_partial_and_original_key_until_a_requested_fetch() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::TruncatedThenSuccess);
+    let child = start(&setup.fetch("same-intent", &server), &server.uri());
+    wait_for(|| setup.partial());
+    server.release();
+    assert!(!child.finish().status.success());
+    let args = setup.args(
+        "retry-http-partials",
+        &["--after-job", "0", "--limit", "8", "--not-before", "0"],
+    );
+    let retry = ok(call(&args, b""));
+    assert!(retry.contains("retired 1, blocked 0"));
+    assert!(retry.contains("Ready"));
+    assert!(setup.partial());
+    assert_eq!(server.count(), 1);
+    assert!(ok(call(&args, b"")).contains("retired 0, blocked 0"));
+    assert_eq!(server.count(), 1);
+    let result = ok(call(&setup.fetch("same-intent", &server), &server.uri()));
+    assert!(result.contains("HTTP job: 1"));
+    assert!(result.contains("asset available: asset 1"));
+    assert_eq!(server.count(), 2);
+    assert!(setup.partial());
+    let status = ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b""));
+    assert!(status.contains("Completed"));
+    assert!(status.contains("attempts 2"));
+    assert!(
+        !call(&setup.scoped("inspect-http", &["--job", "2"]), b"")
+            .status
+            .success()
+    );
+    let read = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(read.status.success());
+    assert_eq!(read.stdout, BYTES);
+}
+
+#[test]
+fn cli_lost_prepared_recovery_output_keeps_the_committed_asset_inspectable() {
+    let setup = Setup::new();
+    setup.grant();
+    killed_prepared(&setup, "lost-output", "published");
+    let args = setup.args(
+        "recover-prepared-assets",
+        &["--after-job", "0", "--limit", "8"],
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_taviolo"))
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = OwnedChild(Some(child)).finish();
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains(&setup.root.display().to_string()));
+    assert!(ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b"")).contains("Completed"));
+    assert!(ok(call(&args, b"")).contains("completed 0, blocked 0"));
+    let bytes = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(bytes.status.success());
+    assert_eq!(bytes.stdout, BYTES);
+    assert!(
+        !call(&setup.scoped("verify-asset", &["--asset", "2"]), b"")
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn fixture_waits_for_headers_on_an_accepted_socket() {
     let server = Server::new(Reply::Success);
     let mut client = std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
@@ -296,6 +582,82 @@ fn fixture_waits_for_headers_on_an_accepted_socket() {
     client.read_to_end(&mut response).unwrap();
     assert!(response.ends_with(BYTES));
     assert_eq!(server.count(), 1);
+}
+
+#[test]
+fn cli_retry_requires_current_authority_and_preserves_future_and_terminal_policy() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Truncated);
+    let child = start(&setup.fetch("future", &server), &server.uri());
+    wait_for(|| setup.partial());
+    server.release();
+    assert!(!child.finish().status.success());
+    ok(call(&setup.scoped("revoke-local-download", &[]), b""));
+    let retry = setup.args(
+        "retry-http-partials",
+        &["--after-job", "0", "--limit", "8", "--not-before", "0"],
+    );
+    let denied = ok(call(&retry, b""));
+    assert!(denied.contains("retired 0, blocked 1"));
+    assert!(setup.partial());
+    assert_eq!(server.count(), 1);
+    setup.grant();
+    let before = ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b""));
+    assert!(!before.contains("Ready"));
+    assert!(before.contains("attempts 1"));
+    let future = setup.args(
+        "retry-http-partials",
+        &[
+            "--after-job",
+            "0",
+            "--limit",
+            "8",
+            "--not-before",
+            "9223372036854775807",
+        ],
+    );
+    let scheduled = ok(call(&future, b""));
+    assert!(scheduled.contains("retired 1, blocked 0"));
+    assert!(scheduled.contains("Ready"));
+    assert!(setup.partial());
+    assert!(
+        !call(&setup.fetch("future", &server), &server.uri())
+            .status
+            .success()
+    );
+    assert_eq!(server.count(), 1);
+    assert!(ok(call(&retry, b"")).contains("retired 0, blocked 0"));
+    let retained = ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b""));
+    assert!(retained.contains("9223372036854775807"));
+    assert!(retained.contains("attempts 1"));
+    assert!(setup.partial());
+
+    let terminal = Setup::new();
+    terminal.grant();
+    let limited = Server::new(Reply::RateLimited);
+    assert!(
+        !call(&terminal.fetch("terminal", &limited), &limited.uri())
+            .status
+            .success()
+    );
+    ok(call(
+        &terminal.args(
+            "recover-http-partials",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    let after_fail = ok(call(
+        &terminal.args(
+            "retry-http-partials",
+            &["--after-job", "0", "--limit", "8", "--not-before", "0"],
+        ),
+        b"",
+    ));
+    assert!(after_fail.contains("retired 0, blocked 0"));
+    assert!(ok(call(&terminal.scoped("inspect-http", &["--job", "1"]), b"")).contains("Failed"));
+    assert_eq!(limited.count(), 1);
 }
 
 #[test]

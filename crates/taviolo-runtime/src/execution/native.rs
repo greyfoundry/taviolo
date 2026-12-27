@@ -310,11 +310,68 @@ pub fn recover_http_partials(
     after: Option<AcquisitionId>,
     limit: NonZeroU8,
 ) -> Result<crate::content::PartialRecoveryBatch, NativeContentError> {
+    retire_partials(
+        config,
+        after,
+        limit,
+        crate::content::PartialDisposition::Fail,
+    )
+}
+
+/// Schedules an explicit retry of stopped prior-run streaming work. Keeps bytes.
+/// This does not start networking or change a previously retired disposition.
+///
+/// # Errors
+/// Rejects negative UTC timestamps before store access; individual blocked attempts
+/// retain their state and conservative charges in the returned bounded batch.
+pub fn retry_http_partials(
+    config: &BootstrapConfig,
+    after: Option<AcquisitionId>,
+    limit: NonZeroU8,
+    not_before: i64,
+) -> Result<crate::content::PartialRecoveryBatch, NativeContentError> {
+    if not_before < 0 {
+        return Err(NativeContentError::InvalidInput);
+    }
+    retire_partials(
+        config,
+        after,
+        limit,
+        crate::content::PartialDisposition::RetryAt { not_before },
+    )
+}
+
+fn retire_partials(
+    config: &BootstrapConfig,
+    after: Option<AcquisitionId>,
+    limit: NonZeroU8,
+    disposition: crate::content::PartialDisposition,
+) -> Result<crate::content::PartialRecoveryBatch, NativeContentError> {
     owned(config, |owner, _| {
         let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
             .map_err(NativeContentError::Content)?;
         content
-            .recover_partials(after, limit, crate::content::PartialDisposition::Fail)
+            .recover_partials(after, limit, disposition)
+            .map_err(NativeContentError::Content)
+    })
+}
+
+/// Verifies and commits a bounded batch of prior prepared native results.
+/// No source input, download grant or network request is created by this operation.
+///
+/// # Errors
+/// Unsafe, corrupt or unavailable files remain blocked and recoverable; output can
+/// be lost after a commit, so inspect original jobs or replay their original keys.
+pub fn recover_prepared_assets(
+    config: &BootstrapConfig,
+    after: Option<AcquisitionId>,
+    limit: NonZeroU8,
+) -> Result<crate::content::RecoveryBatch, NativeContentError> {
+    owned(config, |owner, _| {
+        let content = LocalContent::open(owner, NonZeroU16::MIN, NonZeroU16::MIN)
+            .map_err(NativeContentError::Content)?;
+        content
+            .recover_prepared(after, limit)
             .map_err(NativeContentError::Content)
     })
 }
@@ -369,4 +426,29 @@ pub fn read_asset(
         }
         output.flush().map_err(|_| NativeContentError::Output)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn negative_retry_time_is_rejected_before_opening_or_creating_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("absent-state");
+        let path = directory.path().join("operator.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(
+                &serde_json::json!({"schema_version":1,"state_root":root,"max_parallelism":1}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let config = BootstrapConfig::from_file(&path).unwrap();
+        assert!(matches!(
+            retry_http_partials(&config, None, NonZeroU8::MIN, -1),
+            Err(NativeContentError::InvalidInput)
+        ));
+        assert!(!root.exists());
+    }
 }

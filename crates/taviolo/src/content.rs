@@ -27,6 +27,8 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "verify-asset"
                 | "read-asset"
                 | "recover-http-partials"
+                | "retry-http-partials"
+                | "recover-prepared-assets"
         )
     )
 }
@@ -55,16 +57,39 @@ pub(super) fn execute(
     input_terminal: bool,
     output_terminal: bool,
 ) -> Result<(), Failure> {
-    if arguments
-        .first()
-        .is_some_and(|value| value == "recover-http-partials")
-    {
-        let [_, flag, path, after_flag, after, limit_flag, limit] = arguments else {
+    if arguments.first().is_some_and(|value| {
+        matches!(
+            value.to_str(),
+            Some("recover-http-partials" | "retry-http-partials" | "recover-prepared-assets")
+        )
+    }) {
+        let [
+            command,
+            flag,
+            path,
+            after_flag,
+            after,
+            limit_flag,
+            limit,
+            tail @ ..,
+        ] = arguments
+        else {
             return Err(Failure::Usage);
         };
         if flag != "--config" || after_flag != "--after-job" || limit_flag != "--limit" {
             return Err(Failure::Usage);
         }
+        let retry_at = match (command.to_str(), tail) {
+            (Some("recover-http-partials" | "recover-prepared-assets"), []) => None,
+            (Some("retry-http-partials"), [flag, time]) if flag == "--not-before" => {
+                let time: i64 = number(time)?;
+                if time < 0 {
+                    return Err(Failure::Content(NativeContentError::InvalidInput));
+                }
+                Some(time)
+            }
+            _ => return Err(Failure::Usage),
+        };
         let after: u64 = number(after)?;
         let after = if after == 0 {
             None
@@ -77,16 +102,61 @@ pub(super) fn execute(
         let limit = std::num::NonZeroU8::new(number(limit)?)
             .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
         let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
-        let batch =
-            native::recover_http_partials(&config, after, limit).map_err(Failure::Content)?;
+        if command == "recover-prepared-assets" {
+            let batch =
+                native::recover_prepared_assets(&config, after, limit).map_err(Failure::Content)?;
+            writeln!(
+                output,
+                "prepared content recovery: completed {}, blocked {}, after-job {}",
+                batch.completed.len(),
+                batch.blocked.len(),
+                batch.last_examined.map_or(0, AcquisitionId::get)
+            )
+            .map_err(|_| Failure::Content(NativeContentError::Output))?;
+            for asset in batch.completed {
+                asset_line(output, asset, "recovered")?;
+            }
+            for blocked in batch.blocked {
+                writeln!(
+                    output,
+                    "prepared recovery blocked: job {}, {}",
+                    blocked.job.get(),
+                    blocked.error
+                )
+                .map_err(|_| Failure::Content(NativeContentError::Output))?;
+            }
+            return Ok(());
+        }
+        let batch = match retry_at {
+            Some(time) => native::retry_http_partials(&config, after, limit, time),
+            None => native::recover_http_partials(&config, after, limit),
+        }
+        .map_err(Failure::Content)?;
+        let action = if retry_at.is_some() {
+            "retry policy"
+        } else {
+            "recovery"
+        };
         writeln!(
             output,
-            "HTTP partial recovery: retired {}, blocked {}, after-job {}; bytes preserved",
+            "HTTP partial {action}: retired {}, blocked {}, after-job {}; bytes preserved",
             batch.reconciled.len(),
             batch.blocked.len(),
             batch.last_examined.map_or(0, AcquisitionId::get)
         )
         .map_err(|_| Failure::Content(NativeContentError::Output))?;
+        if retry_at.is_some() {
+            for retired in &batch.reconciled {
+                writeln!(
+                    output,
+                    "HTTP stopped outcome: job {}, state {:?}, retained bytes {}",
+                    retired.record.id.get(),
+                    retired.record.snapshot.state,
+                    retired.retained_reservation_bytes
+                )
+                .map_err(|_| Failure::Content(NativeContentError::Output))?;
+            }
+        }
         for blocked in batch.blocked {
             writeln!(
                 output,
@@ -238,6 +308,74 @@ mod tests {
         ];
         result.extend(tail.iter().map(OsString::from));
         result
+    }
+    #[test]
+    fn recovery_grammar_and_bounds_fail_before_config_or_secret_input() {
+        let base = |command: &str| {
+            vec![
+                OsString::from(command),
+                "--config".into(),
+                "missing-sensitive-config".into(),
+                "--after-job".into(),
+                "0".into(),
+                "--limit".into(),
+                "8".into(),
+            ]
+        };
+        for command in [
+            "recover-http-partials",
+            "retry-http-partials",
+            "recover-prepared-assets",
+        ] {
+            for (index, value) in [
+                (4, "-1"),
+                (4, "01"),
+                (4, "9223372036854775808"),
+                (6, "0"),
+                (6, "256"),
+                (6, "08"),
+            ] {
+                let mut arguments = base(command);
+                arguments[index] = value.into();
+                if command == "retry-http-partials" {
+                    arguments.extend([OsString::from("--not-before"), "0".into()]);
+                }
+                assert!(matches!(
+                    execute(&arguments, &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
+        }
+        for value in ["-1", "+1", "01", "9223372036854775808", "1\n", ""] {
+            let mut arguments = base("retry-http-partials");
+            arguments.extend([OsString::from("--not-before"), value.into()]);
+            assert!(matches!(
+                execute(&arguments, &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Content(NativeContentError::InvalidInput))
+            ));
+        }
+        for command in ["recover-http-partials", "recover-prepared-assets"] {
+            let mut arguments = base(command);
+            arguments.push("--unexpected".into());
+            assert!(matches!(
+                execute(&arguments, &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Usage)
+            ));
+        }
+        for command in [
+            "recover-http-partials",
+            "retry-http-partials",
+            "recover-prepared-assets",
+        ] {
+            let mut arguments = base(command);
+            if command == "retry-http-partials" {
+                arguments.extend([OsString::from("--not-before"), "0".into()]);
+            }
+            assert!(matches!(
+                execute(&arguments, &mut Vec::new(), NeverRead, true, true),
+                Err(Failure::Configuration(_))
+            ));
+        }
     }
     #[test]
     fn terminal_url_and_binary_output_fail_before_input_or_config() {
