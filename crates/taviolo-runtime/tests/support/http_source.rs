@@ -52,21 +52,28 @@ pub struct Fixture {
 }
 impl Fixture {
     pub fn new(handler: impl Fn(&[u8]) -> Reply + Send + Sync + 'static) -> Self {
-        Self::start(handler, None, false)
+        Self::with_delay(handler, Duration::ZERO)
+    }
+    pub fn with_delay(
+        handler: impl Fn(&[u8]) -> Reply + Send + Sync + 'static,
+        delay: Duration,
+    ) -> Self {
+        Self::start(handler, None, false, delay)
     }
     pub fn tls(
         handler: impl Fn(&[u8]) -> Reply + Send + Sync + 'static,
         config: Arc<rustls::ServerConfig>,
     ) -> Self {
-        Self::start(handler, Some(config), false)
+        Self::start(handler, Some(config), false, Duration::ZERO)
     }
     pub fn ipv6(handler: impl Fn(&[u8]) -> Reply + Send + Sync + 'static) -> Self {
-        Self::start(handler, None, true)
+        Self::start(handler, None, true, Duration::ZERO)
     }
     fn start(
         handler: impl Fn(&[u8]) -> Reply + Send + Sync + 'static,
         tls: Option<Arc<rustls::ServerConfig>>,
         ipv6: bool,
+        delay: Duration,
     ) -> Self {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&requests);
@@ -108,6 +115,7 @@ impl Fixture {
                                     if request.windows(4).any(|w|w==b"\r\n\r\n"){break;}
                                 }
                                 requests.lock().unwrap().push(request.clone());
+                                if !delay.is_zero(){tokio::time::sleep(delay).await;}
                                 match handler(&request) {
                                     Reply::Raw(bytes)=>{let _=timeout(Duration::from_secs(5),stream.write_all(&bytes)).await;},
                                     Reply::Stall=>{let mut eof=[0]; assert_eq!(timeout(Duration::from_secs(10),stream.read(&mut eof)).await.unwrap().unwrap(),0);},
