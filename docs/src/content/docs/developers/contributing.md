@@ -220,6 +220,8 @@ Run `cargo test -p taviolo-runtime --test partial_cleanup --locked --offline` an
 
 ### Bounded acquisition admission
 
+The HTTP suite also checks `stopped_receipt_releases_request_capacity_before_producer_frame_returns` in the runtime unit tests and `shared_worker_fixture_parent_failure_cannot_strand_readers` in the integration tests. A stopped request releases its transport capacity before its receipt is observable. The owned-child regression checks that a parent assertion cannot strand readers during fixture unwind. Keep the admission, backpressure and cancellation assertions; a hung platform job needs diagnosis before another publication attempt.
+
 Run `cargo test -p taviolo-runtime --test acquisition_selection --test acquisition_attempts --locked --offline` and the runtime/store unit suites. Fixtures exercise host/byte/slot deferral without claims, finite cursors under new arrivals, corrupted input, concurrent selection, current grants, missing keys, clock/incarnation fences, ignored/failed transaction writes, abandoned replies and owned process-kill recovery. The synthetic 50,000-row corrupt-input fixture tests bounded packets; it is not a useful-throughput or subscription-capacity benchmark. The pinned query-plan diagnostic observes the existing due index without sorting, independently of transport speed. See the [admission ADR](../../decisions/bounded-acquisition-selection/) and [native contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/README.md#bounded-admission-selection). Advance/reset cursors deliberately and preserve unknown-outcome reservations.
 
 ## Keep changes reviewable

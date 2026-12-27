@@ -552,8 +552,37 @@ impl Drop for HttpSourceOwner {
 }
 
 fn reject(command: Command, error: HttpError) {
-    command.output.failure(error);
-    let _ = command.done.send(Err(error));
+    complete_request(command, Err(error));
+}
+fn complete_request(command: Command, result: Result<HttpCompletion, HttpError>) {
+    complete_request_with(command, result, |done, value| {
+        let _ = done.send(value);
+    });
+}
+fn complete_request_with(
+    command: Command,
+    result: Result<HttpCompletion, HttpError>,
+    send_reply: impl FnOnce(
+        sync::SyncSender<Result<HttpCompletion, HttpError>>,
+        Result<HttpCompletion, HttpError>,
+    ),
+) {
+    let Command {
+        target,
+        output,
+        done,
+        cancel,
+        authorization,
+        _slot,
+        max_bytes: _,
+    } = command;
+    if let Err(error) = result {
+        output.failure(error);
+    }
+    // Completion is a stopped-resource observation. Return the request permit
+    // and close its output before waking a consumer that may admit more work.
+    drop((target, output, cancel, authorization, _slot));
+    send_reply(done, result);
 }
 async fn run_request(
     mut command: Command,
@@ -570,10 +599,7 @@ async fn run_request(
             result=network.fetch(&command.target,command.max_bytes,&command.output,command.authorization.as_ref())=>result,
         }
     };
-    if let Err(error) = result {
-        command.output.failure(error);
-    }
-    let _ = command.done.send(result);
+    complete_request(command, result);
 }
 
 /// Blocking reader. Drop cancels and waits for the owned request to stop.
@@ -703,6 +729,50 @@ impl Drop for HttpRead<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopped_receipt_releases_request_capacity_before_producer_frame_returns() {
+        let slots = Arc::new(Semaphore::new(1));
+        let permit = Arc::clone(&slots).try_acquire_owned().unwrap();
+        let (sender, _events) = sync::sync_channel(1);
+        let (done, receipt) = sync::sync_channel(1);
+        let (_cancel, cancel) = oneshot::channel();
+        let command = Command {
+            target: Target::parse("https://fixture.invalid/receipt").unwrap(),
+            max_bytes: 1,
+            output: Output {
+                sender,
+                capacity: Arc::new(Semaphore::new(1)),
+            },
+            done,
+            cancel,
+            authorization: None,
+            _slot: permit,
+        };
+        std::thread::scope(|scope| {
+            let (release, waiting) = sync::sync_channel::<()>(1);
+            let (entered, seen) = sync::sync_channel(1);
+            let worker = scope.spawn(move || {
+                complete_request_with(command, Err(HttpError::Cancelled), |done, value| {
+                    done.send(value).unwrap();
+                    entered.send(()).unwrap();
+                    let _ = waiting.recv_timeout(Duration::from_secs(10));
+                })
+            });
+            assert_eq!(
+                receipt.recv_timeout(Duration::from_secs(5)).unwrap(),
+                Err(HttpError::Cancelled)
+            );
+            seen.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(
+                slots.available_permits(),
+                1,
+                "a stopped receipt must return request capacity even while its producer frame remains alive"
+            );
+            drop(release);
+            worker.join().unwrap();
+        });
+    }
 
     #[test]
     fn stopped_success_without_consumed_eof_is_never_a_source_completion() {

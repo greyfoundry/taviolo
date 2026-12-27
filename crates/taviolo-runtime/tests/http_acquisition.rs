@@ -723,6 +723,9 @@ fn explicit_ipv6_loopback_binding_uses_the_bound_transport() {
 
 #[test]
 fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
+    shared_worker_scenario(false);
+}
+fn shared_worker_scenario(inject_parent_failure: bool) {
     let (gate, held) = tokio::sync::watch::channel(false);
     let fixture = Fixture::new(move |request| {
         if request.starts_with(b"GET /fast ") {
@@ -737,12 +740,13 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
     let source = source(&[(fixture.url(""), fixture.address)], 17);
     std::thread::scope(|scope| {
         let (ready, seen) = std::sync::mpsc::channel();
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(17));
+        let mut releases = Vec::new();
         for _ in 0..16 {
             let source = &source;
             let uri = fixture.url("/held");
             let ready = ready.clone();
-            let barrier = std::sync::Arc::clone(&barrier);
+            let (release, waiting) = std::sync::mpsc::sync_channel(1);
+            releases.push(release);
             scope.spawn(move || {
                 let read = source
                     .read(
@@ -751,13 +755,23 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
                     )
                     .unwrap();
                 ready.send(()).unwrap();
-                barrier.wait();
+                // A parent panic drops its scoped senders. Always stop the
+                // owned read before reporting a release timeout or unwinding.
+                let released = waiting.recv_timeout(Duration::from_secs(8));
                 read.cancel().unwrap();
+                assert!(
+                    !matches!(released, Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
+                    "reader release deadline"
+                );
             });
         }
         for _ in 0..16 {
             seen.recv_timeout(Duration::from_secs(8)).unwrap();
         }
+        assert!(
+            !inject_parent_failure,
+            "synthetic parent assertion after readiness"
+        );
         assert_eq!(source.health().active_requests, 16);
         assert_eq!(
             collect(&source, &fixture.url("/fast"), 10).unwrap(),
@@ -780,7 +794,9 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
             HttpError::Busy
         );
         drop(extra);
-        barrier.wait();
+        for release in releases {
+            release.send(()).unwrap();
+        }
     });
     wait_for(|| source.health().active_requests == 0 && fixture.active() == 0);
     let mut read = source
@@ -802,6 +818,55 @@ fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
     source.shutdown().unwrap();
     wait_for(|| fixture.active() == 0);
     drop(gate);
+}
+
+#[test]
+#[ignore = "owned HTTP unwind IPC fixture invoked by bounded parent test"]
+fn shared_worker_parent_unwind_child() {
+    assert_eq!(std::env::var("TAVIOLO_HTTP_TEST_UNWIND").unwrap(), "1");
+    let failure = std::panic::catch_unwind(|| shared_worker_scenario(true))
+        .expect_err("synthetic parent failure");
+    assert_eq!(
+        failure.downcast_ref::<&str>().copied(),
+        Some("synthetic parent assertion after readiness")
+    );
+}
+
+#[test]
+fn shared_worker_fixture_parent_failure_cannot_strand_readers() {
+    use std::process::{Child, Command, Stdio};
+    use wait_timeout::ChildExt;
+    struct OwnedChild(Child);
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = OwnedChild(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "shared_worker_parent_unwind_child",
+                "--nocapture",
+            ])
+            .env("TAVIOLO_HTTP_TEST_UNWIND", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    let status = child.0.wait_timeout(Duration::from_secs(12)).unwrap();
+    if status.is_none() {
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+    }
+    assert!(
+        status.is_some(),
+        "parent assertion stranded owned HTTP readers past the process deadline"
+    );
+    assert!(status.unwrap().success());
 }
 
 #[test]

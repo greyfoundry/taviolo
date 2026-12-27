@@ -45,6 +45,8 @@ The policy uses [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-r
 
 ## Consequences, rollback and reconsideration
 
+Stopped request receipts follow release of request-owned transport capacity and closure of output. A deterministic unit fixture holds the producer frame after delivery and verifies capacity is already reusable. The shared-worker integration fixture uses bounded release channels and an owned-child assertion-failure regression so a failed parent assertion cannot strand readers during unwind. Its original admission, backpressure and cancellation checks remain required. These receipts do not establish remote exactly-once execution or release native storage reservations.
+
 There is one production runtime and no new schema migration. Removing the source adapter leaves durable intents and stored assets accessible through existing APIs; interrupted attempts still need their original recovery rules. Do not erase files or retire reservations merely to roll back execution.
 
 Next work is safe streaming-partial reconciliation/cleanup, a joined acquisition dispatcher, admission based on disk/network/CPU pressure and real acquisition workloads. Reconsider pooling/HTTP versions after measured connection costs, native trust after platform requirements, and a BEAM component only after equivalent durable workloads demonstrate a material operational benefit. Full-disk/power-loss campaigns, long endurance, total memory/disk quotas, public-source compatibility and automatic scaling remain unresolved qualification.
