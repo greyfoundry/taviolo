@@ -4,6 +4,7 @@
 
 mod behavior_profiles;
 mod content;
+mod discovery_cycles;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -32,6 +33,10 @@ const USAGE: &str = "usage:
   taviolo revise-local-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n> --parallelism <n>
+  taviolo open-discovery-cycle --config <path> --principal <id> --library <id> --cycle-key <key> --item-limit <n>
+  taviolo inspect-discovery-cycle --config <path> --principal <id> --library <id> --cycle <id>
+  taviolo close-discovery-cycle --config <path> --principal <id> --library <id> --cycle <id>
+  taviolo admit-cycle-http --config <path> --principal <id> --library <id> --cycle <id> --item-key <key> --request-key <key> --max-bytes <n> --max-attempts <n> --max-pending <n>
   taviolo revise-behavior-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <inherit-or-n> [--parent-profile <key> --parent-revision <n>]
   taviolo explain-behavior-profile --config <path> --library <id> --profile-key <key> --revision <n> [--parallelism <n>]
   taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
@@ -181,6 +186,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| discovery_cycles::recognizes(command))
+    {
+        let input = io::stdin();
+        return discovery_cycles::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| content::recognizes(command))

@@ -8,7 +8,9 @@ use crate::{
     persistence::{
         acquisitions::{
             AcquisitionCapacity, AcquisitionError, AcquisitionId, AcquisitionKey,
-            AcquisitionQueuePage, AcquisitionRecord, HttpAcquisitionRequest, SourceUri,
+            AcquisitionQueuePage, AcquisitionRecord, DiscoveryCycleId, DiscoveryCycleKey,
+            DiscoveryCycleOpened, DiscoveryCycleRecord, DiscoveryHttpItem, DiscoveryItemAdmission,
+            HttpAcquisitionRequest, SourceUri,
         },
         local_authority::{AuthorityError, ProvisionedScope},
         store::{RequestError, StoreError, StoreOwner},
@@ -155,6 +157,93 @@ fn owned<T>(
         .map_err(NativeContentError::Store)?;
     result
 }
+/// Opens/replays one scoped logical-item cycle without starting a transfer.
+///
+/// # Errors
+/// Requires current prepared state, exclusive ownership and current grants.
+/// Returns only after acknowledged native closure; retry the same key/limit.
+pub fn open_discovery_cycle(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    key: &DiscoveryCycleKey,
+    limit: NonZeroU32,
+) -> Result<DiscoveryCycleOpened, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().open_discovery_cycle(
+                scope.principal,
+                scope.library,
+                true,
+                key,
+                limit,
+            ))
+            .map_err(NativeContentError::Request)
+    })
+}
+/// Reads own-scope cycle metadata without requiring source key material.
+///
+/// # Errors
+/// Requires the current grant and acknowledged owner lifecycle.
+pub fn inspect_discovery_cycle(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    id: DiscoveryCycleId,
+) -> Result<Option<DiscoveryCycleRecord>, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().inspect_discovery_cycle(
+                scope.principal,
+                scope.library,
+                true,
+                id,
+            ))
+            .map_err(NativeContentError::Request)
+    })
+}
+/// Closes new item admission idempotently, without cancelling jobs/refunding.
+///
+/// # Errors
+/// Requires current permission and an exact own-scope cycle.
+pub fn close_discovery_cycle(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    id: DiscoveryCycleId,
+) -> Result<DiscoveryCycleRecord, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().close_discovery_cycle(
+                scope.principal,
+                scope.library,
+                true,
+                id,
+            ))
+            .map_err(NativeContentError::Request)
+    })
+}
+/// Atomically admits/replays an item through the existing owned SDK path.
+/// The pending ceiling is trusted offline-operator input. Starts no transfer.
+///
+/// # Errors
+/// Unknown output may follow commit; recover with the identical full tuple.
+pub fn admit_discovery_http_item(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    item: DiscoveryHttpItem,
+    max_pending: NonZeroU32,
+) -> Result<DiscoveryItemAdmission, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().admit_discovery_http_item(
+                scope.principal,
+                scope.library,
+                true,
+                item,
+                max_pending,
+            ))
+            .map_err(NativeContentError::Request)
+    })
+}
+
 /// Explicit OS-authorized local administration; fetch never calls this for you.
 pub fn set_download_grant(
     config: &BootstrapConfig,

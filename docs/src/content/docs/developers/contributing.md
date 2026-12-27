@@ -140,11 +140,15 @@ taviolo explain-behavior-profile --config operator.json --library 1 --profile-ke
 
 Use actual provisioned IDs and an existing exact parent. Profile schema2, database format14 and bootstrap JSON schema1 are independent. Prepare explicitly before using the current binary; older manifests refuse the upgraded database. No in-place downgrade, generic restore or untrusted-host enforcement is certified by these tests.
 
-### Logical-item cycle SDK
+### Logical-item cycle SDK and CLI
 
 The trusted local StoreClient can open/replay an immutable scoped cycle limit, inspect/close that cycle and atomically admit one logical item with its ordinary HTTP intent/input and one charge. Six new items with limit4 admit four. Exact original item/input replay remains recoverable after capacity, closure or owner restart; current grants still apply. Closing, cancellation, failure and unknown execution do not refund a charge. Reused manual/other-cycle job keys cannot manufacture a new item receipt.
 
-The native tests cover current scope, original-input conflicts, lost waiters, failed/ignored writes, actual job/input/count rollback and coupled immutable SQLite constraints. The genuine historical fixture verifies all earlier table/ledger/sequence and file preservation through13-to14, rollback, idempotence and old-manifest refusal. These are SDK operations; cycle CLI/wire resources, source discovery/aliases/cursors, backfill, interval/calendar/catch-up and effective profile-plan composition remain integration work. See the [cycle contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/README.md#logical-item-discovery-cycles).
+The native tests cover current scope, original-input conflicts, lost waiters, failed/ignored writes, actual job/input/count rollback and coupled immutable SQLite constraints. The genuine historical fixture verifies all earlier table/ledger/sequence and file preservation through13-to14, rollback, idempotence and old-manifest refusal. The SDK also has blocking native wrappers and offline cycle CLI commands. Wire resources, source discovery/aliases/cursors, backfill, automatic interval/calendar/catch-up and effective profile-plan composition remain integration work. See the [cycle contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/README.md#logical-item-discovery-cycles).
+
+The CLI provides `open-discovery-cycle`, `inspect-discovery-cycle`, `close-discovery-cycle` and `admit-cycle-http` with explicit configuration, principal/library and exact cycle/item identities. Admission reads one bounded piped HTTP source and requires explicit positive byte/attempt/pending limits; metadata commands read no stdin. It queues the existing intent without starting a transfer. Success metadata follows acknowledged store shutdown, with no key/URL/path echo. Recover output loss with the identical tuple, including after closure/exhaustion. See [command grammar](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md#discovery-cycle-commands).
+
+Real binary cases cover the six/four flow, held stdin, process restart, current grant failures and exact original replay. Units enforce canonical numeric/key bounds before configuration/source IO and check root release in a rejecting output writer. Pure core interval planning separately supports finite anchored catch-up pages and revision/clock bounds; it is not an automatic scheduling loop or a calendar/timezone adapter.
 
 ## Documentation development
 
