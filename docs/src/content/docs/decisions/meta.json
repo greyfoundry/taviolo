@@ -1,0 +1,15 @@
+{
+  "title": "Architecture decisions",
+  "pages": [
+    "runtime-and-coordination",
+    "acquisition-input-storage",
+    "native-verified-content",
+    "native-http-source",
+    "persistent-source-cooldowns",
+    "native-partial-recovery",
+    "native-partial-cleanup",
+    "bounded-acquisition-selection",
+    "joined-http-execution",
+    "native-content-commands"
+  ]
+}

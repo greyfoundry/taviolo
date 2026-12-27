@@ -7,7 +7,7 @@ description: Why Taviolo keeps Rust as its production runtime, how worker resour
 
 Keep Rust as Taviolo's production runtime and authoritative backend. Use bounded asynchronous work and explicitly supervised native processes where the workload requires them. Elixir, Erlang/OTP and Gleam remain candidates for a later, narrowly owned component; they are not production dependencies.
 
-This decision sets implementation boundaries. It does not certify subscription capacity, engine isolation, packaging support or completion of the acquisition platform. See [development status](../../status/) for implemented features.
+This decision sets implementation boundaries. It does not certify subscription capacity, engine isolation, packaging support or completion of the acquisition platform. See [development status](/taviolo/status) for implemented features.
 
 ## Context and requirements
 

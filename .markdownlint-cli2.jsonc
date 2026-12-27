@@ -4,7 +4,7 @@
     "MD036": false,
     "MD060": false,
     "MD033": {
-      "allowed_elements": ["p", "CardGrid", "LinkCard", "Tabs", "TabItem", "Steps"]
+      "allowed_elements": ["p", "CardGrid", "LinkCard", "Tabs", "TabItem", "Steps", "Cards", "Card", "Callout", "Tab"]
     }
   },
   "ignores": [

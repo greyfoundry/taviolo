@@ -1,14 +1,23 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import { satteri } from "@astrojs/markdown-satteri";
+import { legacyPortable } from "./legacy-portable.mjs";
+import { readFileSync } from "node:fs";
 import { siteSettings } from "./site-settings.mjs";
 
 const settings = siteSettings(process.env);
+const portableNavigation = JSON.parse(readFileSync(new URL("./src/content/docs/meta.json", import.meta.url), "utf8"));
+const pageRoutes = portableNavigation.pages.flatMap(entry => {
+  const match = entry.match(/^\[[^\]]+\]\((\/taviolo(?:\/[^)]*)?)\)$/);
+  return match ? [match[1]] : [];
+});
 
 export default defineConfig({
   site: settings.site,
   base: settings.base,
   trailingSlash: "always",
   output: "static",
+  markdown: { processor: satteri({ mdastPlugins: [legacyPortable(settings.base, pageRoutes)] }) },
   integrations: [
     starlight({
       title: "Taviolo",

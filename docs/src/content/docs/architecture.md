@@ -5,11 +5,11 @@ description: Taviolo's intended modular boundaries, capability providers, data o
 
 Taviolo's intended architecture is **one authoritative Rust modular monolith**, with independently replaceable clients. The application is not implemented yet; this page states the boundaries implementation must preserve.
 
-The [runtime and worker coordination ADR](../decisions/runtime-and-coordination/) records the current Rust production choice, resource ownership and conditions for reconsidering a BEAM component.
+The [runtime and worker coordination ADR](/taviolo/decisions/runtime-and-coordination) records the current Rust production choice, resource ownership and conditions for reconsidering a BEAM component.
 
-The [acquisition input storage ADR](../decisions/acquisition-input-storage/) records the implemented admission component's scoped encrypted inputs, single-writer transactions and key recovery boundary. Acquisition execution remains subsequent work.
+The [acquisition input storage ADR](/taviolo/decisions/acquisition-input-storage) records the implemented admission component's scoped encrypted inputs, single-writer transactions and key recovery boundary. Acquisition execution remains subsequent work.
 
-The [native content ADR](../decisions/native-verified-content/) records supplied-byte storage, borrowed physical ownership, publication without overwriting and verified prepared-result recovery. Production HTTP acquisition transport remains subsequent work.
+The [native content ADR](/taviolo/decisions/native-verified-content) records supplied-byte storage, borrowed physical ownership, publication without overwriting and verified prepared-result recovery. Production HTTP acquisition transport remains subsequent work.
 
 ## Four responsibility seams
 
@@ -76,4 +76,4 @@ The intended public boundary uses versioned HTTP/JSON and reviewed OpenAPI, with
 
 Profiles configure desired behaviour; current grants, operator ceilings and actual host enforcement determine what is permitted. UI frameworks and advanced settings must not bypass those limits.
 
-See [API reference strategy](../documentation/api-references/) for future generated references and [development status](../status/) for what exists today.
+See [API reference strategy](/taviolo/documentation/api-references) for future generated references and [development status](/taviolo/status) for what exists today.

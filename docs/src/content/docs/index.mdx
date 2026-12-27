@@ -3,22 +3,24 @@ title: Taviolo documentation
 description: Understand Taviolo's local-first vision, architecture, development status and contributor workflow.
 ---
 
-import { CardGrid, LinkCard } from "@astrojs/starlight/components";
-
-<p className="lead">Acquire, organise, preserve and deliver your content. One local-first platform, with you in control.</p>
+Acquire, organise, preserve and deliver your content. One local-first platform, with you in control.
 
 Taviolo is being designed to bring discovery, subscriptions, acquisition, processing and libraries into one coherent application. It should work with your existing tools without making ordinary users assemble those tools themselves.
 
-:::note[Early development]
-The repository and documentation tooling exist. The content application, installers, clients and integrations do not exist yet. These are **`main` development docs**, not a released product manual.
-:::
+<Callout type="info" title="Early development">
+The repository, documentation tooling and trusted native content commands exist. A released content application, installers, clients and integrations do not exist yet. These are **`main` development docs**, not a released product manual.
+</Callout>
 
 ## Start with what matters
 
-<CardGrid>
-  <LinkCard title="Understand the architecture" description="One modular core. Explicit ownership. Predictable recovery." href={`${import.meta.env.BASE_URL}architecture/`} />
-  <LinkCard title="See the current state" description="What works today, what is planned and what still needs evidence." href={`${import.meta.env.BASE_URL}status/`} />
-</CardGrid>
+<Cards>
+  <Card title="Understand the architecture" href="/taviolo/architecture">
+    One modular core. Explicit ownership. Predictable recovery.
+  </Card>
+  <Card title="See the current state" href="/taviolo/status">
+    What works today, what is planned and what still needs evidence.
+  </Card>
+</Cards>
 
 ## Native-first. Self-contained. Hybrid-capable
 
@@ -30,10 +32,10 @@ The repository and documentation tooling exist. The content application, install
 
 These providers can coexist per capability. They are not three separate applications, and “remote” is an execution location, not a fourth provider model.
 
-Read the [vision and scope](./overview/) for the intended experience and its limits.
+Read the [vision and scope](/taviolo/overview) for the intended experience and its limits.
 
 ## Build with us
 
-For now, the useful runnable entry points are [repository checks and documentation development](./developers/contributing/). There is no application installation command to run.
+For now, the useful runnable entry points are [repository checks and documentation development](/taviolo/developers/contributing). There is no application installation command to run.
 
-The [documentation authoring guide](./documentation/authoring/) covers Markdown, components, navigation and search. For implementation boundaries, start with architecture rather than a framework or client.
+The [documentation authoring guide](/taviolo/documentation/authoring) covers Markdown, components, navigation and search. For implementation boundaries, start with architecture rather than a framework or client.

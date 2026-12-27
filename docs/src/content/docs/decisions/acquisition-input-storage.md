@@ -39,7 +39,7 @@ File synchronization is an operating-system contract, not a certification of eve
 
 The chosen component adds a key backup/recovery obligation. It keeps one writer and a self-contained Rust runtime, while using an established bounded encryption API. Owned URI/key and plaintext buffers receive cleanup; parser, allocator and operating-system copies remain outside that guarantee.
 
-This component admits durable work and records cancellation. Persistent attempt claims and leases hand off the selected source after commit, while retaining uncertain reservations across expiry/restart. The [native content adapter](../native-verified-content/) now verifies supplied bytes and binds completed assets to their original attempts. Production HTTP acquisition transport, safe cleanup/retry, restore orchestration and retention remain subsequent implementation. A successful admission or claim does not mean content was downloaded or verified.
+This component admits durable work and records cancellation. Persistent attempt claims and leases hand off the selected source after commit, while retaining uncertain reservations across expiry/restart. The [native content adapter](/taviolo/decisions/native-verified-content) now verifies supplied bytes and binds completed assets to their original attempts. Production HTTP acquisition transport, safe cleanup/retry, restore orchestration and retention remain subsequent implementation. A successful admission or claim does not mean content was downloaded or verified.
 
 ## Verification and reversal
 

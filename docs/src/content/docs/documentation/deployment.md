@@ -1,11 +1,21 @@
 ---
 title: Deployment and rollback
-description: Build and deploy the static documentation through guarded GitHub Pages workflows, with traceable recovery.
+description: Publish shared documentation while retaining guarded legacy Pages workflows and traceable recovery during cutover.
 ---
 
-The documentation deploys as a static GitHub Pages site from this repository. Only `docs/dist/` is uploaded, not the repository root or development notes.
+Taviolo supplies content to the [shared Greyfoundry documentation app](https://docs.greyfoundry.dev). Its project section is `/taviolo`; the central repository owns rendering, navigation chrome, search, canonical metadata and deployment. This repository owns its pages, navigation, public assets and `.greyfoundry/docs.json` manifest.
 
-The configured repository target is `https://greyfoundry.github.io/taviolo/`. A configured target is not proof that a particular deployment succeeded: use the workflow's deployment result and the actual site.
+An enabled default-branch manifest is discovered on weekly or manual central rebuilds. A draft commit must first be imported by immutable SHA into a shared preview and qualified for pages, links, anchors, assets, navigation, search and source/version links. Manifest validation alone is not rendering or publication evidence. Do not merge an unqualified cutover or retire the existing host merely because a build was requested.
+
+The legacy deployment below remains a static GitHub Pages site from this repository. Only `docs/dist/` is uploaded, not the repository root or development notes. Its host and `/taviolo/` project path come from GitHub Pages metadata. A configured target is not proof that a particular deployment succeeded: use the workflow's deployment result and the actual site.
+
+## Shared publication and rollback
+
+The central app imports `docs/src/content/docs` and `docs/public` from the same pinned source commit. Source repositories do not create another production Fumadocs app, maintain a central project registry or store deployment tokens in the manifest. The shared homepage lists imported projects only.
+
+After source review and preview qualification, coordinate the source merge and central rebuild. Verify the resulting published source revision and usable `/taviolo` section before retiring Pages or changing redirects. Preserve existing page paths and anchors. Canonical shared pages omit trailing slashes; the central host owns their redirect behavior. Old-host retirement and cross-origin redirects require a separate coordinated decision.
+
+For a shared deployment regression, the central maintainer restores the exact previous deployment with its source provenance. Rebuilding an old central commit can discover newer source content, so that alone is not a reproducible rollback. Source corrections still follow reviewed source commits. The retained Pages recovery procedure remains below until cutover is complete.
 
 ## Automatic production deployment
 
