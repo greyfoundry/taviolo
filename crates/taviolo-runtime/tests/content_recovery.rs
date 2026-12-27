@@ -19,6 +19,39 @@ use wait_timeout::ChildExt;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
+fn content_protocol_line(line: &str) -> Option<&str> {
+    // Serial libtest may put its label and the flushed marker on one line.
+    // Remove only that known label; preserve the full protocol message so the
+    // existing exact readiness assertion still rejects unexpected messages.
+    let message = line
+        .strip_prefix("test content_recovery_child ... ")
+        .unwrap_or(line);
+    message.starts_with("CONTENT_").then_some(message)
+}
+
+#[test]
+fn native_child_protocol_preserves_exact_messages_beside_the_serial_harness_label() {
+    for marker in [
+        "CONTENT_READY",
+        "CONTENT_STOPPED",
+        "CONTENT_READY_EXTRA",
+        "CONTENT_STOPPED trailing",
+    ] {
+        assert_eq!(content_protocol_line(marker), Some(marker));
+        let labelled = format!("test content_recovery_child ... {marker}");
+        assert_eq!(content_protocol_line(&labelled), Some(marker));
+    }
+    for noise in [
+        "",
+        "running 1 test",
+        "test another_child ... CONTENT_READY",
+        "prefix CONTENT_READY",
+        "test content_recovery_child ... prefix CONTENT_READY",
+    ] {
+        assert_eq!(content_protocol_line(noise), None);
+    }
+}
+
 struct OwnedContentChild {
     child: Child,
     lines: mpsc::Receiver<String>,
@@ -27,7 +60,11 @@ struct OwnedContentChild {
 }
 impl OwnedContentChild {
     fn start(root: &Path, mode: &str) -> Self {
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        Self::start_with_harness(root, mode, false)
+    }
+    fn start_with_harness(root: &Path, mode: &str, serial_harness: bool) -> Self {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
             .args([
                 "--ignored",
                 "--exact",
@@ -38,15 +75,19 @@ impl OwnedContentChild {
             .env("TAVIOLO_CONTENT_TEST_MODE", mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::inherit());
+        if serial_harness {
+            command.arg("--test-threads=1");
+        }
+        let mut child = command.spawn().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (sender, lines) = mpsc::channel();
         let reader = std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
-                if line.starts_with("CONTENT_") && sender.send(line).is_err() {
+                if let Some(message) = content_protocol_line(&line)
+                    && sender.send(message.to_owned()).is_err()
+                {
                     break;
                 }
             }
@@ -191,10 +232,19 @@ fn process_kill_before_or_after_partial_retirement_preserves_bytes_and_accountin
 
 #[test]
 fn actual_process_kill_preserves_partials_and_recovers_only_verified_prepared_work() {
+    check_killed_content_recovery(false);
+}
+
+#[test]
+fn serial_harness_child_preserves_owned_native_recovery_after_real_kill() {
+    check_killed_content_recovery(true);
+}
+
+fn check_killed_content_recovery(serial_harness: bool) {
     use taviolo_core::security::{LibraryId, PrincipalId};
     for mode in ["streaming", "prepared", "published"] {
         let root = tempfile::tempdir().unwrap();
-        let mut child = OwnedContentChild::start(root.path(), mode);
+        let mut child = OwnedContentChild::start_with_harness(root.path(), mode, serial_harness);
         assert!(child.child.try_wait().unwrap().is_none());
         assert!(matches!(
             StateAuthority::try_acquire(root.path()),
