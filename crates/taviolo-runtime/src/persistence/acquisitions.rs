@@ -204,6 +204,24 @@ pub struct AcquisitionAdmission {
     pub replayed: bool,
 }
 
+/// One scoped metadata observation. A damaged record never hides later IDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcquisitionQueueEntry {
+    Record(AcquisitionRecord),
+    /// The ID was present, but its metadata could not be validated.
+    Blocked(AcquisitionId),
+}
+
+/// Ascending local-ID page, bounded to the requested count (at most 255).
+/// Pages are live observations, not a snapshot spanning multiple requests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcquisitionQueuePage {
+    pub entries: Vec<AcquisitionQueueEntry>,
+    /// Last returned ID, only when a further ID existed during this read.
+    /// `None` means the end observed now; later admissions may extend it.
+    pub next_after: Option<AcquisitionId>,
+}
+
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
@@ -308,6 +326,13 @@ pub(super) enum AcquisitionOperation {
         operator_permits: bool,
         id: AcquisitionId,
     },
+    List {
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        after: Option<AcquisitionId>,
+        limit: NonZeroU8,
+    },
     Cancel {
         principal: PrincipalId,
         library: LibraryId,
@@ -325,7 +350,10 @@ pub(super) enum AcquisitionOutcome {
     Recovered(Vec<AcquisitionRecord>),
     Admitted(AcquisitionAdmission),
     Record(Option<AcquisitionRecord>),
+    Page(AcquisitionQueuePage),
 }
+
+const QUEUE_IDS_SQL: &str = "SELECT id FROM acquisition_jobs WHERE principal_id=? AND library_id=? AND id>? ORDER BY id LIMIT ?";
 
 pub(super) fn valid_scope(principal: PrincipalId, library: LibraryId, permits: bool) -> bool {
     AuthorityOperation::check(principal, library, Action::CreateJob, permits).is_some()
@@ -669,6 +697,43 @@ async fn apply_in(
                 replayed: false,
             }))
         }
+        AcquisitionOperation::List {
+            principal,
+            library,
+            operator_permits,
+            after,
+            limit,
+        } => {
+            authorize(connection, principal, library, operator_permits).await?;
+            let ids: Vec<i64> = sqlx::query_scalar(QUEUE_IDS_SQL)
+                .bind(principal.0 as i64)
+                .bind(library.0 as i64)
+                .bind(after.map_or(0, |id| id.0))
+                .bind(i64::from(limit.get()) + 1)
+                .fetch_all(&mut *connection)
+                .await?;
+            let more = ids.len() > usize::from(limit.get());
+            let mut entries = Vec::with_capacity(ids.len().min(usize::from(limit.get())));
+            let mut last = None;
+            for raw in ids.into_iter().take(usize::from(limit.get())) {
+                let id = AcquisitionId::from_u64(
+                    u64::try_from(raw).map_err(|_| AcquisitionError::Integrity)?,
+                )?;
+                let entry = match load_record(connection, principal, library, id).await {
+                    Ok(Some(record)) => AcquisitionQueueEntry::Record(record),
+                    Ok(None) | Err(AcquisitionError::Integrity) => {
+                        AcquisitionQueueEntry::Blocked(id)
+                    }
+                    Err(error) => return Err(error),
+                };
+                entries.push(entry);
+                last = Some(id);
+            }
+            Ok(AcquisitionOutcome::Page(AcquisitionQueuePage {
+                entries,
+                next_after: if more { last } else { None },
+            }))
+        }
         AcquisitionOperation::Inspect {
             principal,
             library,
@@ -830,4 +895,49 @@ async fn load_record(
         },
     )
     .transpose()
+}
+
+#[cfg(test)]
+mod queue_index_tests {
+    use super::*;
+    use sqlx::ConnectOptions;
+
+    // Removing the scoped ID index must reintroduce the unbounded temporary sort.
+    #[test]
+    fn queue_selector_uses_covering_scope_range_without_temporary_sort() {
+        let root = tempfile::tempdir().unwrap();
+        super::super::prepare_database(root.path()).unwrap();
+        let guard = super::super::StateAuthority::try_acquire(root.path()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(guard.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("EXPLAIN QUERY PLAN ");
+                query.push(QUEUE_IDS_SQL);
+                let rows: Vec<(i64, i64, i64, String)> = query
+                    .build_query_as()
+                    .bind(1_i64)
+                    .bind(1_i64)
+                    .bind(0_i64)
+                    .bind(256_i64)
+                    .fetch_all(&mut connection)
+                    .await
+                    .unwrap();
+                connection.close().await.unwrap();
+                assert!(
+                    rows.iter().any(|row| row
+                        .3
+                        .contains("COVERING INDEX acquisition_jobs_scope_id")
+                        && row.3.contains("id>?")),
+                    "scoped range must avoid sorting the entire queue"
+                );
+                assert!(rows.iter().all(|row| !row.3.contains("TEMP B-TREE")));
+            });
+    }
 }

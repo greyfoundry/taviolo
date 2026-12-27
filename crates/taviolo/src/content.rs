@@ -10,7 +10,9 @@ use taviolo_runtime::{
     credentials::PrincipalId,
     execution::native::{self, HttpFetchSettings, NativeContentError},
     persistence::{
-        acquisitions::{AcquisitionId, AcquisitionKey, SourceCooldownId, SourceUri},
+        acquisitions::{
+            AcquisitionId, AcquisitionKey, AcquisitionQueueEntry, SourceCooldownId, SourceUri,
+        },
         local_authority::ProvisionedScope,
         local_profiles::LibraryId,
     },
@@ -25,6 +27,7 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "fetch-http"
                 | "inspect-http"
                 | "cancel-http"
+                | "list-http"
                 | "verify-asset"
                 | "read-asset"
                 | "recover-http-partials"
@@ -327,6 +330,51 @@ pub(super) fn execute(
         library: LibraryId(library),
     };
     match (command.to_str(), tail) {
+        (Some("list-http"), [after_flag, after, limit_flag, limit])
+            if after_flag == "--after-job" && limit_flag == "--limit" =>
+        {
+            let after: u64 = number(after)?;
+            let after = if after == 0 {
+                None
+            } else {
+                Some(
+                    AcquisitionId::from_u64(after)
+                        .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?,
+                )
+            };
+            let limit = std::num::NonZeroU8::new(number(limit)?)
+                .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
+            let config =
+                BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            let page =
+                native::list_http_jobs(&config, scope, after, limit).map_err(Failure::Content)?;
+            writeln!(
+                output,
+                "HTTP queue: entries {}, next-after-job {}",
+                page.entries.len(),
+                page.next_after.map_or(0, AcquisitionId::get)
+            )
+            .map_err(|_| Failure::Content(NativeContentError::Output))?;
+            for entry in page.entries {
+                match entry {
+                    AcquisitionQueueEntry::Record(record) => writeln!(
+                        output,
+                        "HTTP job: {}, state {:?}, attempts {}, max-bytes {}",
+                        record.id.get(),
+                        record.snapshot.state,
+                        record.snapshot.attempts,
+                        record.max_bytes
+                    ),
+                    AcquisitionQueueEntry::Blocked(id) => writeln!(
+                        output,
+                        "HTTP job blocked: {}, acquisition state is incompatible or damaged",
+                        id.get()
+                    ),
+                }
+                .map_err(|_| Failure::Content(NativeContentError::Output))?;
+            }
+            Ok(())
+        }
         (Some("grant-local-download" | "revoke-local-download"), []) => {
             let enabled = command == "grant-local-download";
             let config =
@@ -439,6 +487,56 @@ mod tests {
         fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
             panic!("invalid/terminal command must not read input")
         }
+    }
+    #[test]
+    fn queue_cursor_and_page_bounds_are_checked_before_config_or_stdin() {
+        for (after, limit) in [
+            ("0", "0"),
+            ("0", "256"),
+            ("-1", "1"),
+            ("01", "1"),
+            ("9223372036854775808", "1"),
+            ("0", "01"),
+        ] {
+            let args: Vec<OsString> = [
+                "list-http",
+                "--config",
+                "missing-queue-config",
+                "--principal",
+                "1",
+                "--library",
+                "1",
+                "--after-job",
+                after,
+                "--limit",
+                limit,
+            ]
+            .into_iter()
+            .map(Into::into)
+            .collect();
+            assert!(matches!(
+                execute(&args, &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Content(NativeContentError::InvalidInput))
+            ));
+        }
+        let args: Vec<OsString> = [
+            "list-http",
+            "--config",
+            "missing-queue-config",
+            "--principal",
+            "1",
+            "--library",
+            "1",
+            "--limit",
+            "1",
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+        assert!(matches!(
+            execute(&args, &mut Vec::new(), NeverRead, false, false),
+            Err(Failure::Usage)
+        ));
     }
     #[test]
     fn source_policy_grammar_ids_and_bounds_precede_config_or_input_access() {
