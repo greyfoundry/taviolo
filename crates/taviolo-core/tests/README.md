@@ -4,5 +4,7 @@ Tests of the core package's public rule interfaces:
 
 - `authority.rs`: complete-match/operator decisions, cross-scope denial and unrelated/duplicate grants.
 - `profiles.rs`: inheritance versus override, invalid input, exact errors and integer boundaries, including every requested `u16` value against one ceiling.
+- `profile_inheritance.rs`: exact parent revisions, omission/default/group/operation precedence, current ceilings, cycles, bounded depth/packets, duplicate/missing revisions and input-order independence through the real pure resolver.
+- `jobs.rs`: durable attempt, retry, cancellation and uncertainty invariants.
 
 Run the package integration tests and rustdoc examples using the commands in the package README. These do not establish authentication, persistence or runtime support.
