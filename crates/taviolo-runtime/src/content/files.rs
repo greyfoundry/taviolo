@@ -1331,6 +1331,32 @@ mod tests {
         drop(content);
         block_on(owner.shutdown()).unwrap();
     }
+    fn publish_cleanup_checkpoint(root: &Path, phase: &str, after_open: impl FnOnce()) {
+        use std::io::Write;
+        // This marker is fixture IPC, after the native durable checkpoint.
+        // Publish its name only after the complete phase bytes are closed.
+        let pending = root.join("checkpoint.pending");
+        let mut checkpoint = fs::File::create(&pending).unwrap();
+        after_open();
+        checkpoint.write_all(phase.as_bytes()).unwrap();
+        drop(checkpoint);
+        fs::rename(pending, root.join("checkpoint")).unwrap();
+    }
+    #[test]
+    fn cleanup_checkpoint_is_published_only_after_complete_phase_bytes_are_closed() {
+        let root = tempfile::tempdir().unwrap();
+        publish_cleanup_checkpoint(root.path(), "intent", || {
+            assert!(
+                !root.path().join("checkpoint").exists(),
+                "the parent must not observe a checkpoint before its phase is complete"
+            );
+        });
+        assert_eq!(
+            fs::read_to_string(root.path().join("checkpoint")).unwrap(),
+            "intent"
+        );
+        assert!(!root.path().join("checkpoint.pending").exists());
+    }
     #[test]
     fn cleanup_child_checkpoint() {
         let Some(root) = std::env::var_os("TAVIOLO_CLEANUP_TEST_ROOT") else {
@@ -1377,7 +1403,7 @@ mod tests {
                     .unwrap();
             }
         }
-        fs::write(root.join("checkpoint"), phase).unwrap();
+        publish_cleanup_checkpoint(&root, &phase, || {});
         loop {
             std::thread::park();
         }
