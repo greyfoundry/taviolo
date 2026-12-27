@@ -43,6 +43,38 @@ async fn token(service: &SessionService) -> SessionToken {
 }
 
 #[test]
+fn normal_session_diagnostics_remain_redacted_across_logout() {
+    let root = tempfile::tempdir().unwrap();
+    let (owner, service) = setup(root.path());
+    block_on(async {
+        let token = token(&service).await;
+        let current = service.resume(&token).await.unwrap().unwrap();
+        assert!(service.is_current(&current).await.unwrap());
+        for diagnostic in [
+            format!("{token:?}"),
+            format!("{current:?}"),
+            format!("{:?}", service.adapter),
+        ] {
+            assert!(
+                !diagnostic.contains(token.expose_secret()),
+                "session diagnostics must exclude the issued credential"
+            );
+        }
+
+        service.logout(&token).await.unwrap();
+        assert!(!service.is_current(&current).await.unwrap());
+        assert!(service.resume(&token).await.unwrap().is_none());
+        for diagnostic in [format!("{token:?}"), format!("{current:?}")] {
+            assert!(
+                !diagnostic.contains(token.expose_secret()),
+                "retained observations must keep diagnostics redacted"
+            );
+        }
+        owner.shutdown().await.unwrap();
+    });
+}
+
+#[test]
 fn actual_independent_library_requests_cannot_save_after_flush_or_recreate_missing_auth() {
     let root = tempfile::tempdir().unwrap();
     let (owner, service) = setup(root.path());
