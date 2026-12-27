@@ -138,6 +138,9 @@ impl Network {
                 authorization.check().await?;
             }
             self.policy.check_target(&target)?;
+            if let Some(authorization) = authorization {
+                authorization.source_gate(&target).await?;
+            }
             let addresses = self.addresses(&target).await?;
             self.policy.check_addresses(&target, &addresses)?;
             let stream = self.connect(&target, &addresses, authorization).await?;
@@ -152,13 +155,54 @@ impl Network {
                         redirects,
                     });
                 }
-                Hop::Redirect(next) => {
+                Hop::Rejected {
+                    status,
+                    diagnostic,
+                    feedback,
+                } => {
+                    if let (Some(authorization), Some(feedback)) = (authorization, feedback) {
+                        authorization
+                            .observe_cooldown(
+                                &target,
+                                redirects,
+                                status,
+                                feedback.received_at,
+                                feedback.delay,
+                            )
+                            .await?;
+                    }
+                    return Err(HttpError::HttpStatus {
+                        status,
+                        retry_after: diagnostic,
+                    });
+                }
+                Hop::Redirect {
+                    next,
+                    status,
+                    feedback,
+                } => {
                     if redirects >= self.limits.redirects
                         || (target.origin.scheme == "https" && next.origin.scheme != "https")
                     {
                         return Err(HttpError::Redirect);
                     }
                     self.policy.check_target(&next)?;
+                    if let Some(feedback) = feedback {
+                        if let Some(authorization) = authorization {
+                            authorization
+                                .observe_cooldown(
+                                    &target,
+                                    redirects,
+                                    status,
+                                    feedback.received_at,
+                                    feedback.delay,
+                                )
+                                .await?;
+                        }
+                        return Err(HttpError::RedirectDeferred {
+                            not_before: feedback.delay.not_before(),
+                        });
+                    }
                     redirects += 1;
                     target = next;
                 }
@@ -203,6 +247,7 @@ impl Network {
         for &address in addresses {
             if let Some(authorization) = authorization {
                 authorization.check().await?;
+                authorization.source_gate(target).await?;
             }
             let expected = SocketAddr::new(address, target.origin.port);
             let stream = match deadline(HttpPhase::Connect, self.limits.phase, async {
@@ -277,6 +322,8 @@ impl Network {
             })
             .await?;
             let status = response.status().as_u16();
+            let received = SystemTime::now();
+            let feedback = response_cooldown(response.headers(), status, received)?;
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
                 let location = response
                     .headers()
@@ -289,17 +336,22 @@ impl Network {
                     .url
                     .join(location.to_str().map_err(|_| HttpError::Redirect)?)
                     .map_err(|_| HttpError::Redirect)?;
-                return Ok(Hop::Redirect(Target::parse(next.as_str())?));
+                return Ok(Hop::Redirect {
+                    next: Target::parse(next.as_str())?,
+                    status,
+                    feedback,
+                });
             }
             if !(200..300).contains(&status) {
                 let wait = response
                     .headers()
                     .get(header::RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|v| retry_after(v, SystemTime::now()));
-                return Err(HttpError::HttpStatus {
+                    .and_then(|v| retry_after(v, received));
+                return Ok(Hop::Rejected {
                     status,
-                    retry_after: wait,
+                    diagnostic: wait,
+                    feedback,
                 });
             }
             if status == 206 {
@@ -369,8 +421,86 @@ impl Network {
     }
 }
 enum Hop {
-    Redirect(Target),
+    Redirect {
+        next: Target,
+        status: u16,
+        feedback: Option<ResponseCooldown>,
+    },
+    Rejected {
+        status: u16,
+        diagnostic: Option<u32>,
+        feedback: Option<ResponseCooldown>,
+    },
     Complete(u64, u16),
+}
+
+#[derive(Clone, Copy)]
+struct ResponseCooldown {
+    received_at: i64,
+    delay: crate::persistence::acquisitions::SourceCooldownDelay,
+}
+fn enforced_retry_after(
+    value: &str,
+    now: SystemTime,
+) -> Result<Option<ResponseCooldown>, HttpError> {
+    use crate::persistence::acquisitions::SourceCooldownDelay::{Paused, Until};
+    let elapsed = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(|_| HttpError::SourcePolicyUnavailable)?;
+    let received_at =
+        i64::try_from(elapsed.as_secs()).map_err(|_| HttpError::SourcePolicyUnavailable)?;
+    let ceiling = received_at.checked_add(i64::from(elapsed.subsec_nanos() != 0));
+    let delay = if value.len() > 128 {
+        Paused
+    } else if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        let seconds = value.bytes().try_fold(0i64, |n, b| {
+            n.checked_mul(10)?.checked_add(i64::from(b - b'0'))
+        });
+        match seconds {
+            Some(0) => Until(received_at),
+            Some(n) => ceiling.and_then(|t| t.checked_add(n)).map_or(Paused, Until),
+            None => Paused,
+        }
+    } else if let Ok(date) = httpdate::parse_http_date(value) {
+        match date.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(t) => i64::try_from(t.as_secs()).map_or(Paused, |t| Until(t.max(received_at))),
+            Err(_) => Until(received_at),
+        }
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(ResponseCooldown { received_at, delay }))
+}
+fn response_cooldown(
+    headers: &hyper::HeaderMap,
+    status: u16,
+    now: SystemTime,
+) -> Result<Option<ResponseCooldown>, HttpError> {
+    use crate::persistence::acquisitions::SourceCooldownDelay::Paused;
+    let rejected = matches!(status, 429 | 503);
+    let redirect = matches!(status, 301 | 302 | 303 | 307 | 308);
+    if !rejected && !redirect {
+        return Ok(None);
+    }
+    let mut values = headers.get_all(header::RETRY_AFTER).iter();
+    let first = values.next();
+    let feedback = if values.next().is_some() {
+        let mut value =
+            enforced_retry_after("0", now)?.ok_or(HttpError::SourcePolicyUnavailable)?;
+        value.delay = Paused;
+        Some(value)
+    } else {
+        match first.and_then(|v| v.to_str().ok()) {
+            Some(value) => enforced_retry_after(value, now)?,
+            None => None,
+        }
+    };
+    let feedback = if rejected && feedback.is_none() {
+        enforced_retry_after("60", now)?
+    } else {
+        feedback
+    };
+    Ok(feedback.filter(|f| rejected || f.delay.not_before().is_none_or(|t| t > f.received_at)))
 }
 async fn deadline<T>(
     phase: HttpPhase,
@@ -465,6 +595,93 @@ mod tests {
         );
         for value in ["-1", "+2", "1.5", "secret garbage", &"9".repeat(129)] {
             assert_eq!(retry_after(value, now), None);
+        }
+    }
+
+    #[test]
+    fn enforced_delay_preserves_long_seconds_and_dates_without_early_rounding() {
+        use crate::persistence::acquisitions::SourceCooldownDelay::Until;
+        let seconds = 1_800_000_000;
+        let now =
+            SystemTime::UNIX_EPOCH + Duration::from_secs(seconds) + Duration::from_millis(500);
+        let parsed = enforced_retry_after("172800", now).unwrap().unwrap();
+        assert_eq!(parsed.received_at, seconds as i64);
+        assert_eq!(parsed.delay, Until(seconds as i64 + 172801));
+        assert_eq!(retry_after("172800", now), Some(86400));
+        let date =
+            httpdate::fmt_http_date(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds + 172800));
+        assert_eq!(
+            enforced_retry_after(&date, now).unwrap().unwrap().delay,
+            Until((seconds + 172800) as i64)
+        );
+        for value in ["0", "000000", "Fri, 01 Jan 1999 00:00:00 GMT"] {
+            assert_eq!(
+                enforced_retry_after(value, now).unwrap().unwrap().delay,
+                Until(seconds as i64)
+            );
+        }
+    }
+
+    #[test]
+    fn overflowing_or_oversized_retry_delays_pause_without_inventing_a_shorter_deadline() {
+        use crate::persistence::acquisitions::SourceCooldownDelay::Paused;
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        for value in [
+            "9223372036854775807".to_owned(),
+            "9".repeat(128),
+            "9".repeat(129),
+        ] {
+            assert_eq!(
+                enforced_retry_after(&value, now).unwrap().unwrap().delay,
+                Paused
+            );
+        }
+        for value in ["", "-1", "+2", "1.5", "secret garbage", "12, 34"] {
+            assert!(enforced_retry_after(value, now).unwrap().is_none());
+        }
+        let before = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+        assert!(matches!(
+            enforced_retry_after("1", before),
+            Err(HttpError::SourcePolicyUnavailable)
+        ));
+    }
+
+    #[test]
+    fn response_delay_fallback_and_duplicate_headers_have_explicit_bounded_semantics() {
+        use crate::persistence::acquisitions::SourceCooldownDelay::{Paused, Until};
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let mut headers = hyper::HeaderMap::new();
+        for status in [429, 503] {
+            assert_eq!(
+                response_cooldown(&headers, status, now)
+                    .unwrap()
+                    .unwrap()
+                    .delay,
+                Until(1_800_000_060)
+            );
+        }
+        assert!(response_cooldown(&headers, 302, now).unwrap().is_none());
+        headers.append(header::RETRY_AFTER, "0".parse().unwrap());
+        assert!(response_cooldown(&headers, 302, now).unwrap().is_none());
+        assert_eq!(
+            response_cooldown(&headers, 429, now)
+                .unwrap()
+                .unwrap()
+                .delay,
+            Until(1_800_000_000)
+        );
+        headers.append(header::RETRY_AFTER, "120".parse().unwrap());
+        for status in [302, 429, 503] {
+            assert_eq!(
+                response_cooldown(&headers, status, now)
+                    .unwrap()
+                    .unwrap()
+                    .delay,
+                Paused
+            );
+        }
+        for status in [200, 206, 304, 400, 401, 404, 500] {
+            assert!(response_cooldown(&headers, status, now).unwrap().is_none());
         }
     }
 

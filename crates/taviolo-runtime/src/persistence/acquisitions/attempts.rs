@@ -2,7 +2,7 @@
 
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionOperation, AcquisitionOutcome, AcquisitionRecord,
-    SelectionPressure, SourceRuntime, SourceUri, authorize, load_record, load_source,
+    SelectionPressure, SourceHost, SourceRuntime, SourceUri, authorize, load_record, load_source,
     random_identity, read_state,
 };
 use sqlx::SqliteConnection;
@@ -319,6 +319,13 @@ pub(super) async fn commit_claim(
     now: i64,
     until: i64,
 ) -> Result<AcquisitionClaim, AcquisitionError> {
+    let host = SourceHost::from_source(&source)?;
+    if super::cooldowns::eligibility(connection, runtime, &record, &host, now)
+        .await?
+        .is_some()
+    {
+        return Err(AcquisitionError::SourceCooling);
+    }
     let mut job = Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
     let attempt = job.claim(now).map_err(|_| AcquisitionError::Integrity)?;
     let owner = runtime.run()?;

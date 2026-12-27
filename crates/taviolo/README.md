@@ -17,6 +17,8 @@ taviolo retry-http-partials --config operator.json --after-job 0 --limit 32 --no
 taviolo recover-prepared-assets --config operator.json --after-job 0 --limit 32
 taviolo list-retained-partials --config operator.json --after-stage 0 --limit 32
 taviolo cleanup-retained-partial --config operator.json --stage STAGE_ID
+taviolo list-source-cooldowns --config operator.json --after-cooldown 0 --limit 32
+taviolo clear-source-cooldown --config operator.json --cooldown COOLDOWN_ID --expected-revision 1
 taviolo revoke-local-download --config operator.json --principal 1 --library 1
 ```
 
@@ -24,7 +26,7 @@ Supply exactly one UTF-8 HTTP(S) URL through **piped stdin** to `fetch-http`, op
 
 Fetch prints/flushes a safe job ID before transfer and claims only it. Repeat the same scope/key/URL/file limit after lost output. A completed replay verifies its stored asset offline and returns the original metadata without connecting; changed input conflicts. Active/reconciling/failed/cancelled jobs require explicit recovery. Errors preserve partials and reservations, never silently delete or redownload them. Asset output contains ID, byte length and SHA-256; diagnostics omit source/pin/root/raw I/O.
 
-`--max-bytes` bounds file bytes. `--max-temp-bytes` admits active plus retained maximum reservations, including small retained files charged at their conservative maximum. These are logical ceilings, not free-space or OS quotas. A fetch uses one native context within every nonzero bootstrap parallelism ceiling and makes one attempt. It does not automatically retry HTTP 429 or turn Retry-After into a schedule.
+`--max-bytes` bounds file bytes. `--max-temp-bytes` admits active plus retained maximum reservations, including small retained files charged at their conservative maximum. These are logical ceilings, not free-space or OS quotas. A fetch uses one native context within every nonzero bootstrap parallelism ceiling and makes one attempt. Relevant HTTP feedback persists a cooldown; it does not automatically retry or schedule another attempt.
 
 Default networking permits public HTTP on port 80 and HTTPS on port 443 with actual-endpoint policy and normal TLS. A trusted operator can add one exact origin/numeric binding using `--pin-origin http://content.example:8080 --pin-address 192.168.1.20`. Pins reject credentials/paths/queries and cannot authorize metadata/link-local destinations. HTTPS still requires a trusted hostname/chain. No insecure-TLS, shell hooks or ambient credential/proxy inheritance is added.
 
@@ -32,7 +34,7 @@ Fetch registers Unix SIGINT/SIGTERM or Windows CTRL-C/CTRL-BREAK streams before 
 
 `recover-http-partials` explicitly retires a bounded window of stopped prior-owner streaming attempts as failed, preserving bytes and charge. `retry-http-partials` instead requests an absolute UTC retry time using `--not-before`; `0` requests immediate eligibility. It checks current download authority and preserves the original attempt budget, cancellation and exhaustion rules. The output reports actual resulting states and retained charges. Neither command starts a transfer or resumes partial bytes. A later explicit fetch of the original scope/key/input can execute eligible work.
 
-Choose retry before terminal failure retirement. A previously retired Fail, cancelled or exhausted outcome is not rearmed by another batch. A zero count may mean an earlier operation already committed; it does not prove a retry was scheduled. Inspect the original job instead of automatically creating a different request key. Manual retry times are not persisted source cooldown enforcement or an automatic interpretation of Retry-After.
+Choose retry before terminal failure retirement. A previously retired Fail, cancelled or exhausted outcome is not rearmed by another batch. A zero count may mean an earlier operation already committed; it does not prove a retry was scheduled. Inspect the original job instead of automatically creating a different request key. Manual retry times remain subject to persisted source cooldowns.
 
 `recover-prepared-assets` verifies sealed or published prior results and commits only verified content, without source input or networking. This installation-owner recovery does not need a new download grant; asset reads still require catalogue authority. Corrupt or unsafe files remain blocked and preserved. A verified existing identical blob can supply recovery without trusting a corrupt staged copy.
 
@@ -43,6 +45,10 @@ All three recovery commands take `--after-job 0` initially and `--limit 1..255`;
 `cleanup-retained-partial` permanently removes the one retired partial selected by `--stage`; replace `STAGE_ID` above with an ID from that installation's history. It requires no source key or user download grant and accepts no path. Active, prepared and completed content is excluded. The [native cleanup protocol](../taviolo-runtime/src/content/README.md#explicit-partial-cleanup) commits intent before deletion and confirms absence before releasing the reservation once. A failure leaves the charge pending. Output can fail after confirmation: replay the exact stage ID. A reappeared confirmed name is preserved and reported as an integrity error. Success reports historical namespace cleanup, not newly freed physical space. There is no automatic sweep.
 
 Build/run this developer binary with `cargo run -p taviolo --locked --offline -- ...` after fetching the graph. Installer/distribution and content listener remain separate work. See the [native host ADR](../../docs/src/content/docs/decisions/native-content-commands.md).
+
+`list-source-cooldowns` inspects bounded policy history, including cleared entries. Start with `--after-cooldown 0`, then use the reported cursor with `--limit 1..255`. IDs are nonzero 32-character lowercase hexadecimal installation-local selectors. Entries reveal local authority IDs, scope, revision, last response job/generation/status and UTC deadline or manual pause; they contain no source URL or hostname. Unknown or foreign cursors fail.
+
+`clear-source-cooldown` requires the exact revision just inspected, from 1 through 9223372036854775806. It increments the revision and clears that restriction without changing jobs, grants, leases, files or charges. Keyless metadata administration never restores source keys. Output can fail after commit: inspect the current entry before deciding on another clear; never automatically advance the expected revision. A genuinely new response can impose another restriction. This is trusted local administration, not a remotely authenticated endpoint. See the [source policy ADR](../../docs/src/content/docs/decisions/persistent-source-cooldowns.md).
 
 ## Commands
 

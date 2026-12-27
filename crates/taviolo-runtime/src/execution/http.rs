@@ -195,6 +195,7 @@ pub struct HttpExecutionReport {
     pub scans: u64,
     pub examined: u64,
     pub deferred_hosts: u64,
+    pub deferred_cooldowns: u64,
     pub deferred_bytes: u64,
     pub stored: u64,
     pub failed: u64,
@@ -441,6 +442,16 @@ fn message(
                 return Err(HttpExecutionError::Protocol);
             }
             worker.active = None;
+            if result
+                == Err(HttpAcquisitionError::Source(
+                    HttpError::SourcePolicyUnavailable,
+                ))
+            {
+                report.fault.get_or_insert(HttpExecutionError::Source(
+                    HttpError::SourcePolicyUnavailable,
+                ));
+                report.uncertain.push(lease);
+            }
             if result.is_ok() {
                 report.stored = report.stored.saturating_add(1);
             } else {
@@ -664,7 +675,13 @@ async fn coordinate(
                     }
                     Ok(selection) => {
                         if limits.target.is_some() && selection.claim.is_none() {
-                            report.fault = Some(HttpExecutionError::TargetUnavailable);
+                            report.fault = Some(if selection.deferred_cooldowns > 0 {
+                                HttpExecutionError::Request(RequestError::Operation(
+                                    AcquisitionError::SourceCooling,
+                                ))
+                            } else {
+                                HttpExecutionError::TargetUnavailable
+                            });
                         }
                         cursor = selection.next_cursor;
                         report.examined = report
@@ -673,6 +690,9 @@ async fn coordinate(
                         report.deferred_hosts = report
                             .deferred_hosts
                             .saturating_add(u64::from(selection.deferred_hosts));
+                        report.deferred_cooldowns = report
+                            .deferred_cooldowns
+                            .saturating_add(u64::from(selection.deferred_cooldowns));
                         report.deferred_bytes = report
                             .deferred_bytes
                             .saturating_add(u64::from(selection.deferred_bytes));

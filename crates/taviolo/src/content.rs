@@ -10,7 +10,7 @@ use taviolo_runtime::{
     credentials::PrincipalId,
     execution::native::{self, HttpFetchSettings, NativeContentError},
     persistence::{
-        acquisitions::{AcquisitionId, AcquisitionKey, SourceUri},
+        acquisitions::{AcquisitionId, AcquisitionKey, SourceCooldownId, SourceUri},
         local_authority::ProvisionedScope,
         local_profiles::LibraryId,
     },
@@ -31,6 +31,8 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "recover-prepared-assets"
                 | "list-retained-partials"
                 | "cleanup-retained-partial"
+                | "list-source-cooldowns"
+                | "clear-source-cooldown"
         )
     )
 }
@@ -59,6 +61,72 @@ pub(super) fn execute(
     input_terminal: bool,
     output_terminal: bool,
 ) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|v| v == "list-source-cooldowns")
+    {
+        let [_, flag, path, after_flag, after, limit_flag, limit] = arguments else {
+            return Err(Failure::Usage);
+        };
+        if flag != "--config" || after_flag != "--after-cooldown" || limit_flag != "--limit" {
+            return Err(Failure::Usage);
+        }
+        let after = if after == "0" {
+            None
+        } else {
+            Some(
+                SourceCooldownId::parse(
+                    after
+                        .to_str()
+                        .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+                )
+                .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?,
+            )
+        };
+        let limit = std::num::NonZeroU8::new(number(limit)?)
+            .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
+        let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+        let batch =
+            native::list_source_cooldowns(&config, after, limit).map_err(Failure::Content)?;
+        writeln!(
+            output,
+            "source cooldown history: entries {}, after-cooldown {}",
+            batch.entries.len(),
+            batch
+                .last_examined
+                .map_or_else(|| "0".to_owned(), |id| id.to_string())
+        )
+        .map_err(|_| Failure::Content(NativeContentError::Output))?;
+        for entry in batch.entries {
+            writeln!(output,"source cooldown: {}, scope {:?}, revision {}, principal {}, library {}, job {}, generation {}, status {}, observed {}, not-before {}",entry.id,entry.scope,entry.revision,entry.principal.0,entry.library.0,entry.last_job.get(),entry.last_generation,entry.last_status,entry.observed_at,entry.not_before.map_or_else(||"manual-pause".to_owned(),|t|t.to_string())).map_err(|_|Failure::Content(NativeContentError::Output))?;
+        }
+        return Ok(());
+    }
+    if arguments
+        .first()
+        .is_some_and(|v| v == "clear-source-cooldown")
+    {
+        let [_, flag, path, id_flag, id, revision_flag, revision] = arguments else {
+            return Err(Failure::Usage);
+        };
+        if flag != "--config" || id_flag != "--cooldown" || revision_flag != "--expected-revision" {
+            return Err(Failure::Usage);
+        }
+        let id = SourceCooldownId::parse(
+            id.to_str()
+                .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+        )
+        .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+        let revision: u64 = number(revision)?;
+        if revision == 0 || revision >= i64::MAX as u64 {
+            return Err(Failure::Content(NativeContentError::InvalidInput));
+        }
+        let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+        let cleared =
+            native::clear_source_cooldown(&config, id, revision).map_err(Failure::Content)?;
+        writeln!(output,"source cooldown cleared: {}, revision {}; jobs and retained bytes unchanged; inspect before repeating after lost output",cleared.id,cleared.revision).map_err(|_|Failure::Content(NativeContentError::SourcePolicyOutput))?;
+        return Ok(());
+    }
     if arguments
         .first()
         .is_some_and(|v| v == "list-retained-partials")
@@ -357,6 +425,107 @@ mod tests {
     impl Read for NeverRead {
         fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
             panic!("invalid/terminal command must not read input")
+        }
+    }
+    #[test]
+    fn source_policy_grammar_ids_and_bounds_precede_config_or_input_access() {
+        for command in ["list-source-cooldowns", "clear-source-cooldown"] {
+            let base = |id: &str, bound: &str| -> Vec<OsString> {
+                vec![
+                    command.into(),
+                    "--config".into(),
+                    "missing-sensitive-config".into(),
+                    if command == "list-source-cooldowns" {
+                        "--after-cooldown"
+                    } else {
+                        "--cooldown"
+                    }
+                    .into(),
+                    id.into(),
+                    if command == "list-source-cooldowns" {
+                        "--limit"
+                    } else {
+                        "--expected-revision"
+                    }
+                    .into(),
+                    bound.into(),
+                ]
+            };
+            let canonical = "00000000000000000000000000000001";
+            for id in [
+                "",
+                "00000000000000000000000000000000",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "../other",
+                "00000000000000000000000000000001\n",
+            ] {
+                assert!(matches!(
+                    execute(&base(id, "1"), &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
+            let mut bounds = vec!["0", "-1", "+1", "01", "1\n", "18446744073709551616"];
+            if command == "list-source-cooldowns" {
+                bounds.push("256");
+            } else {
+                bounds.extend(["9223372036854775807", "18446744073709551615"]);
+            }
+            for bound in bounds {
+                assert!(matches!(
+                    execute(
+                        &base(canonical, bound),
+                        &mut Vec::new(),
+                        NeverRead,
+                        false,
+                        false
+                    ),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
+            let valid = base(canonical, "1");
+            assert!(matches!(
+                execute(&valid, &mut Vec::new(), NeverRead, true, true),
+                Err(Failure::Configuration(_))
+            ));
+            for position in [1, 3, 5] {
+                let mut wrong = valid.clone();
+                wrong[position] = "--unexpected".into();
+                assert!(matches!(
+                    execute(&wrong, &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Usage)
+                ));
+            }
+            let mut extra = valid.clone();
+            extra.push("--unexpected".into());
+            assert!(matches!(
+                execute(&extra, &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Usage)
+            ));
+            assert!(matches!(
+                execute(&valid[..6], &mut Vec::new(), NeverRead, false, false),
+                Err(Failure::Usage)
+            ));
+            if command == "list-source-cooldowns" {
+                assert!(matches!(
+                    execute(&base("0", "255"), &mut Vec::new(), NeverRead, true, true),
+                    Err(Failure::Configuration(_))
+                ));
+            } else {
+                assert!(matches!(
+                    execute(&base("0", "1"), &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+                assert!(matches!(
+                    execute(
+                        &base(canonical, "9223372036854775806"),
+                        &mut Vec::new(),
+                        NeverRead,
+                        true,
+                        true
+                    ),
+                    Err(Failure::Configuration(_))
+                ));
+            }
         }
     }
     fn args(command: &str, tail: &[&str]) -> Vec<OsString> {

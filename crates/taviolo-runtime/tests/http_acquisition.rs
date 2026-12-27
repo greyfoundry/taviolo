@@ -27,6 +27,486 @@ mod support;
 use support::{Fixture, Reply, response};
 
 #[test]
+#[ignore = "owned committed-cooldown fixture invoked and killed by bounded parent test"]
+fn committed_cooldown_child() {
+    let root = std::path::PathBuf::from(std::env::var_os("TAVIOLO_HTTP_COOLDOWN_ROOT").unwrap());
+    let fixture = Fixture::new(|_| Reply::Raw(response(429, "Retry-After: 172800\r\n", b"")));
+    let origin = format!("http://killed-cooldown.test:{}", fixture.address.port());
+    let (scope, owner, claim) = setup(&root, &format!("{origin}/first"), 100);
+    block_on(
+        owner.client().admit_http_acquisition(
+            scope.principal,
+            scope.library,
+            true,
+            &AcquisitionKey::parse("pending-after-kill").unwrap(),
+            HttpAcquisitionRequest::new(
+                SourceUri::from_owned(format!("{origin}/second")).unwrap(),
+                100,
+                3,
+            )
+            .unwrap(),
+            NonZeroU32::new(32).unwrap(),
+        ),
+    )
+    .unwrap();
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let network = source(&[(origin, fixture.address)], 1);
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::HttpStatus {
+            status: 429,
+            ..
+        }))
+    ));
+    assert_eq!(fixture.requests().len(), 1);
+    let policies = block_on(
+        owner
+            .client()
+            .list_source_cooldowns(None, std::num::NonZeroU8::MIN),
+    )
+    .unwrap();
+    assert_eq!(policies.entries.len(), 1);
+    let mut checkpoint = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join("cooldown-checkpoint"))
+        .unwrap();
+    use std::io::Write;
+    checkpoint.write_all(b"committed").unwrap();
+    checkpoint.sync_all().unwrap();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn process_kill_preserves_committed_cooldown_and_does_not_free_the_unknown_attempt() {
+    use std::num::NonZeroU8;
+    use std::process::{Child, Command, Stdio};
+    use std::time::Instant;
+    use taviolo_core::jobs::JobState;
+    use taviolo_runtime::persistence::acquisitions::{AcquisitionId, HttpClaimWindow};
+    use wait_timeout::ChildExt;
+    struct OwnedChild(Child);
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut child = OwnedChild(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "committed_cooldown_child",
+                "--nocapture",
+            ])
+            .env("TAVIOLO_HTTP_COOLDOWN_ROOT", root.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while std::fs::read(root.path().join("cooldown-checkpoint"))
+        .ok()
+        .as_deref()
+        != Some(b"committed".as_slice())
+    {
+        assert!(
+            Instant::now() < deadline,
+            "committed cooldown checkpoint deadline"
+        );
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "cooldown child exited before checkpoint"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.0.kill().unwrap();
+    assert!(
+        child
+            .0
+            .wait_timeout(Duration::from_secs(30))
+            .unwrap()
+            .is_some()
+    );
+    let scope = provision_local_scope(root.path(), &ProvisioningKey::parse("http-native").unwrap())
+        .unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    let policies = block_on(owner.client().list_source_cooldowns(None, NonZeroU8::MIN)).unwrap();
+    assert_eq!(policies.entries.len(), 1);
+    assert!(
+        policies.entries[0].not_before.unwrap()
+            > time::OffsetDateTime::now_utc().unix_timestamp() + 86400
+    );
+    let selection = block_on(
+        owner.client().select_http_acquisition(
+            true,
+            HttpClaimWindow::new(
+                AcquisitionCapacity::new(NonZeroU16::new(2).unwrap(), 200).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+                None,
+                NonZeroU8::new(8).unwrap(),
+                vec![],
+            )
+            .unwrap(),
+        ),
+    )
+    .unwrap();
+    assert!(selection.claim.is_none());
+    assert_eq!(selection.deferred_cooldowns, 1);
+    let running = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        AcquisitionId::from_u64(1).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    let pending = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        AcquisitionId::from_u64(2).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(running.snapshot.state, JobState::Running);
+    assert_eq!(running.snapshot.attempts, 1);
+    assert_eq!(
+        pending.snapshot.state,
+        JobState::Ready {
+            not_before: pending.created_at
+        }
+    );
+    assert_eq!(pending.snapshot.attempts, 0);
+    let pressure = block_on(
+        owner.client().select_http_acquisition(
+            true,
+            HttpClaimWindow::new(
+                AcquisitionCapacity::new(NonZeroU16::MIN, 100).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+                None,
+                NonZeroU8::MIN,
+                vec![],
+            )
+            .unwrap(),
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        pressure.pressure,
+        taviolo_runtime::persistence::acquisitions::SelectionPressure::Slots
+    );
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn http_cooldown_survives_restart_without_claiming_another_job_for_that_host() {
+    use std::num::NonZeroU8;
+    use taviolo_runtime::{
+        content::PartialDisposition, persistence::acquisitions::HttpClaimWindow,
+    };
+    let fixture = Fixture::new(|_| Reply::Raw(response(429, "Retry-After: 172800\r\n", b"")));
+    let origin = format!("http://private-cooldown.test:{}", fixture.address.port());
+    let root = tempfile::tempdir().unwrap();
+    let before = time::OffsetDateTime::now_utc().unix_timestamp();
+    let (scope, owner, claim) = setup(root.path(), &format!("{origin}/private-canary"), 100);
+    let lease = claim.lease;
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let source = source(&[(origin.clone(), fixture.address)], 1);
+    assert!(matches!(
+        source.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::HttpStatus {
+            status: 429,
+            ..
+        }))
+    ));
+    source.shutdown().unwrap();
+    content
+        .reconcile_partial(lease, PartialDisposition::Fail)
+        .unwrap();
+    let queued = block_on(
+        owner.client().admit_http_acquisition(
+            scope.principal,
+            scope.library,
+            true,
+            &AcquisitionKey::parse("same-host").unwrap(),
+            HttpAcquisitionRequest::new(
+                SourceUri::from_owned(format!("{origin}/another-private")).unwrap(),
+                100,
+                3,
+            )
+            .unwrap(),
+            NonZeroU32::new(32).unwrap(),
+        ),
+    )
+    .unwrap()
+    .record;
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    let selection = block_on(
+        owner.client().select_http_acquisition(
+            true,
+            HttpClaimWindow::new(
+                AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), 400).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+                None,
+                NonZeroU8::new(8).unwrap(),
+                vec![],
+            )
+            .unwrap(),
+        ),
+    )
+    .unwrap();
+    assert!(
+        selection.claim.is_none(),
+        "a committed cooldown must survive restart without reserving a new attempt"
+    );
+    assert_eq!(selection.deferred_cooldowns, 1);
+    let policy = block_on(owner.client().list_source_cooldowns(None, NonZeroU8::MIN)).unwrap();
+    assert_eq!(policy.entries.len(), 1);
+    assert_eq!(policy.entries[0].last_status, 429);
+    assert!(policy.entries[0].not_before.unwrap() >= before + 172800);
+    assert_eq!(
+        policy.entries[0].scope,
+        taviolo_runtime::persistence::acquisitions::SourceCooldownScope::Host
+    );
+    let current = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        queued.id,
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(current.snapshot.attempts, 0);
+    assert_eq!(fixture.requests().len(), 1);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn redirect_delay_is_job_scoped_and_cannot_pause_an_unrelated_target_job() {
+    use taviolo_runtime::{
+        content::PartialDisposition, persistence::acquisitions::SourceCooldownScope,
+    };
+    let target = Fixture::new(|_| Reply::Raw(response(200, "", b"independent target bytes")));
+    let target_origin = format!("http://independent-target.test:{}", target.address.port());
+    let location = format!("Location: {target_origin}/redirected\r\nRetry-After: 172800\r\n");
+    let redirect = Fixture::new(move |_| Reply::Raw(response(302, &location, b"")));
+    let origin = format!("http://delayed-redirect.test:{}", redirect.address.port());
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner, claim) = setup(root.path(), &format!("{origin}/original"), 100);
+    let lease = claim.lease;
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let network = source(
+        &[
+            (origin, redirect.address),
+            (target_origin.clone(), target.address),
+        ],
+        2,
+    );
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::RedirectDeferred {
+            not_before: Some(_)
+        }))
+    ));
+    assert_eq!(redirect.requests().len(), 1);
+    assert!(target.requests().is_empty());
+    let listed = block_on(
+        owner
+            .client()
+            .list_source_cooldowns(None, std::num::NonZeroU8::MIN),
+    )
+    .unwrap();
+    assert_eq!(listed.entries.len(), 1);
+    assert_eq!(listed.entries[0].scope, SourceCooldownScope::Job);
+    assert_eq!(listed.entries[0].last_status, 302);
+    queue_cooldown_fixture(
+        &owner,
+        scope,
+        "independent",
+        &format!("{target_origin}/direct"),
+    );
+    let independent = block_on(owner.client().claim_http_acquisition(
+        true,
+        AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), 400).unwrap(),
+        NonZeroU16::new(600).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    let asset = network.acquire(&content, independent).unwrap();
+    assert_eq!(asset.byte_length, b"independent target bytes".len() as u64);
+    content
+        .verify_asset(scope.principal, scope.library, asset.id, true)
+        .unwrap();
+    assert_eq!(target.requests().len(), 1);
+    content
+        .reconcile_partial(lease, PartialDisposition::Fail)
+        .unwrap();
+    network.shutdown().unwrap();
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+fn queue_cooldown_fixture(owner: &StoreOwner, scope: ProvisionedScope, key: &str, uri: &str) {
+    block_on(owner.client().admit_http_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        &AcquisitionKey::parse(key).unwrap(),
+        HttpAcquisitionRequest::new(SourceUri::from_owned(uri.into()).unwrap(), 100, 3).unwrap(),
+        NonZeroU32::new(32).unwrap(),
+    ))
+    .unwrap();
+}
+
+#[test]
+fn redirected_connection_cannot_bypass_a_cooldown_for_its_actual_target() {
+    use taviolo_runtime::content::PartialDisposition;
+    let target = Fixture::new(|_| Reply::Raw(response(429, "Retry-After: 172800\r\n", b"")));
+    let target_origin = format!("http://rate-limited-target.test:{}", target.address.port());
+    let location = format!("Location: {target_origin}/redirected\r\n");
+    let redirect = Fixture::new(move |_| Reply::Raw(response(302, &location, b"")));
+    let origin = format!("http://unlimited-origin.test:{}", redirect.address.port());
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner, claim) = setup(root.path(), &format!("{target_origin}/initial"), 100);
+    let first = claim.lease;
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let network = source(
+        &[
+            (origin.clone(), redirect.address),
+            (target_origin, target.address),
+        ],
+        2,
+    );
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::HttpStatus {
+            status: 429,
+            ..
+        }))
+    ));
+    content
+        .reconcile_partial(first, PartialDisposition::Fail)
+        .unwrap();
+    queue_cooldown_fixture(&owner, scope, "redirected", &format!("{origin}/try"));
+    let claim = block_on(owner.client().claim_http_acquisition(
+        true,
+        AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), 400).unwrap(),
+        NonZeroU16::new(600).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    let second = claim.lease;
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::SourceCooldown {
+            not_before: Some(_)
+        }))
+    ));
+    assert_eq!(target.requests().len(), 1);
+    assert_eq!(redirect.requests().len(), 1);
+    content
+        .reconcile_partial(second, PartialDisposition::Fail)
+        .unwrap();
+    network.shutdown().unwrap();
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn checked_policy_clear_does_not_clear_newer_feedback_or_release_partial_bytes() {
+    use taviolo_runtime::{
+        content::PartialDisposition,
+        persistence::{acquisitions::AcquisitionError, store::RequestError},
+    };
+    let fixture = Fixture::new(|_| Reply::Raw(response(503, "Retry-After: 172800\r\n", b"")));
+    let origin = format!("http://clear-policy.test:{}", fixture.address.port());
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner, claim) = setup(root.path(), &format!("{origin}/first"), 100);
+    let first = claim.lease;
+    let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+    let network = source(&[(origin.clone(), fixture.address)], 1);
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::HttpStatus {
+            status: 503,
+            ..
+        }))
+    ));
+    content
+        .reconcile_partial(first, PartialDisposition::Fail)
+        .unwrap();
+    let client = owner.client();
+    let one = block_on(client.list_source_cooldowns(None, std::num::NonZeroU8::MIN))
+        .unwrap()
+        .entries[0];
+    assert_eq!(one.revision.get(), 1);
+    let cleared = block_on(client.clear_source_cooldown(one.id, 1)).unwrap();
+    assert_eq!(cleared.revision.get(), 2);
+    assert_eq!(cleared.not_before, Some(0));
+    assert_eq!(
+        block_on(client.clear_source_cooldown(one.id, 1)),
+        Err(RequestError::Operation(AcquisitionError::CooldownConflict))
+    );
+    queue_cooldown_fixture(&owner, scope, "new-response", &format!("{origin}/second"));
+    let claim = block_on(client.claim_http_acquisition(
+        true,
+        AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), 400).unwrap(),
+        NonZeroU16::new(600).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    let second = claim.lease;
+    assert!(matches!(
+        network.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::HttpStatus {
+            status: 503,
+            ..
+        }))
+    ));
+    let latest = block_on(client.list_source_cooldowns(None, std::num::NonZeroU8::MIN))
+        .unwrap()
+        .entries[0];
+    assert_eq!(latest.id, one.id);
+    assert_eq!(latest.revision.get(), 3);
+    assert!(latest.not_before.unwrap() >= one.not_before.unwrap());
+    assert_eq!(
+        block_on(client.clear_source_cooldown(one.id, 2)),
+        Err(RequestError::Operation(AcquisitionError::CooldownConflict))
+    );
+    assert_eq!(
+        block_on(client.list_source_cooldowns(None, std::num::NonZeroU8::MIN))
+            .unwrap()
+            .entries[0],
+        latest
+    );
+    let retained = content
+        .retired_partials(None, std::num::NonZeroU8::MIN)
+        .unwrap()
+        .entries[0];
+    assert_eq!(retained.retained_reservation_bytes, 100);
+    content
+        .reconcile_partial(second, PartialDisposition::Fail)
+        .unwrap();
+    network.shutdown().unwrap();
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+    let database = std::fs::read(root.path().join("state.sqlite3")).unwrap();
+    assert!(
+        !database
+            .windows(b"clear-policy.test".len())
+            .any(|w| w == b"clear-policy.test")
+    );
+}
+
+#[test]
 fn selected_useful_request_acquires_and_reopens_offline_without_claiming_busy_host() {
     use std::num::NonZeroU8;
     use taviolo_runtime::persistence::acquisitions::{HttpClaimWindow, SourceHost};

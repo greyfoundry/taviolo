@@ -1,4 +1,4 @@
-//! Bounded, finite admission sweeps. No source-host metadata is persisted.
+//! Bounded, finite admission sweeps with private, scoped durable cooldown gates.
 
 use super::{
     AcquisitionCapacity, AcquisitionClaim, AcquisitionError, AcquisitionId, SourceRuntime,
@@ -24,6 +24,9 @@ impl SourceHost {
     pub fn from_source(source: &SourceUri) -> Result<Self, AcquisitionError> {
         let parsed =
             url::Url::parse(source.expose_secret()).map_err(|_| AcquisitionError::InvalidSource)?;
+        Self::from_url(&parsed)
+    }
+    pub(crate) fn from_url(parsed: &url::Url) -> Result<Self, AcquisitionError> {
         let host = match parsed.host().ok_or(AcquisitionError::InvalidSource)? {
             url::Host::Domain(name) => name.strip_suffix('.').unwrap_or(name).to_owned(),
             url::Host::Ipv4(ip) => ip.to_string(),
@@ -34,6 +37,9 @@ impl SourceHost {
             return Err(AcquisitionError::InvalidSource);
         }
         Ok(Self(host))
+    }
+    pub(super) fn identity_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
     }
 }
 impl fmt::Debug for SourceHost {
@@ -118,6 +124,7 @@ pub struct AcquisitionSelection {
     pub claim: Option<AcquisitionClaim>,
     pub examined: u8,
     pub deferred_hosts: u8,
+    pub deferred_cooldowns: u8,
     pub deferred_bytes: u8,
     pub blocked: Vec<AcquisitionSelectionFailure>,
     pub next_cursor: Option<AcquisitionScanCursor>,
@@ -130,6 +137,7 @@ impl AcquisitionSelection {
             claim: None,
             examined: 0,
             deferred_hosts: 0,
+            deferred_cooldowns: 0,
             deferred_bytes: 0,
             blocked: Vec::new(),
             next_cursor: cursor,
@@ -277,6 +285,13 @@ pub(super) async fn select(
         };
         if window.excluded_hosts.contains(&host) {
             result.deferred_hosts += 1;
+            continue;
+        }
+        if super::cooldowns::eligibility(c, runtime, &record, &host, now)
+            .await?
+            .is_some()
+        {
+            result.deferred_cooldowns += 1;
             continue;
         }
         result.claim = Some(attempts::commit_claim(c, runtime, record, source, now, until).await?);

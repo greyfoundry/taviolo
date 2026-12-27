@@ -5,12 +5,21 @@
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
 mod attempts;
+mod cooldowns;
 mod key_file;
 mod selection;
 pub(crate) mod storage;
 
 pub use attempts::{
     AcquisitionCapacity, AcquisitionClaim, AcquisitionLease, AcquisitionLeaseStatus,
+};
+pub use cooldowns::{
+    SourceCooldownBatch, SourceCooldownDelay, SourceCooldownId, SourceCooldownMetadata,
+    SourceCooldownScope,
+};
+#[cfg(test)]
+pub(crate) use cooldowns::{
+    TEST_SOURCE_ELIGIBILITY_PLAN, TEST_SOURCE_LIST_PLAN, TEST_SOURCE_LOOKUP_PLAN,
 };
 pub use selection::{
     AcquisitionScanCursor, AcquisitionSelection, AcquisitionSelectionFailure, HttpClaimWindow,
@@ -211,6 +220,9 @@ pub enum AcquisitionError {
     Clock,
     OutcomeUnknown,
     StaleAttempt,
+    SourceCooling,
+    CooldownNotFound,
+    CooldownConflict,
 }
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -230,6 +242,13 @@ impl fmt::Display for AcquisitionError {
             Self::Clock => "acquisition clock is invalid",
             Self::OutcomeUnknown => "acquisition outcome unknown; retry the identical request",
             Self::StaleAttempt => "acquisition attempt is stale or unavailable",
+            Self::SourceCooling => {
+                "source cooldown active; inspect source cooldowns before retrying"
+            }
+            Self::CooldownNotFound => "source cooldown not found",
+            Self::CooldownConflict => {
+                "source cooldown changed; inspect before choosing a clear revision"
+            }
         })
     }
 }
@@ -241,6 +260,19 @@ impl From<sqlx::Error> for AcquisitionError {
 }
 
 pub(super) enum AcquisitionOperation {
+    SourceGate {
+        lease: AcquisitionLease,
+        host: SourceHost,
+    },
+    RecordCooldown(crate::sources::http::SourceCooldownObservation),
+    ListCooldowns {
+        after: Option<SourceCooldownId>,
+        limit: NonZeroU8,
+    },
+    ClearCooldown {
+        id: SourceCooldownId,
+        expected: u64,
+    },
     Select {
         operator_permits: bool,
         window: HttpClaimWindow,
@@ -284,6 +316,9 @@ pub(super) enum AcquisitionOperation {
     },
 }
 pub(super) enum AcquisitionOutcome {
+    SourceGate(Option<SourceCooldownDelay>),
+    Cooldown(SourceCooldownMetadata),
+    Cooldowns(SourceCooldownBatch),
     Selected(AcquisitionSelection),
     Claimed(Option<AcquisitionClaim>),
     Renewed(AcquisitionLeaseStatus),
@@ -507,6 +542,36 @@ async fn apply_in(
     operation: AcquisitionOperation,
 ) -> Result<AcquisitionOutcome, AcquisitionError> {
     match operation {
+        AcquisitionOperation::SourceGate { lease, host } => cooldowns::gate(
+            connection,
+            runtime,
+            lease,
+            &host,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+        )
+        .await
+        .map(AcquisitionOutcome::SourceGate),
+        AcquisitionOperation::RecordCooldown(proof) => cooldowns::record(
+            connection,
+            runtime,
+            proof,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+        )
+        .await
+        .map(AcquisitionOutcome::Cooldown),
+        AcquisitionOperation::ListCooldowns { after, limit } => {
+            cooldowns::list(connection, after, limit)
+                .await
+                .map(AcquisitionOutcome::Cooldowns)
+        }
+        AcquisitionOperation::ClearCooldown { id, expected } => cooldowns::clear(
+            connection,
+            id,
+            expected,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+        )
+        .await
+        .map(AcquisitionOutcome::Cooldown),
         operation @ (AcquisitionOperation::Claim { .. }
         | AcquisitionOperation::Select { .. }
         | AcquisitionOperation::CurrentClaim { .. }

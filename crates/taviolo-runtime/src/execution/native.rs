@@ -37,6 +37,7 @@ pub enum NativeContentError {
     RecoveryRequired,
     NotFound,
     Output,
+    SourcePolicyOutput,
     Interrupted,
     Constrained(crate::persistence::acquisitions::SelectionPressure),
     Store(StoreError),
@@ -49,6 +50,7 @@ pub enum NativeContentError {
 impl fmt::Display for NativeContentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::SourcePolicyOutput => f.write_str("source policy output failed; inspect current revision before choosing another clear"),
             Self::InvalidInput => f.write_str("invalid native content input"),
             Self::InputTerminal => f.write_str("source input must come from piped stdin"),
             Self::OutputTerminal => f.write_str("asset bytes require piped stdout"),
@@ -409,6 +411,40 @@ pub fn cleanup_retained_partial(
         content
             .cleanup_retired_partial(id)
             .map_err(NativeContentError::Content)
+    })
+}
+/// Lists bounded installation-owned source policy metadata without source keys.
+///
+/// # Errors
+/// Unknown/foreign cursors, incompatible state and unconfirmed closure are refused.
+pub fn list_source_cooldowns(
+    config: &BootstrapConfig,
+    after: Option<crate::persistence::acquisitions::SourceCooldownId>,
+    limit: NonZeroU8,
+) -> Result<crate::persistence::acquisitions::SourceCooldownBatch, NativeContentError> {
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().list_source_cooldowns(after, limit))
+            .map_err(NativeContentError::Request)
+    })
+}
+/// Clears exactly the selected current policy revision, changing no job or bytes.
+///
+/// # Errors
+/// A stale revision conflicts. After output loss inspect current state before
+/// choosing a new revision; a later response can impose another cooldown.
+pub fn clear_source_cooldown(
+    config: &BootstrapConfig,
+    id: crate::persistence::acquisitions::SourceCooldownId,
+    expected: u64,
+) -> Result<crate::persistence::acquisitions::SourceCooldownMetadata, NativeContentError> {
+    if expected == 0 || expected >= i64::MAX as u64 {
+        return Err(NativeContentError::InvalidInput);
+    }
+    owned(config, |owner, runtime| {
+        runtime
+            .block_on(owner.client().clear_source_cooldown(id, expected))
+            .map_err(NativeContentError::Request)
     })
 }
 pub fn inspect_http(

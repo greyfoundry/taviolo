@@ -3,6 +3,8 @@
 //! Use these methods from an owned blocking context. Network configuration is
 //! trusted host policy, not a remotely supplied permission or authentication.
 
+#[cfg(test)]
+mod cooldown_tests;
 mod policy;
 mod transport;
 mod trust;
@@ -11,7 +13,8 @@ pub use trust::HttpTrust;
 
 use crate::content::{ContentError, LocalContent, StoredAsset};
 use crate::persistence::acquisitions::{
-    AcquisitionClaim, AcquisitionError, AcquisitionLease, AcquisitionRecord, SourceUri,
+    AcquisitionClaim, AcquisitionError, AcquisitionLease, AcquisitionRecord, SourceCooldownDelay,
+    SourceHost, SourceUri,
 };
 use crate::persistence::store::{RequestError, StoreClient};
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -44,6 +47,13 @@ pub enum HttpPhase {
 /// Fixed diagnostics without URLs, response bodies, headers or underlying sources.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HttpError {
+    SourcePolicyUnavailable,
+    SourceCooldown {
+        not_before: Option<i64>,
+    },
+    RedirectDeferred {
+        not_before: Option<i64>,
+    },
     InvalidLimits,
     InvalidPolicy,
     InvalidSource,
@@ -76,6 +86,15 @@ pub enum HttpError {
 impl fmt::Display for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::SourcePolicyUnavailable => {
+                "HTTP source policy outcome unavailable; stop admission and inspect recovery state"
+            }
+            Self::SourceCooldown { .. } => {
+                "HTTP source cooldown active; inspect source policy before retrying"
+            }
+            Self::RedirectDeferred { .. } => {
+                "HTTP redirect follow-up deferred; inspect source policy before retrying"
+            }
             Self::InvalidLimits => "invalid HTTP source limits",
             Self::InvalidPolicy => "invalid HTTP source policy",
             Self::InvalidSource => "unsupported HTTP source address",
@@ -292,12 +311,89 @@ impl Output {
         }
     }
 }
+/// Only the HTTP adapter constructs accepted response feedback. Identifiers
+/// alone cannot assert a response or authorize another network effect.
+pub(crate) struct SourceCooldownObservation {
+    lease: AcquisitionLease,
+    host: SourceHost,
+    hop: u8,
+    status: u16,
+    received_at: i64,
+    delay: SourceCooldownDelay,
+}
+impl SourceCooldownObservation {
+    pub(crate) fn lease(&self) -> AcquisitionLease {
+        self.lease
+    }
+    pub(crate) fn host(&self) -> &SourceHost {
+        &self.host
+    }
+    pub(crate) fn hop(&self) -> u8 {
+        self.hop
+    }
+    pub(crate) fn status(&self) -> u16 {
+        self.status
+    }
+    pub(crate) fn received_at(&self) -> i64 {
+        self.received_at
+    }
+    pub(crate) fn delay(&self) -> SourceCooldownDelay {
+        self.delay
+    }
+}
 struct Authorization {
     client: StoreClient,
     lease: AcquisitionLease,
     record: AcquisitionRecord,
+    // Cancellation may abandon the reply, never turn unknown feedback into an
+    // ordinary network failure that would let the coordinator keep dispatching.
+    policy_pending: AtomicBool,
 }
 impl Authorization {
+    async fn source_gate(&self, target: &Target) -> Result<(), HttpError> {
+        let host = SourceHost::from_url(&target.url).map_err(|_| HttpError::InvalidSource)?;
+        match self.client.source_cooldown_gate(self.lease, host).await {
+            Ok(None) => Ok(()),
+            Ok(Some(delay)) => Err(HttpError::SourceCooldown {
+                not_before: delay.not_before(),
+            }),
+            Err(RequestError::Operation(AcquisitionError::Denied)) => {
+                Err(HttpError::PermissionDenied)
+            }
+            Err(RequestError::Operation(AcquisitionError::StaleAttempt)) => {
+                Err(HttpError::StaleAttempt)
+            }
+            Err(_) => Err(HttpError::SourcePolicyUnavailable),
+        }
+    }
+    async fn observe_cooldown(
+        &self,
+        target: &Target,
+        hop: u8,
+        status: u16,
+        received_at: i64,
+        delay: SourceCooldownDelay,
+    ) -> Result<(), HttpError> {
+        let host = SourceHost::from_url(&target.url).map_err(|_| HttpError::InvalidSource)?;
+        self.policy_pending.store(true, Ordering::Release);
+        let result = self
+            .client
+            .record_source_cooldown(SourceCooldownObservation {
+                lease: self.lease,
+                host,
+                hop,
+                status,
+                received_at,
+                delay,
+            })
+            .await
+            .map(|_| ())
+            .map_err(|_| HttpError::SourcePolicyUnavailable);
+        if result.is_ok() {
+            self.policy_pending.store(false, Ordering::Release);
+        }
+        result
+    }
     async fn check(&self) -> Result<(), HttpError> {
         let status = self
             .client
@@ -510,6 +606,7 @@ impl HttpSourceOwner {
             client: content.store_client(),
             lease: claim.lease,
             record: claim.record,
+            policy_pending: AtomicBool::new(false),
         };
         let mut read = self.read_in(claim.source, claim.record.max_bytes, Some(authorization))?;
         let mut offset = 0;
@@ -561,12 +658,19 @@ fn complete_request(command: Command, result: Result<HttpCompletion, HttpError>)
 }
 fn complete_request_with(
     command: Command,
-    result: Result<HttpCompletion, HttpError>,
+    mut result: Result<HttpCompletion, HttpError>,
     send_reply: impl FnOnce(
         sync::SyncSender<Result<HttpCompletion, HttpError>>,
         Result<HttpCompletion, HttpError>,
     ),
 ) {
+    if command
+        .authorization
+        .as_ref()
+        .is_some_and(|authorization| authorization.policy_pending.load(Ordering::Acquire))
+    {
+        result = Err(HttpError::SourcePolicyUnavailable);
+    }
     let Command {
         target,
         output,
