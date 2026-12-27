@@ -31,8 +31,8 @@ impl AcquisitionCapacity {
 /// Exact internal attempt and store-run fence, never a remote credential.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcquisitionLease {
-    attempt: AttemptKey,
-    owner: NonZeroU128,
+    pub(super) attempt: AttemptKey,
+    pub(super) owner: NonZeroU128,
 }
 impl AcquisitionLease {
     #[must_use]
@@ -58,7 +58,7 @@ pub struct AcquisitionLeaseStatus {
 }
 
 impl SourceRuntime<'_> {
-    fn run(&mut self) -> Result<NonZeroU128, AcquisitionError> {
+    pub(super) fn run(&mut self) -> Result<NonZeroU128, AcquisitionError> {
         if let Some(run) = self.run {
             return Ok(run);
         }
@@ -249,7 +249,7 @@ fn deadline(now: i64, seconds: NonZeroU16) -> Result<i64, AcquisitionError> {
         .ok_or(AcquisitionError::Clock)
 }
 
-async fn load_attempt(
+pub(super) async fn load_attempt(
     connection: &mut SqliteConnection,
     id: u128,
 ) -> Result<(AcquisitionRecord, NonZeroU128, i64, i64), AcquisitionError> {

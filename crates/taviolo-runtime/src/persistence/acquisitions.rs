@@ -6,6 +6,7 @@
 
 mod attempts;
 mod key_file;
+pub(crate) mod storage;
 
 pub use attempts::{
     AcquisitionCapacity, AcquisitionClaim, AcquisitionLease, AcquisitionLeaseStatus,

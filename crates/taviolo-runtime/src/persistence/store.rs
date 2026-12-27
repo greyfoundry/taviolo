@@ -4,6 +4,7 @@
 //! Requests acknowledge typed operations on one owned connection; final native
 //! closure and root release are acknowledged by shutdown. State must be current.
 
+use super::acquisitions::storage::{ContentOperation, ContentOutcome};
 use super::acquisitions::{
     self, AcquisitionAdmission, AcquisitionError, AcquisitionId, AcquisitionKey,
     AcquisitionOperation, AcquisitionOutcome, AcquisitionRecord, HttpAcquisitionRequest,
@@ -16,11 +17,13 @@ use super::local_profiles::{
     ProfileStoreError,
 };
 use super::{DatabaseError, sqlite};
+use crate::content::ContentError;
 use crate::credentials::sessions::{SessionError, SessionOperation, SessionOutcome};
 use crate::credentials::{CredentialError, CredentialOperation, CredentialOutcome};
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
 use tokio::sync::{mpsc, oneshot};
@@ -105,6 +108,10 @@ impl<E: fmt::Display> fmt::Display for RequestError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
 
 pub(super) enum Command {
+    Content(
+        ContentOperation,
+        std::sync::mpsc::SyncSender<Result<ContentOutcome, RequestError<ContentError>>>,
+    ),
     Acquisition(
         AcquisitionOperation,
         oneshot::Sender<Result<AcquisitionOutcome, RequestError<AcquisitionError>>>,
@@ -146,6 +153,8 @@ struct Admission {
 pub struct StoreOwner {
     admission: Arc<Mutex<Admission>>,
     completion: Option<oneshot::Receiver<Result<(), StoreError>>>,
+    canonical_root: PathBuf,
+    native_content: AtomicBool,
 }
 
 /// Cloneable privileged local client, containing neither credentials nor SQL.
@@ -179,11 +188,20 @@ impl StoreOwner {
         let (ready_send, ready) = std::sync::mpsc::channel();
         let (complete, completion) = oneshot::channel();
         sqlite::start_store(root, receiver, ready_send, complete)?;
-        ready.recv().map_err(|_| StoreError::WorkerPanicked)??;
+        let canonical_root = ready.recv().map_err(|_| StoreError::WorkerPanicked)??;
         Ok(Self {
             admission,
             completion: Some(completion),
+            canonical_root,
+            native_content: AtomicBool::new(false),
         })
+    }
+
+    pub(crate) fn content_root(&self) -> &Path {
+        &self.canonical_root
+    }
+    pub(crate) fn content_registration(&self) -> &AtomicBool {
+        &self.native_content
     }
 
     /// Returns a client whose clones cannot prolong ownership after shutdown.
@@ -230,6 +248,30 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    #[cfg(test)]
+    pub(crate) fn content_without_reply(
+        &self,
+        operation: ContentOperation,
+    ) -> Result<(), RequestError<ContentError>> {
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        self.enqueue(Command::Content(operation, reply))?;
+        drop(result);
+        Ok(())
+    }
+    pub(crate) fn content_blocking(
+        &self,
+        operation: ContentOperation,
+    ) -> Result<ContentOutcome, ContentError> {
+        // A private single reply and capacity one ensure delivery cannot block
+        // the actor; abandoned delivery still runs the admitted transaction.
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        self.enqueue(Command::Content(operation, reply))
+            .map_err(ContentError::request)?;
+        result
+            .recv()
+            .map_err(|_| ContentError::Unavailable)?
+            .map_err(ContentError::request)
+    }
     /// Claims one due authorized HTTP request under trusted operator ceilings.
     ///
     /// Source and lease are delivered only after commit. A lost reply can leave

@@ -1,6 +1,6 @@
 # Persistence
 
-Owns state-directory authority, bounded SQLite preparation and trusted-local authority transactions. The single [migration history](../../migrations/README.md) contains format identity and local principal/library/grant/retry records. Catalogue/job repositories and consistent backup/restore integration remain future work.
+Owns state-directory authority, bounded SQLite preparation and trusted-local transactions. The single [migration history](../../migrations/README.md) contains authority, profiles, credentials/sessions, acquisition intents/leases and verified content metadata. Richer catalogues and consistent backup/restore integration remain future work.
 
 ## State-directory authority
 
@@ -48,7 +48,7 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 7 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
+Database version 8 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
 
 ## Immutable local profile revisions
 
@@ -80,4 +80,6 @@ Private typed session commands persist immutable authenticated bindings, enforce
 
 ## Durable HTTP acquisition
 
-The [acquisition component](acquisitions/README.md) persists scoped requests, encrypted source material, replay/conflicts and cancellation. `claim_http_acquisition` commits one authorized due attempt and its slot/maximum-byte reservations before returning the owned source. Lease renewal and bounded reconciliation retain uncertain work across expiry, clock rollback and store-owner replacement. They start no transfers and do not expose asset completion, safe retry or reservation release without effect evidence. The application coordinator's physical task ownership and dispatch policy remain separate requirements.
+The [acquisition component](acquisitions/README.md) persists scoped requests, encrypted source material, replay/conflicts and cancellation. `claim_http_acquisition` commits one authorized due attempt and its slot/maximum-byte reservations before returning the owned source. Lease renewal and bounded reconciliation retain uncertain work across expiry, clock rollback and store-owner replacement. Claims start no transfers. The [native content adapter](../content/README.md) provides supplied-byte storage and completion using private verified evidence; its handles borrow the installation owner. HTTP coordination and dispatch policy remain separate requirements.
+
+Migration8 adds storage identities, immutable blobs, verified locations, library assets, durable stage plans and bound acquisition results. A successful native result transaction inserts one logical asset, records its location/result, completes the exact core attempt and releases its reservations together. Physical publication precedes that transaction; an interrupted or uncertain result is reconciled by verifying actual bytes against the original prepared plan. SQL transactions do not make filesystem operations atomic. Partial streaming files remain retained and charged until a later safe cleanup/retry protocol exists.

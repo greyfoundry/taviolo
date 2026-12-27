@@ -10,6 +10,7 @@ const routes = [
   "", "overview/", "status/", "architecture/", "developers/contributing/",
   "decisions/runtime-and-coordination/",
   "decisions/acquisition-input-storage/",
+  "decisions/native-verified-content/",
   "documentation/authoring/", "documentation/deployment/",
   "documentation/versioning/", "documentation/api-references/",
 ];

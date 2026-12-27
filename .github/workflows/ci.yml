@@ -88,6 +88,13 @@ jobs:
             throw 'Expected exactly one acquisition-key symlink test'
           }
           cargo test -p taviolo-runtime --test acquisition_admission --locked --offline -- --ignored --exact windows_source_key_symlink_is_rejected
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $contentCases = cargo test -p taviolo-runtime --test content_recovery --locked --offline -- --ignored --exact windows_native_content_symlink_is_rejected --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@($contentCases | Where-Object { $_ -eq 'windows_native_content_symlink_is_rejected: test' }).Count -ne 1) {
+            throw 'Expected exactly one native content symlink test'
+          }
+          cargo test -p taviolo-runtime --test content_recovery --locked --offline -- --ignored --exact windows_native_content_symlink_is_rejected
           exit $LASTEXITCODE
 
   workflow-security:

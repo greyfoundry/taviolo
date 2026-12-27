@@ -9,6 +9,8 @@ The [runtime and worker coordination ADR](../decisions/runtime-and-coordination/
 
 The [acquisition input storage ADR](../decisions/acquisition-input-storage/) records the implemented admission component's scoped encrypted inputs, single-writer transactions and key recovery boundary. Acquisition execution remains subsequent work.
 
+The [native content ADR](../decisions/native-verified-content/) records supplied-byte storage, borrowed physical ownership, publication without overwriting and verified prepared-result recovery. Production HTTP acquisition transport remains subsequent work.
+
 ## Four responsibility seams
 
 - **`taviolo-core`:** framework-independent domain types, invariants, authority, policy and application operations.

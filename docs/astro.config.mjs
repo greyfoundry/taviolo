@@ -41,6 +41,7 @@ export default defineConfig({
             { label: "Architecture", slug: "architecture" },
             { label: "Runtime decision", slug: "decisions/runtime-and-coordination" },
             { label: "Acquisition input storage", slug: "decisions/acquisition-input-storage" },
+            { label: "Native verified content", slug: "decisions/native-verified-content" },
             { label: "Contributing", slug: "developers/contributing" },
           ],
         },
