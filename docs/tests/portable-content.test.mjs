@@ -33,6 +33,16 @@ function visit(node, callback) {
   for (const child of node.children ?? []) visit(child, callback);
 }
 
+function assertPortableDestination(value, pageRoute) {
+  if (!value) return;
+  const target = new URL(value, "https://docs.example" + pageRoute);
+  assert.notEqual(target.hostname.replace(/\.$/u, ""), "greyfoundry.github.io", "Portable destinations must not use the legacy Pages host.");
+  if (value.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(value)) return;
+  assert.match(value, /^\/taviolo(?:[/?#]|$)/);
+  if (assetPaths.has(target.pathname)) return;
+  assert.ok(pagePaths.has(target.pathname), "Project page links must use existing canonical paths.");
+}
+
 test("the source manifest names the existing content and public asset directories", () => {
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.name, "Taviolo");
@@ -63,11 +73,10 @@ test("portable navigation is an independent root and covers every authored page 
   }
 });
 
-test("portable pages retain informative metadata and have no host-specific imports or origin", () => {
+test("portable pages retain informative metadata and have no host-specific imports", () => {
   for (const page of pages) {
     assert.ok(typeof page.frontmatter.title === "string" && page.frontmatter.title.trim());
     assert.ok(typeof page.frontmatter.description === "string" && page.frontmatter.description.trim().length >= 20);
-    assert.equal(page.source.includes("greyfoundry.github.io"), false);
     visit(page.tree, node => {
       assert.notEqual(node.type, "mdxjsEsm", "The shared map supplies components without page imports.");
       if (["mdxFlowExpression", "mdxTextExpression"].includes(node.type)) {
@@ -79,13 +88,7 @@ test("portable pages retain informative metadata and have no host-specific impor
 
 test("actual parsed project links and assets resolve from canonical no-slash page URLs", () => {
   for (const page of pages) {
-    const check = value => {
-      if (!value || value.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(value)) return;
-      assert.match(value, /^\/taviolo(?:[/?#]|$)/);
-      const target = new URL(value, "https://docs.example" + page.route);
-      if (assetPaths.has(target.pathname)) return;
-      assert.ok(pagePaths.has(target.pathname), "Project page links must use existing canonical paths.");
-    };
+    const check = value => assertPortableDestination(value, page.route);
     visit(page.tree, node => {
       if (["link", "image", "definition"].includes(node.type)) check(node.url);
       if (["mdxJsxFlowElement", "mdxJsxTextElement"].includes(node.type)) {
@@ -97,5 +100,27 @@ test("actual parsed project links and assets resolve from canonical no-slash pag
         }
       }
     });
+  }
+});
+
+test("portable destinations reject the actual legacy Pages hostname", () => {
+  for (const value of [
+    "https://greyfoundry.github.io/taviolo",
+    "https://GREYFOUNDRY.github.io/taviolo",
+    "https://%67reyfoundry.github.io/taviolo",
+    "//greyfoundry.github.io/taviolo",
+    "https://greyfoundry.github.io./taviolo",
+  ]) {
+    assert.throws(() => assertPortableDestination(value, "/taviolo"), { code: "ERR_ASSERTION" });
+  }
+});
+
+test("portable destinations distinguish unrelated hosts and path text from a legacy origin", () => {
+  for (const value of [
+    "https://example.test/greyfoundry.github.io/guide",
+    "https://greyfoundry.github.io.example.test/guide",
+    "https://github.com/greyfoundry/taviolo",
+  ]) {
+    assert.doesNotThrow(() => assertPortableDestination(value, "/taviolo"));
   }
 });
