@@ -206,6 +206,10 @@ cargo test -p taviolo-runtime --test content_recovery --locked --offline -- --ig
 
 This requires file-symlink creation privilege; do not silently skip it or change system settings to manufacture a local pass. CI runs it alongside the existing state/source-key cases. Unix includes native file/directory symlink and bounded-child FIFO cases in the normal suite. See the [native storage ADR](../../decisions/native-verified-content/) and [API contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/content/README.md). The controlled producer fixture does not establish production HTTP connection policy.
 
+### Native HTTP acquisition
+
+Run `cargo test -p taviolo-runtime --test http_acquisition --locked --offline` and the runtime source/persistence unit suites. Controlled local HTTP/TLS and DNS fixtures exercise actual native acquisition, source-offline reads, original-intent binding, normal TLS trust/hostname/expiry, IPv6, redirects, malformed framing, byte ceilings, held-reader backpressure, overload, deadlines, cancellation and current-grant revocation. No public source is load-tested. The source owns and joins networking; blocking file work uses the existing native storage boundary. Streaming partials remain retained and charged; dispatch, safe cleanup/retry, total quotas and endurance remain separate gates. See the [HTTP source ADR](../../decisions/native-http-source/) and [component contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/sources/http/README.md).
+
 ## Keep changes reviewable
 
 Run the relevant lint, tests and build before a commit. Add repeatable tests for new behaviour and error paths. Record actual results; do not infer runtime compatibility from dependency names or directory placeholders.

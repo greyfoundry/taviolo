@@ -207,6 +207,10 @@ impl From<sqlx::Error> for AcquisitionError {
 }
 
 pub(super) enum AcquisitionOperation {
+    CurrentClaim {
+        lease: AcquisitionLease,
+        operator_permits: bool,
+    },
     Claim {
         operator_permits: bool,
         capacity: AcquisitionCapacity,
@@ -465,6 +469,7 @@ async fn apply_in(
 ) -> Result<AcquisitionOutcome, AcquisitionError> {
     match operation {
         operation @ (AcquisitionOperation::Claim { .. }
+        | AcquisitionOperation::CurrentClaim { .. }
         | AcquisitionOperation::Renew { .. }
         | AcquisitionOperation::Recover { .. }) => {
             attempts::apply(

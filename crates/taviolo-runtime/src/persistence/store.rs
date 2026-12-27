@@ -248,6 +248,21 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    pub(crate) async fn current_http_claim(
+        &self,
+        lease: super::acquisitions::AcquisitionLease,
+    ) -> Result<super::acquisitions::AcquisitionClaim, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::CurrentClaim {
+                lease,
+                operator_permits: true,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Claimed(Some(claim)) => Ok(claim),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
     #[cfg(test)]
     pub(crate) fn content_without_reply(
         &self,

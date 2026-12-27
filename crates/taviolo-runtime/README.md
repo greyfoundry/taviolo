@@ -22,6 +22,8 @@ Native authenticated sessions are implemented through the [session service](src/
 
 [Native content](src/content/README.md) stores supplied bytes with bounded native handles/chunks, readback verification, publication without overwriting and scoped offline reads. Prepared results recover after restart without source-key access; streaming partials remain retained and charged. Migration8 adds immutable asset/blob/location records and exact result bindings while preserving existing intents/leases.
 
+[Native HTTP sources](src/sources/http/README.md) acquire bounded HTTP/HTTPS bytes through one owned asynchronous worker and copy them into native storage on the caller's blocking context. Original intent, lease and current grants remain checked through the same store. Exact endpoint policy, normal TLS verification and cancellation contain networking; automatic dispatch, cleanup/retry and capacity qualification remain separate work.
+
 Production HTTP acquisition transport, richer catalogues, server CLI/configuration, separately scoped device/API access and external adapters remain future work. Local IDs/grants alone do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
 ## Checks

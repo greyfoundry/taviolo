@@ -53,6 +53,9 @@ pub struct LocalContent<'owner> {
     _registration: Registration<'owner>,
 }
 impl<'owner> LocalContent<'owner> {
+    pub(crate) fn store_client(&self) -> crate::persistence::store::StoreClient {
+        self.owner.client()
+    }
     /// Opens the explicit native capability under current installation ownership.
     ///
     /// # Errors

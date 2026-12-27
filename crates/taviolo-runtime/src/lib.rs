@@ -11,3 +11,4 @@ pub mod content;
 pub mod credentials;
 pub mod http;
 pub mod persistence;
+pub mod sources;

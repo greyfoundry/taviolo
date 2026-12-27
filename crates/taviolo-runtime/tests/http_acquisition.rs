@@ -1,0 +1,743 @@
+use std::num::NonZeroU16;
+use std::time::Duration;
+use std::{
+    net::SocketAddr,
+    num::{NonZeroU32, NonZeroU64},
+    path::Path,
+};
+use taviolo_core::security::Action;
+use taviolo_runtime::sources::http::{
+    HttpAcquisitionError, HttpDns, HttpError, HttpLimits, HttpPhase, HttpSourceOwner, HttpTrust,
+    NetworkPolicy, PinnedOrigin,
+};
+use taviolo_runtime::{
+    content::LocalContent,
+    persistence::{
+        acquisitions::{
+            AcquisitionCapacity, AcquisitionClaim, AcquisitionKey, HttpAcquisitionRequest,
+            SourceUri,
+        },
+        local_authority::{ProvisionedScope, ProvisioningKey, provision_local_scope},
+        store::StoreOwner,
+    },
+};
+
+#[path = "support/http_source.rs"]
+mod support;
+use support::{Fixture, Reply, response};
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+fn limits(active: u16) -> HttpLimits {
+    HttpLimits::new(
+        NonZeroU16::new(active).unwrap(),
+        Duration::from_secs(3),
+        Duration::from_secs(5),
+        Duration::from_secs(20),
+        4,
+    )
+    .unwrap()
+}
+fn source(origins: &[(String, SocketAddr)], active: u16) -> HttpSourceOwner {
+    let ports = origins
+        .iter()
+        .map(|(_, address)| address.port())
+        .collect::<Vec<_>>();
+    let pins = origins
+        .iter()
+        .map(|(origin, address)| PinnedOrigin::new(origin, &[address.ip()]).unwrap())
+        .collect();
+    HttpSourceOwner::new(
+        NetworkPolicy::new(&ports, pins).unwrap(),
+        HttpTrust::bundled().unwrap(),
+        limits(active),
+        HttpDns::system(),
+    )
+    .unwrap()
+}
+fn collect(source: &HttpSourceOwner, uri: &str, max: u64) -> Result<Vec<u8>, HttpError> {
+    let mut read = source.read(
+        SourceUri::from_owned(uri.into()).unwrap(),
+        NonZeroU64::new(max).unwrap(),
+    )?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = read.next_chunk()? {
+        assert_eq!(chunk.offset(), bytes.len() as u64);
+        assert!(chunk.bytes().len() <= taviolo_runtime::content::MAX_CHUNK);
+        assert_eq!(format!("{chunk:?}"), "HttpChunk([REDACTED])");
+        bytes.extend_from_slice(chunk.bytes());
+    }
+    assert_eq!(read.finish()?.byte_length, bytes.len() as u64);
+    Ok(bytes)
+}
+fn setup(root: &Path, uri: &str, max: u64) -> (ProvisionedScope, StoreOwner, AcquisitionClaim) {
+    let scope =
+        provision_local_scope(root, &ProvisioningKey::parse("http-native").unwrap()).unwrap();
+    let owner = StoreOwner::open(root, NonZeroU16::new(128).unwrap()).unwrap();
+    let claim = block_on(async {
+        let client = owner.client();
+        client
+            .grant_local_action(scope.principal, scope.library, Action::CreateJob)
+            .await
+            .unwrap();
+        client
+            .admit_http_acquisition(
+                scope.principal,
+                scope.library,
+                true,
+                &AcquisitionKey::parse("http-native").unwrap(),
+                HttpAcquisitionRequest::new(SourceUri::from_owned(uri.into()).unwrap(), max, 3)
+                    .unwrap(),
+                NonZeroU32::new(32).unwrap(),
+            )
+            .await
+            .unwrap();
+        client
+            .claim_http_acquisition(
+                true,
+                AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), max * 4).unwrap(),
+                NonZeroU16::new(600).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    (scope, owner, claim)
+}
+
+#[test]
+fn acquisition_does_not_accept_a_changed_source_for_a_genuine_lease() {
+    let expected = Fixture::new(|_| Reply::Raw(response(200, "", b"original bytes")));
+    let changed = Fixture::new(|_| Reply::Raw(response(200, "", b"different bytes")));
+    let original = expected.url("/original");
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner, mut claim) = setup(root.path(), &original, 100);
+    let id = claim.record.id;
+    claim.source = SourceUri::from_owned(changed.url("/changed")).unwrap();
+    let source = source(
+        &[
+            (expected.url(""), expected.address),
+            (changed.url(""), changed.address),
+        ],
+        2,
+    );
+    let content = LocalContent::open(
+        &owner,
+        NonZeroU16::new(1).unwrap(),
+        NonZeroU16::new(1).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        source.acquire(&content, claim),
+        Err(HttpAcquisitionError::Source(HttpError::ClaimMismatch))
+    );
+    assert!(expected.requests().is_empty());
+    assert!(changed.requests().is_empty());
+    assert!(
+        content
+            .acquisition_result(scope.principal, scope.library, id, true)
+            .unwrap()
+            .is_none()
+    );
+    drop(content);
+    source.shutdown().unwrap();
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn real_native_http_acquisition_reopens_offline_with_an_unavailable_source() {
+    for bytes in [
+        vec![0x5a; 2 * taviolo_runtime::content::MAX_CHUNK + 17],
+        vec![],
+    ] {
+        let served = bytes.clone();
+        let fixture = Fixture::new(move |_| Reply::Raw(response(200, "", &served)));
+        let address = fixture.address;
+        let origin = format!("http://content.test:{}", address.port());
+        let uri = format!("{origin}/file?token=synthetic#fragment");
+        let root = tempfile::tempdir().unwrap();
+        let (scope, owner, claim) = setup(root.path(), &uri, bytes.len() as u64 + 1);
+        let id = claim.record.id;
+        let source = source(&[(origin, address)], 2);
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let asset = source.acquire(&content, claim).unwrap();
+        assert_eq!(asset.byte_length, bytes.len() as u64);
+        assert_eq!(
+            content
+                .acquisition_result(scope.principal, scope.library, id, true)
+                .unwrap(),
+            Some(asset)
+        );
+        let requests = fixture.requests();
+        assert_eq!(requests.len(), 1);
+        let request = std::str::from_utf8(&requests[0]).unwrap();
+        assert!(request.starts_with("GET /file?token=synthetic HTTP/1.1\r\n"));
+        assert!(!request.contains("fragment"));
+        assert!(!request.to_lowercase().contains("authorization:"));
+        assert!(!request.to_lowercase().contains("cookie:"));
+        assert!(request.to_lowercase().contains("accept-encoding: identity"));
+        drop(content);
+        source.shutdown().unwrap();
+        block_on(owner.shutdown()).unwrap();
+        fixture.close();
+        assert!(std::net::TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_err());
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let mut reader = content
+            .open_asset(scope.principal, scope.library, asset.id, true)
+            .unwrap();
+        let mut actual = Vec::new();
+        let mut verified = false;
+        while let Some(chunk) = reader.next_chunk().unwrap() {
+            actual.extend_from_slice(chunk.bytes());
+            verified |= chunk.verified();
+        }
+        assert!(verified);
+        assert_eq!(actual, bytes);
+        drop(reader);
+        content
+            .verify_asset(scope.principal, scope.library, asset.id, true)
+            .unwrap();
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+}
+
+#[test]
+fn framing_status_encoding_and_actual_byte_limits_are_enforced() {
+    let fixture = Fixture::new(|request| {
+        let request = std::str::from_utf8(request).unwrap();
+        let raw = if request.starts_with("GET /chunked ") {
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n".to_vec()
+        } else if request.starts_with("GET /short ") {
+            b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort".to_vec()
+        } else if request.starts_with("GET /close ") {
+            b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nclosed".to_vec()
+        } else if request.starts_with("GET /gzip ") {
+            response(200, "Content-Encoding: gzip\r\n", b"encoded")
+        } else if request.starts_with("GET /partial ") {
+            response(206, "", b"partial")
+        } else if request.starts_with("GET /headers-large ") {
+            response(
+                200,
+                &format!("X-Large: {}\r\n", "x".repeat(17000)),
+                b"must not be exposed",
+            )
+        } else if request.starts_with("GET /headers-many ") {
+            response(
+                200,
+                &"X-Field: value\r\n".repeat(65),
+                b"must not be exposed",
+            )
+        } else if request.starts_with("GET /bad-chunk ") {
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nNOTHEX\r\nsecret".to_vec()
+        } else if request.starts_with("GET /429 ") {
+            response(429, "Retry-After: 7\r\n", b"sensitive remote error")
+        } else if request.starts_with("GET /date ") {
+            response(
+                503,
+                &format!(
+                    "Retry-After: {}\r\n",
+                    httpdate::fmt_http_date(
+                        std::time::SystemTime::now() + Duration::from_secs(7 * 86400)
+                    )
+                ),
+                b"sensitive remote error",
+            )
+        } else {
+            response(500, "", b"sensitive remote error")
+        };
+        Reply::Raw(raw)
+    });
+    let source = source(&[(fixture.url(""), fixture.address)], 2);
+    assert_eq!(
+        collect(&source, &fixture.url("/chunked"), 5).unwrap(),
+        b"abcde"
+    );
+    assert_eq!(
+        collect(&source, &fixture.url("/close"), 6).unwrap(),
+        b"closed"
+    );
+    for (path, max, error) in [
+        ("/chunked", 4, HttpError::TooLarge),
+        ("/short", 100, HttpError::Protocol),
+        ("/short", 10, HttpError::TooLarge),
+        ("/gzip", 100, HttpError::Encoding),
+        ("/partial", 100, HttpError::Protocol),
+        ("/headers-large", 100, HttpError::Protocol),
+        ("/headers-many", 100, HttpError::Protocol),
+        ("/bad-chunk", 100, HttpError::Protocol),
+        (
+            "/429",
+            100,
+            HttpError::HttpStatus {
+                status: 429,
+                retry_after: Some(7),
+            },
+        ),
+        (
+            "/date",
+            100,
+            HttpError::HttpStatus {
+                status: 503,
+                retry_after: Some(86400),
+            },
+        ),
+        (
+            "/500",
+            100,
+            HttpError::HttpStatus {
+                status: 500,
+                retry_after: None,
+            },
+        ),
+    ] {
+        assert_eq!(collect(&source, &fixture.url(path), max), Err(error));
+        assert!(!format!("{error:?}: {error}").contains("sensitive"));
+        assert!(std::error::Error::source(&error).is_none());
+    }
+    source.shutdown().unwrap();
+}
+
+#[test]
+fn redirects_recheck_private_destinations_and_do_not_follow_loops_forever() {
+    let secret = Fixture::new(|_| Reply::Raw(response(200, "", b"must never be requested")));
+    let private = secret.url("/private");
+    let fixture = Fixture::new(move |request| {
+        let request = std::str::from_utf8(request).unwrap();
+        let location = if request.starts_with("GET /private ") {
+            private.as_str()
+        } else if request.starts_with("GET /start ") {
+            "/final"
+        } else {
+            "/loop"
+        };
+        if request.starts_with("GET /final ") {
+            Reply::Raw(response(200, "", b"redirected bytes"))
+        } else {
+            Reply::Raw(response(302, &format!("Location: {location}\r\n"), b""))
+        }
+    });
+    let policy = NetworkPolicy::new(
+        &[fixture.address.port(), secret.address.port()],
+        vec![PinnedOrigin::new(&fixture.url(""), &[fixture.address.ip()]).unwrap()],
+    )
+    .unwrap();
+    let source = HttpSourceOwner::new(
+        policy,
+        HttpTrust::bundled().unwrap(),
+        limits(2),
+        HttpDns::system(),
+    )
+    .unwrap();
+    assert_eq!(
+        collect(&source, &fixture.url("/start"), 100).unwrap(),
+        b"redirected bytes"
+    );
+    assert_eq!(
+        collect(&source, &fixture.url("/private"), 100),
+        Err(HttpError::PolicyDenied)
+    );
+    assert!(secret.requests().is_empty());
+    let before = fixture.requests().len();
+    assert_eq!(
+        collect(&source, &fixture.url("/loop"), 100),
+        Err(HttpError::Redirect)
+    );
+    assert_eq!(fixture.requests().len() - before, 5);
+    source.shutdown().unwrap();
+}
+
+#[test]
+fn native_http_source_has_bounded_owned_composition() {
+    let policy = NetworkPolicy::new(&[80, 443], vec![]).unwrap();
+    let limits = HttpLimits::new(
+        NonZeroU16::new(2).unwrap(),
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        Duration::from_secs(60),
+        3,
+    )
+    .unwrap();
+    let source = HttpSourceOwner::new(
+        policy,
+        HttpTrust::bundled().unwrap(),
+        limits,
+        HttpDns::system(),
+    )
+    .unwrap();
+    assert_eq!(source.health().request_capacity, 2);
+    assert!(
+        PinnedOrigin::new(
+            "http://169.254.169.254",
+            &["169.254.169.254".parse().unwrap()]
+        )
+        .is_err()
+    );
+    source.shutdown().unwrap();
+}
+
+fn wait_for(mut condition: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while !condition() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "controlled fixture deadline"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn tls_config(expired: bool) -> (std::sync::Arc<rustls::ServerConfig>, Vec<u8>) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut parameters = rcgen::CertificateParams::new(vec!["content.test".into()]).unwrap();
+    if expired {
+        parameters.not_before = rcgen::date_time_ymd(2000, 1, 1);
+        parameters.not_after = rcgen::date_time_ymd(2001, 1, 1);
+    }
+    let cert = parameters.self_signed(&key).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![cert.der().clone()],
+        rustls_pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+    )
+    .unwrap();
+    (std::sync::Arc::new(config), cert.der().to_vec())
+}
+
+#[test]
+fn real_https_requires_trust_name_and_validity_and_never_downgrades() {
+    for expired in [false, true] {
+        let http = Fixture::new(|_| Reply::Raw(response(200, "", b"insecure")));
+        let downgrade = http.url("/private");
+        let (config, certificate) = tls_config(expired);
+        let tls = Fixture::tls(
+            move |request| {
+                if request.starts_with(b"GET /downgrade ") {
+                    Reply::Raw(response(302, &format!("Location: {downgrade}\r\n"), b""))
+                } else {
+                    Reply::Raw(response(200, "", b"verified tls"))
+                }
+            },
+            config,
+        );
+        let origin = format!("https://content.test:{}", tls.address.port());
+        let wrong = format!("https://other.test:{}", tls.address.port());
+        let policy = || {
+            NetworkPolicy::new(
+                &[tls.address.port(), http.address.port()],
+                vec![
+                    PinnedOrigin::new(&origin, &[tls.address.ip()]).unwrap(),
+                    PinnedOrigin::new(&wrong, &[tls.address.ip()]).unwrap(),
+                    PinnedOrigin::new(&http.url(""), &[http.address.ip()]).unwrap(),
+                ],
+            )
+            .unwrap()
+        };
+        let untrusted = HttpSourceOwner::new(
+            policy(),
+            HttpTrust::bundled().unwrap(),
+            limits(2),
+            HttpDns::system(),
+        )
+        .unwrap();
+        assert_eq!(
+            collect(&untrusted, &format!("{origin}/file"), 100),
+            Err(HttpError::Tls)
+        );
+        untrusted.shutdown().unwrap();
+        let trusted = HttpSourceOwner::new(
+            policy(),
+            HttpTrust::from_der(&[certificate]).unwrap(),
+            limits(2),
+            HttpDns::system(),
+        )
+        .unwrap();
+        assert_eq!(
+            collect(&trusted, &format!("{wrong}/file"), 100),
+            Err(HttpError::Tls)
+        );
+        if expired {
+            assert_eq!(
+                collect(&trusted, &format!("{origin}/file"), 100),
+                Err(HttpError::Tls)
+            );
+            assert!(tls.requests().is_empty());
+        } else {
+            assert_eq!(
+                collect(&trusted, &format!("{origin}/file"), 100).unwrap(),
+                b"verified tls"
+            );
+            assert_eq!(
+                collect(&trusted, &format!("{origin}/downgrade"), 100),
+                Err(HttpError::Redirect)
+            );
+        }
+        assert!(http.requests().is_empty());
+        trusted.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn explicit_ipv6_loopback_binding_uses_the_bound_transport() {
+    let fixture = Fixture::ipv6(|_| Reply::Raw(response(200, "", b"ipv6")));
+    let source = source(&[(fixture.url(""), fixture.address)], 2);
+    assert_eq!(
+        collect(&source, &fixture.url("/file"), 10).unwrap(),
+        b"ipv6"
+    );
+    assert!(
+        std::str::from_utf8(&fixture.requests()[0])
+            .unwrap()
+            .contains(&format!("host: {}", fixture.address))
+    );
+    source.shutdown().unwrap();
+}
+
+#[test]
+fn shared_worker_admission_backpressure_cancel_and_stop_are_bounded() {
+    let (gate, held) = tokio::sync::watch::channel(false);
+    let fixture = Fixture::new(move |request| {
+        if request.starts_with(b"GET /fast ") {
+            return Reply::Raw(response(200, "", b"fast"));
+        }
+        Reply::Hold {
+            prefix: b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\na".to_vec(),
+            suffix: vec![],
+            gate: held.clone(),
+        }
+    });
+    let source = source(&[(fixture.url(""), fixture.address)], 17);
+    std::thread::scope(|scope| {
+        let (ready, seen) = std::sync::mpsc::channel();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(17));
+        for _ in 0..16 {
+            let source = &source;
+            let uri = fixture.url("/held");
+            let ready = ready.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            scope.spawn(move || {
+                let read = source
+                    .read(
+                        SourceUri::from_owned(uri).unwrap(),
+                        NonZeroU64::new(1000000).unwrap(),
+                    )
+                    .unwrap();
+                ready.send(()).unwrap();
+                barrier.wait();
+                read.cancel().unwrap();
+            });
+        }
+        for _ in 0..16 {
+            seen.recv_timeout(Duration::from_secs(8)).unwrap();
+        }
+        assert_eq!(source.health().active_requests, 16);
+        assert_eq!(
+            collect(&source, &fixture.url("/fast"), 10).unwrap(),
+            b"fast"
+        );
+        let extra = source
+            .read(
+                SourceUri::from_owned(fixture.url("/held")).unwrap(),
+                NonZeroU64::new(1000000).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(source.health().active_requests, 17);
+        assert_eq!(
+            source
+                .read(
+                    SourceUri::from_owned(fixture.url("/fast")).unwrap(),
+                    NonZeroU64::new(10).unwrap()
+                )
+                .unwrap_err(),
+            HttpError::Busy
+        );
+        drop(extra);
+        barrier.wait();
+    });
+    wait_for(|| source.health().active_requests == 0 && fixture.active() == 0);
+    let mut read = source
+        .read(
+            SourceUri::from_owned(fixture.url("/held")).unwrap(),
+            NonZeroU64::new(1000000).unwrap(),
+        )
+        .unwrap();
+    source.stop();
+    // Already-buffered bytes may precede the stopped error, but cannot become EOF.
+    loop {
+        match read.next_chunk() {
+            Ok(Some(_)) => {}
+            Err(HttpError::Unavailable) => break,
+            other => panic!("unexpected stop outcome: {other:?}"),
+        }
+    }
+    assert_eq!(read.finish(), Err(HttpError::Unavailable));
+    source.shutdown().unwrap();
+    wait_for(|| fixture.active() == 0);
+    drop(gate);
+}
+
+#[test]
+fn header_idle_and_total_deadlines_close_real_transports() {
+    let (_gate, held) = tokio::sync::watch::channel(false);
+    let fixture = Fixture::new(move |request| {
+        if request.starts_with(b"GET /headers ") {
+            return Reply::Stall;
+        }
+        Reply::Hold {
+            prefix: b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n".to_vec(),
+            suffix: vec![],
+            gate: held.clone(),
+        }
+    });
+    for (path, phase, idle, total, expected) in [
+        ("/headers", 200, 3000, 5000, HttpPhase::Headers),
+        ("/body", 3000, 200, 5000, HttpPhase::Body),
+        ("/body", 3000, 3000, 200, HttpPhase::Total),
+    ] {
+        let source = HttpSourceOwner::new(
+            NetworkPolicy::new(
+                &[fixture.address.port()],
+                vec![PinnedOrigin::new(&fixture.url(""), &[fixture.address.ip()]).unwrap()],
+            )
+            .unwrap(),
+            HttpTrust::bundled().unwrap(),
+            HttpLimits::new(
+                NonZeroU16::new(2).unwrap(),
+                Duration::from_millis(phase),
+                Duration::from_millis(idle),
+                Duration::from_millis(total),
+                0,
+            )
+            .unwrap(),
+            HttpDns::system(),
+        )
+        .unwrap();
+        assert_eq!(
+            collect(&source, &fixture.url(path), 100),
+            Err(HttpError::Timeout(expected))
+        );
+        source.shutdown().unwrap();
+        wait_for(|| fixture.active() == 0);
+    }
+}
+
+#[test]
+fn current_grant_revocation_or_cancellation_stops_a_held_acquisition() {
+    for revoke in [false, true] {
+        let (_gate, held) = tokio::sync::watch::channel(false);
+        let fixture = Fixture::new(move |_| Reply::Hold {
+            prefix: b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial".to_vec(),
+            suffix: vec![],
+            gate: held.clone(),
+        });
+        let root = tempfile::tempdir().unwrap();
+        let (scope, owner, claim) = setup(root.path(), &fixture.url("/file"), 100);
+        let id = claim.record.id;
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let source = HttpSourceOwner::new(
+            NetworkPolicy::new(
+                &[fixture.address.port()],
+                vec![PinnedOrigin::new(&fixture.url(""), &[fixture.address.ip()]).unwrap()],
+            )
+            .unwrap(),
+            HttpTrust::bundled().unwrap(),
+            HttpLimits::new(
+                NonZeroU16::new(2).unwrap(),
+                Duration::from_secs(1),
+                Duration::from_secs(10),
+                Duration::from_secs(20),
+                0,
+            )
+            .unwrap(),
+            HttpDns::system(),
+        )
+        .unwrap();
+        std::thread::scope(|threads| {
+            let execution = threads.spawn(|| source.acquire(&content, claim));
+            let staging = root.path().join("content-v1/staging");
+            wait_for(|| {
+                std::fs::read_dir(&staging)
+                    .unwrap()
+                    .any(|entry| std::fs::read(entry.unwrap().path()).unwrap().len() == 7)
+            });
+            block_on(async {
+                if revoke {
+                    assert!(
+                        owner
+                            .client()
+                            .revoke_local_grant(scope.principal, scope.library, Action::CreateJob)
+                            .await
+                            .unwrap()
+                    );
+                } else {
+                    owner
+                        .client()
+                        .cancel_acquisition(scope.principal, scope.library, true, id)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                }
+            });
+            let error = execution.join().unwrap().unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    HttpAcquisitionError::Source(
+                        HttpError::PermissionDenied | HttpError::Cancelled
+                    ) | HttpAcquisitionError::Content(
+                        taviolo_runtime::content::ContentError::Denied
+                            | taviolo_runtime::content::ContentError::Cancelled
+                    )
+                ),
+                "{error:?}"
+            );
+        });
+        assert!(
+            content
+                .acquisition_result(scope.principal, scope.library, id, true)
+                .unwrap()
+                .is_none()
+        );
+        source.shutdown().unwrap();
+        wait_for(|| fixture.active() == 0);
+        let partials = std::fs::read_dir(root.path().join("content-v1/staging"))
+            .unwrap()
+            .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(partials, vec![b"partial".to_vec()]);
+        assert!(
+            std::fs::read_dir(root.path().join("content-v1/objects"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+}
