@@ -52,6 +52,63 @@ async fn create(connection: &mut SqliteConnection, record: SessionRow, time: i64
 }
 
 #[test]
+fn normal_expiry_preserves_an_independent_live_session() {
+    let root = tempfile::tempdir().unwrap();
+    block_on(async {
+        let (_guard, mut connection) = fixture(root.path()).await;
+        create(&mut connection, row(1, 90, 100), 90).await;
+        create(&mut connection, row(2, 90, 110), 90).await;
+        assert!(matches!(
+            apply_at(
+                &mut connection,
+                SessionOperation::Load(row(1, 90, 100).id),
+                99
+            )
+            .await
+            .unwrap(),
+            SessionOutcome::Record(Some(_))
+        ));
+        assert!(matches!(
+            apply_at(
+                &mut connection,
+                SessionOperation::Load(row(1, 90, 100).id),
+                100
+            )
+            .await
+            .unwrap(),
+            SessionOutcome::Record(None)
+        ));
+        assert!(matches!(
+            apply_at(
+                &mut connection,
+                SessionOperation::Load(row(2, 90, 110).id),
+                100
+            )
+            .await
+            .unwrap(),
+            SessionOutcome::Record(Some(_))
+        ));
+        assert!(matches!(
+            apply_at(&mut connection, SessionOperation::Prune, 110)
+                .await
+                .unwrap(),
+            SessionOutcome::Pruned(1)
+        ));
+        assert!(matches!(
+            apply_at(
+                &mut connection,
+                SessionOperation::Load(row(2, 90, 110).id),
+                110
+            )
+            .await
+            .unwrap(),
+            SessionOutcome::Record(None)
+        ));
+        connection.close().await.unwrap();
+    });
+}
+
+#[test]
 fn expiry_boundary_and_observed_expiry_do_not_revive_after_clock_rollback() {
     let root = tempfile::tempdir().unwrap();
     block_on(async {
