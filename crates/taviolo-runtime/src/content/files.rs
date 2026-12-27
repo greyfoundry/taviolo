@@ -72,11 +72,15 @@ pub struct LocalContent<'owner> {
     root: RootRecord,
     owner: &'owner StoreOwner,
     writers: Arc<Semaphore>,
+    writer_capacity: NonZeroU16,
     activities: Arc<Mutex<Vec<AcquisitionLease>>>,
     readers: Arc<Semaphore>,
     _registration: Registration<'owner>,
 }
 impl<'owner> LocalContent<'owner> {
+    pub(crate) fn writer_capacity(&self) -> u16 {
+        self.writer_capacity.get()
+    }
     pub(crate) fn store_client(&self) -> crate::persistence::store::StoreClient {
         self.owner.client()
     }
@@ -114,6 +118,7 @@ impl<'owner> LocalContent<'owner> {
             root,
             owner,
             writers: Arc::new(Semaphore::new(max_writers.get() as usize)),
+            writer_capacity: max_writers,
             activities: Arc::new(Mutex::new(Vec::new())),
             readers: Arc::new(Semaphore::new(max_readers.get() as usize)),
             _registration: registration,
