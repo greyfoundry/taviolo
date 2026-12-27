@@ -11,6 +11,9 @@ use std::num::{NonZeroU8, NonZeroU32, NonZeroU128};
 use taviolo_core::jobs::{AttemptKey, Job, JobState, StoppedOutcome};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
 
+#[path = "partials.rs"]
+mod partials;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RootRecord {
     pub id: i64,
@@ -27,6 +30,12 @@ pub(crate) struct StagePlan {
     pub byte_length: Option<u64>,
 }
 pub(crate) enum ContentOperation {
+    RetirePartial(crate::content::NativeStoppedProof),
+    InterruptedPartials {
+        root: RootRecord,
+        after: Option<AcquisitionId>,
+        limit: NonZeroU8,
+    },
     Root,
     BindRoot([u8; 16]),
     Begin(AcquisitionLease, RootRecord),
@@ -54,6 +63,8 @@ pub(crate) enum ContentOperation {
     },
 }
 pub(crate) enum ContentOutcome {
+    Partial(crate::content::PartialReconciliation),
+    Leases(Vec<AcquisitionLease>),
     Root(Option<RootRecord>),
     Stage(StagePlan),
     Asset(Option<StoredAsset>),
@@ -65,6 +76,12 @@ pub(in crate::persistence) async fn apply(
     runtime: &mut SourceRuntime<'_>,
     operation: ContentOperation,
 ) -> Result<ContentOutcome, ContentError> {
+    // Admission can outlive its waiter. Keep exact native exclusion through the
+    // final commit/rollback, including when reply delivery is abandoned.
+    let _activity = match &operation {
+        ContentOperation::RetirePartial(proof) => Some(proof.hold()),
+        _ => None,
+    };
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
     let outcome = apply_in(&mut transaction, runtime, operation).await;
     match outcome {
@@ -297,6 +314,12 @@ async fn apply_in(
     operation: ContentOperation,
 ) -> Result<ContentOutcome, ContentError> {
     match operation {
+        ContentOperation::RetirePartial(proof) => {
+            partials::retire(connection, runtime, proof).await
+        }
+        ContentOperation::InterruptedPartials { root, after, limit } => {
+            partials::interrupted(connection, runtime, root, after, limit).await
+        }
         ContentOperation::Root => Ok(ContentOutcome::Root(root(connection).await?)),
         ContentOperation::BindRoot(identity) => {
             if identity == [0; 16] {

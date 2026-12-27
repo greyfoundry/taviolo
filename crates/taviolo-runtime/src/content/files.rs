@@ -1,5 +1,6 @@
 use super::{
-    AssetChunk, AssetVerification, ContentError, MAX_CHUNK, NativeProof, RecoveryBatch,
+    AssetChunk, AssetVerification, ContentError, MAX_CHUNK, NativeProof, NativeStoppedProof,
+    PartialDisposition, PartialReconciliation, PartialRecoveryBatch, RecoveryBatch,
     RecoveryFailure, StoredAsset, StoredAssetId,
 };
 use crate::persistence::acquisitions::storage::{
@@ -12,12 +13,33 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::num::{NonZeroU8, NonZeroU16};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 use taviolo_core::security::{LibraryId, PrincipalId};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const MAGIC: &[u8] = b"TAVIOLO-CONTENT-V1\n";
 const BUFFER: usize = 65536;
+
+pub(crate) struct NativeActivity {
+    entries: Arc<Mutex<Vec<AcquisitionLease>>>,
+    lease: AcquisitionLease,
+    root: RootRecord,
+    _permit: OwnedSemaphorePermit,
+}
+impl NativeActivity {
+    pub(super) fn matches(&self, lease: AcquisitionLease, root: RootRecord) -> bool {
+        self.lease == lease && self.root == root
+    }
+}
+impl Drop for NativeActivity {
+    fn drop(&mut self) {
+        if let Ok(mut entries) = self.entries.lock()
+            && let Some(index) = entries.iter().position(|lease| *lease == self.lease)
+        {
+            entries.swap_remove(index);
+        }
+    }
+}
 
 struct Registration<'a>(&'a StoreOwner);
 impl Drop for Registration<'_> {
@@ -49,6 +71,7 @@ pub struct LocalContent<'owner> {
     root: RootRecord,
     owner: &'owner StoreOwner,
     writers: Arc<Semaphore>,
+    activities: Arc<Mutex<Vec<AcquisitionLease>>>,
     readers: Arc<Semaphore>,
     _registration: Registration<'owner>,
 }
@@ -90,12 +113,102 @@ impl<'owner> LocalContent<'owner> {
             root,
             owner,
             writers: Arc::new(Semaphore::new(max_writers.get() as usize)),
+            activities: Arc::new(Mutex::new(Vec::new())),
             readers: Arc::new(Semaphore::new(max_readers.get() as usize)),
             _registration: registration,
         })
     }
     fn request(&self, operation: ContentOperation) -> Result<ContentOutcome, ContentError> {
         self.owner.client().content_blocking(operation)
+    }
+    fn activity(&self, lease: AcquisitionLease) -> Result<Arc<NativeActivity>, ContentError> {
+        let permit = Arc::clone(&self.writers)
+            .try_acquire_owned()
+            .map_err(|_| ContentError::Busy)?;
+        let mut entries = self
+            .activities
+            .lock()
+            .map_err(|_| ContentError::Unavailable)?;
+        if entries.contains(&lease) {
+            return Err(ContentError::Busy);
+        }
+        entries.push(lease);
+        Ok(Arc::new(NativeActivity {
+            entries: Arc::clone(&self.activities),
+            lease,
+            root: self.root,
+            _permit: permit,
+        }))
+    }
+    /// Retires one stopped native attempt while preserving and charging its streaming partial.
+    ///
+    /// Call after the owned acquisition has returned/joined. An active writer, sealed
+    /// publication or same-attempt reconciliation excludes this operation. Other jobs continue.
+    /// No file is removed, no range resume is attempted and no successful asset is invented.
+    ///
+    /// # Errors
+    /// Prepared work, stale/conflicting requests, revoked retry permission or uncertain
+    /// transactions remain retained. An exact replay returns the historical result.
+    pub fn reconcile_partial(
+        &self,
+        lease: AcquisitionLease,
+        disposition: PartialDisposition,
+    ) -> Result<PartialReconciliation, ContentError> {
+        if matches!(disposition,PartialDisposition::RetryAt{not_before} if not_before<0) {
+            return Err(ContentError::InvalidLimits);
+        }
+        let activity = self.activity(lease)?;
+        self.disk.validate()?;
+        let proof = NativeStoppedProof {
+            lease,
+            root: self.root,
+            disposition,
+            activity,
+        };
+        match self.request(ContentOperation::RetirePartial(proof))? {
+            ContentOutcome::Partial(value) => Ok(value),
+            _ => Err(ContentError::Integrity),
+        }
+    }
+    /// Reconciles a bounded cursor batch from prior store runs, preserving partials.
+    ///
+    /// # Errors
+    /// Root/store failures stop enumeration; per-attempt failures are returned with a cursor.
+    /// Current-run work and prepared results require their respective explicit paths.
+    pub fn recover_partials(
+        &self,
+        after: Option<AcquisitionId>,
+        limit: NonZeroU8,
+        disposition: PartialDisposition,
+    ) -> Result<PartialRecoveryBatch, ContentError> {
+        if matches!(disposition,PartialDisposition::RetryAt{not_before} if not_before<0) {
+            return Err(ContentError::InvalidLimits);
+        }
+        self.disk.validate()?;
+        let ContentOutcome::Leases(leases) =
+            self.request(ContentOperation::InterruptedPartials {
+                root: self.root,
+                after,
+                limit,
+            })?
+        else {
+            return Err(ContentError::Integrity);
+        };
+        let mut batch = PartialRecoveryBatch {
+            reconciled: Vec::new(),
+            blocked: Vec::new(),
+            last_examined: None,
+        };
+        for lease in leases {
+            let job = AcquisitionId::from_u64(lease.attempt().job.get() as u64)
+                .map_err(|_| ContentError::Integrity)?;
+            batch.last_examined = Some(job);
+            match self.reconcile_partial(lease, disposition) {
+                Ok(value) => batch.reconciled.push(value),
+                Err(error) => batch.blocked.push(RecoveryFailure { job, error }),
+            }
+        }
+        Ok(batch)
     }
     fn stage_outcome(&self, operation: ContentOperation) -> Result<StagePlan, ContentError> {
         let ContentOutcome::Stage(plan) = self.request(operation)? else {
@@ -111,9 +224,7 @@ impl<'owner> LocalContent<'owner> {
     /// # Errors
     /// No permit, stale/cancelled scope, existing partial file or failed I/O never truncates data.
     pub fn begin(&self, lease: AcquisitionLease) -> Result<StageWriter<'_, 'owner>, ContentError> {
-        let permit = Arc::clone(&self.writers)
-            .try_acquire_owned()
-            .map_err(|_| ContentError::Busy)?;
+        let permit = self.activity(lease)?;
         self.disk.validate()?;
         let plan = self.stage_outcome(ContentOperation::Begin(lease, self.root))?;
         let path = self.disk.stage(plan.id);
@@ -271,9 +382,7 @@ impl<'owner> LocalContent<'owner> {
         if plan.root != self.root || plan.phase != 1 {
             return Err(ContentError::Integrity);
         }
-        let permit = Arc::clone(&self.writers)
-            .try_acquire_owned()
-            .map_err(|_| ContentError::Busy)?;
+        let permit = self.activity(plan.lease)?;
         let digest = plan.digest.ok_or(ContentError::Integrity)?;
         let size = plan.byte_length.ok_or(ContentError::Integrity)?;
         let final_path = self.disk.blob(digest);
@@ -316,7 +425,7 @@ pub struct StageWriter<'storage, 'owner> {
     offset: u64,
     hasher: Sha256,
     faulted: bool,
-    _permit: OwnedSemaphorePermit,
+    _permit: Arc<NativeActivity>,
 }
 impl<'storage, 'owner> StageWriter<'storage, 'owner> {
     /// Appends a bounded chunk or checks an already-written exact byte replay.
@@ -431,7 +540,7 @@ pub struct SealedStage<'storage, 'owner> {
     local: &'storage LocalContent<'owner>,
     plan: StagePlan,
     recovery: bool,
-    _permit: OwnedSemaphorePermit,
+    _permit: Arc<NativeActivity>,
 }
 impl<'storage, 'owner> SealedStage<'storage, 'owner> {
     #[must_use]
@@ -479,7 +588,7 @@ pub struct PublishedStage<'storage, 'owner> {
     local: &'storage LocalContent<'owner>,
     plan: StagePlan,
     recovery: bool,
-    _permit: OwnedSemaphorePermit,
+    _permit: Arc<NativeActivity>,
 }
 impl PublishedStage<'_, '_> {
     /// Commits a verified result once and retires the exact durable reservation.
@@ -983,6 +1092,105 @@ mod tests {
                 .completed
                 .is_empty()
         );
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+
+    #[test]
+    fn abandoned_partial_retirement_keeps_its_charge_and_historical_receipt() {
+        let root = tempfile::tempdir().unwrap();
+        let (owner, claim) = setup(root.path());
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let mut writer = content.begin(claim.lease).unwrap();
+        writer.append(0, b"retained").unwrap();
+        drop(writer);
+        let activity = content.activity(claim.lease).unwrap();
+        owner
+            .client()
+            .content_without_reply(ContentOperation::RetirePartial(NativeStoppedProof {
+                lease: claim.lease,
+                root: content.root,
+                disposition: PartialDisposition::RetryAt { not_before: 0 },
+                activity,
+            }))
+            .unwrap();
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let result = content
+            .reconcile_partial(claim.lease, PartialDisposition::RetryAt { not_before: 0 })
+            .unwrap();
+        assert_eq!(result.retained_reservation_bytes, 100);
+        assert_eq!(
+            result.record.snapshot.state,
+            taviolo_core::jobs::JobState::Ready { not_before: 0 }
+        );
+        assert!(
+            block_on(owner.client().claim_http_acquisition(
+                true,
+                AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap(),
+                NonZeroU16::new(600).unwrap()
+            ))
+            .unwrap()
+            .is_none()
+        );
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+    }
+
+    #[test]
+    fn stopped_native_proof_rejects_an_unrelated_activity_or_storage_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let (owner, claim) = setup(root.path());
+        let content = LocalContent::open(
+            &owner,
+            NonZeroU16::new(1).unwrap(),
+            NonZeroU16::new(1).unwrap(),
+        )
+        .unwrap();
+        let mut other = claim.lease.attempt();
+        other.generation = NonZeroU32::new(2).unwrap();
+        let other =
+            AcquisitionLease::for_migration_fixture(other, std::num::NonZeroU128::new(99).unwrap());
+        let activity = content.activity(other).unwrap();
+        assert!(matches!(
+            content.request(ContentOperation::RetirePartial(NativeStoppedProof {
+                lease: claim.lease,
+                root: content.root,
+                disposition: PartialDisposition::Fail,
+                activity
+            })),
+            Err(ContentError::Integrity)
+        ));
+        let activity = content.activity(claim.lease).unwrap();
+        let mut wrong = content.root;
+        wrong.identity[0] ^= 1;
+        assert!(matches!(
+            content.request(ContentOperation::RetirePartial(NativeStoppedProof {
+                lease: claim.lease,
+                root: wrong,
+                disposition: PartialDisposition::Fail,
+                activity
+            })),
+            Err(ContentError::Integrity)
+        ));
+        assert_eq!(
+            content.reconcile_partial(other, PartialDisposition::Fail),
+            Err(ContentError::StaleAttempt)
+        );
+        let writer = content.begin(claim.lease).unwrap();
+        drop(writer);
         drop(content);
         block_on(owner.shutdown()).unwrap();
     }
