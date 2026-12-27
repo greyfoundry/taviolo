@@ -104,7 +104,7 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 9 is independent of bootstrap JSON version 1.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 11 is independent of bootstrap JSON version 1.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
@@ -249,3 +249,5 @@ Redistributed covered copies and derivatives must follow section 4: provide the 
 Third-party dependencies and assets keep their own licences and notices. The documentation distribution includes matching copies of the project's full licence and notice.
 
 Report vulnerabilities through [the repository security policy](https://github.com/greyfoundry/taviolo/blob/main/SECURITY.md), not a public issue containing sensitive details.
+
+Source policy uses the same local owner. Run the runtime unit and `http_acquisition` suites for durable feedback, checked clear, redirect isolation and process-kill recovery. The CLI also provides `list-source-cooldowns --config operator.json --after-cooldown 0 --limit 32` and `clear-source-cooldown --config operator.json --cooldown COOLDOWN_ID --expected-revision REVISION`. Inspect the current revision before clearing; unknown output must never trigger an automatic revision advance. These trusted local operations authenticate no remote client. See the [source policy decision](../../decisions/persistent-source-cooldowns/) for scope, limits and remaining recovery gaps.

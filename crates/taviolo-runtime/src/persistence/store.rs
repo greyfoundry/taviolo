@@ -389,6 +389,100 @@ impl StoreClient {
         }
     }
 
+    /// Inspects bounded local policy history without revealing source identities.
+    ///
+    /// # Errors
+    /// Unknown cursors and unavailable or inconsistent state are refused.
+    pub async fn list_source_cooldowns(
+        &self,
+        after: Option<acquisitions::SourceCooldownId>,
+        limit: std::num::NonZeroU8,
+    ) -> Result<acquisitions::SourceCooldownBatch, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::ListCooldowns { after, limit })
+            .await?
+        {
+            AcquisitionOutcome::Cooldowns(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    /// Clears the selected policy only at its exact current revision.
+    ///
+    /// # Errors
+    /// Stale revisions never clear newer feedback. After lost output inspect
+    /// current metadata before choosing another revision; no jobs or files change.
+    pub async fn clear_source_cooldown(
+        &self,
+        id: acquisitions::SourceCooldownId,
+        expected_revision: u64,
+    ) -> Result<acquisitions::SourceCooldownMetadata, RequestError<AcquisitionError>> {
+        if expected_revision == 0 || expected_revision >= i64::MAX as u64 {
+            return Err(RequestError::Operation(AcquisitionError::InvalidLimits));
+        }
+        match self
+            .acquisition(AcquisitionOperation::ClearCooldown {
+                id,
+                expected: expected_revision,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Cooldown(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    pub(crate) async fn source_cooldown_gate(
+        &self,
+        lease: acquisitions::AcquisitionLease,
+        host: acquisitions::SourceHost,
+    ) -> Result<Option<acquisitions::SourceCooldownDelay>, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::SourceGate { lease, host })
+            .await?
+        {
+            AcquisitionOutcome::SourceGate(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    pub(crate) async fn record_source_cooldown(
+        &self,
+        proof: crate::sources::http::SourceCooldownObservation,
+    ) -> Result<acquisitions::SourceCooldownMetadata, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::RecordCooldown(proof))
+            .await?
+        {
+            AcquisitionOutcome::Cooldown(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn source_cooldown_without_reply(
+        &self,
+        proof: crate::sources::http::SourceCooldownObservation,
+    ) -> Result<(), RequestError<AcquisitionError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Acquisition(
+            AcquisitionOperation::RecordCooldown(proof),
+            reply,
+        ))?;
+        drop(result);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_for_source_policy_test(
+        &self,
+        entered: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    ) -> Result<(), RequestError<AcquisitionError>> {
+        self.enqueue(Command::NativeProbe(NativeProbe {
+            entered,
+            release,
+            mode: ProbeMode::Close,
+        }))
+    }
+
     async fn acquisition(
         &self,
         operation: AcquisitionOperation,

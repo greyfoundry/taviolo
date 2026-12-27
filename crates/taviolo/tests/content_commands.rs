@@ -184,6 +184,36 @@ fn start(args: &[OsString], input: &[u8]) -> OwnedChild {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let command = args
+        .first()
+        .and_then(|v| v.to_str())
+        .filter(|value| {
+            matches!(
+                *value,
+                "prepare-state"
+                    | "provision-local-scope"
+                    | "grant-local-download"
+                    | "revoke-local-download"
+                    | "fetch-http"
+                    | "inspect-http"
+                    | "verify-asset"
+                    | "read-asset"
+                    | "recover-http-partials"
+                    | "retry-http-partials"
+                    | "recover-prepared-assets"
+                    | "list-retained-partials"
+                    | "cleanup-retained-partial"
+                    | "list-source-cooldowns"
+                    | "clear-source-cooldown"
+            )
+        })
+        .unwrap_or("unrecognized");
+    eprintln!(
+        "native fixture {}: {} pid={}",
+        std::thread::current().name().unwrap_or("unnamed"),
+        command,
+        child.id()
+    );
     child.stdin.take().unwrap().write_all(input).unwrap();
     OwnedChild(Some(child))
 }
@@ -317,6 +347,116 @@ fn stage_ids(output: &str) -> Vec<String> {
         .filter_map(|line| line.strip_prefix("retired stage: "))
         .map(|line| line.split(',').next().unwrap().to_owned())
         .collect()
+}
+
+fn source_cooldown_id(output: &str) -> String {
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("source cooldown: "))
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn cli_source_cooldown_blocks_new_work_until_checked_clear_without_touching_existing_attempts() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::RateLimited);
+    assert!(
+        !call(&setup.fetch("limited", &server), &server.uri())
+            .status
+            .success()
+    );
+    assert_eq!(server.count(), 1);
+    let list = setup.args(
+        "list-source-cooldowns",
+        &["--after-cooldown", "0", "--limit", "1"],
+    );
+    let metadata = ok(call(&list, b""));
+    let id = source_cooldown_id(&metadata);
+    assert!(metadata.contains("scope Host, revision 1"));
+    assert!(metadata.contains("status 429"));
+    assert!(!metadata.contains("synthetic-private-query"));
+    assert!(
+        !call(&setup.fetch("deferred", &server), &server.uri())
+            .status
+            .success()
+    );
+    assert_eq!(server.count(), 1);
+    let current = ok(call(&setup.scoped("inspect-http", &["--job", "2"]), b""));
+    assert!(current.contains("Ready"));
+    assert!(current.contains("attempts 0"));
+    let files = std::fs::read_dir(setup.root.join("content-v1/staging"))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(files.len(), 1);
+    let clear = setup.args(
+        "clear-source-cooldown",
+        &["--cooldown", &id, "--expected-revision", "1"],
+    );
+    let cleared = ok(call(&clear, b""));
+    assert!(cleared.contains("revision 2"));
+    assert!(!call(&clear, b"").status.success());
+    let metadata = ok(call(&list, b""));
+    assert!(metadata.contains("revision 2"));
+    assert!(metadata.contains("not-before 0"));
+    assert_eq!(
+        ok(call(&setup.scoped("inspect-http", &["--job", "2"]), b"")),
+        current
+    );
+    for (path, bytes) in files {
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+    assert_eq!(server.count(), 1);
+}
+
+#[test]
+fn cli_source_clear_lost_output_leaves_an_inspectable_revision_without_recreating_a_lost_key() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::RateLimited);
+    assert!(
+        !call(&setup.fetch("limited", &server), &server.uri())
+            .status
+            .success()
+    );
+    let list = setup.args(
+        "list-source-cooldowns",
+        &["--after-cooldown", "0", "--limit", "1"],
+    );
+    let id = source_cooldown_id(&ok(call(&list, b"")));
+    ok(call(&setup.scoped("revoke-local-download", &[]), b""));
+    std::fs::remove_file(setup.root.join("acquisition.key")).unwrap();
+    let clear = setup.args(
+        "clear-source-cooldown",
+        &["--cooldown", &id, "--expected-revision", "1"],
+    );
+    eprintln!("native fixture: clear-source-cooldown with closed stdout");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_taviolo"))
+        .args(&clear)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let failed = OwnedChild(Some(child)).finish();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("inspect current revision"));
+    let metadata = ok(call(&list, b""));
+    assert!(metadata.contains("revision 2"));
+    assert!(metadata.contains("not-before 0"));
+    assert!(!call(&clear, b"").status.success());
+    assert!(!setup.root.join("acquisition.key").exists());
+    assert_eq!(server.count(), 1);
 }
 
 #[test]

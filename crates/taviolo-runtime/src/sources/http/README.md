@@ -39,9 +39,13 @@ GET sends identity encoding and no ambient proxy settings, cookies, HTTP credent
 | Body idle deadline |1ms..600s |
 | Whole request deadline |1ms..7days, includes backpressure |
 | Redirects |0..10 |
-| Retry-After observation |0..86400 seconds |
+| Retry-After error diagnostic |0..86400 seconds |
 
 Content-Length preflight does not replace actual-byte accounting. Chunked and close-delimited bodies are bounded by bytes received. Fixed errors contain no remote error bodies, URLs, headers or underlying chains. `HttpStatus` reports bounded Retry-After metadata; it does not schedule retries or promise recovery after that delay.
+
+`acquire` durably records 429/503 feedback for the actual responding host within the original principal/library pair. Recognized redirect delays restrict only that job and return before contacting the target. Enforcement preserves valid delays beyond the diagnostic cap, uses 60 seconds for absent/invalid 429/503 values, and requires manual clear for ambiguous duplicate or unrepresentable delays. Zero/past values add no delay. Current grants, leases and actual-host/job policy are checked before DNS and each connection. Low-level `read` has no installation store and returns redirect deferral without claiming durable policy. No automatic retry or attempt retirement is introduced. See the [policy contract](../../../../../docs/src/content/docs/decisions/persistent-source-cooldowns.md).
+
+Only committed feedback survives restart; process death between response receipt and persistence remains a gap. Persistence failure stops coordinator admission and preserves uncertain work. Metadata inspection and revision-checked local clear do not require source-key access or change native charges. Cleared and observation history currently accumulate without pruning.
 
 ## Recovery and verification
 

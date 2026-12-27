@@ -88,6 +88,13 @@ pub(super) fn embedded() -> Vec<Migration> {
             )),
             false,
         ),
+        Migration::new(
+            11,
+            "source cooldowns".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(include_str!("../../migrations/0011_source_cooldowns.sql")),
+            false,
+        ),
     ]
 }
 
@@ -283,12 +290,318 @@ mod tests {
             .block_on(future)
     }
 
+    fn fixture_bytes(value: &str) -> Vec<u8> {
+        assert_eq!(value.len() % 2, 0);
+        let digit = |b: u8| match b {
+            b'0'..=b'9' => b - b'0',
+            b'a'..=b'f' => b - b'a' + 10,
+            _ => panic!("noncanonical fixture hex"),
+        };
+        value
+            .as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| (digit(pair[0]) << 4) | digit(pair[1]))
+            .collect()
+    }
+
+    fn native_v10_fixture(root: &std::path::Path) -> serde_json::Value {
+        use std::io::Write;
+        let text = include_str!("../../tests/fixtures/native-v10.json");
+        assert!(text.len() < 2_000_000);
+        let fixture: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(fixture["format"], "taviolo-native-v10-fixture");
+        assert_eq!(
+            fixture["source_commit"],
+            "a3fe4faddd401b3c5a7f2cf8916c96d4c39136a2"
+        );
+        assert_eq!(fixture["synthetic_key_material"], true);
+        let files = fixture["files"].as_object().unwrap();
+        assert_eq!(files.len(), 5);
+        let hex = |value: &str, size: usize| {
+            value.len() == size && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+        };
+        for (name, value) in files {
+            let parts = name.split('/').collect::<Vec<_>>();
+            assert!(!name.contains('\\'));
+            assert!(
+                std::path::Path::new(name)
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+            );
+            assert!(match parts.as_slice() {
+                ["state.sqlite3"] | ["acquisition.key"] | ["content-v1", "identity"] => true,
+                ["content-v1", "objects", leaf] => hex(leaf, 64),
+                ["content-v1", "staging", leaf] =>
+                    leaf.strip_suffix(".part").is_some_and(|id| hex(id, 32)),
+                _ => false,
+            });
+            let path = root.join(name);
+            let mut directory = std::fs::DirBuilder::new();
+            directory.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                directory.mode(0o700);
+            }
+            directory.create(path.parent().unwrap()).unwrap();
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(path).unwrap();
+            file.write_all(&fixture_bytes(value.as_str().unwrap()))
+                .unwrap();
+            file.sync_all().unwrap();
+        }
+        fixture
+    }
+
+    async fn v10_records(c: &mut SqliteConnection) -> serde_json::Value {
+        let ledger:Vec<(i64,String,String,bool,String,i64)>=sqlx::query_as("SELECT version,description,CAST(installed_on AS TEXT),success,hex(checksum),execution_time FROM _sqlx_migrations WHERE version<=10 ORDER BY version").fetch_all(&mut *c).await.unwrap();
+        let state:Vec<(String,String,String,i64,i64,i64,i64)>=sqlx::query_as("SELECT hex(material_id),hex(execution_incarnation),hex(key_check),pending_jobs,active_attempts,reserved_bytes,retained_bytes FROM acquisition_state ORDER BY id").fetch_all(&mut *c).await.unwrap();
+        type Intent = (
+            i64,
+            i64,
+            i64,
+            i64,
+            String,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        );
+        let jobs:Vec<Intent>=sqlx::query_as("SELECT id,state_id,principal_id,library_id,request_key,max_bytes,max_attempts,attempts,phase,not_before,cancel_requested,created_at FROM acquisition_jobs ORDER BY id").fetch_all(&mut *c).await.unwrap();
+        let inputs: Vec<(i64, String)> =
+            sqlx::query_as("SELECT job_id,hex(ciphertext) FROM acquisition_inputs ORDER BY job_id")
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+        let roots: Vec<(i64, String, String, i64)> =
+            sqlx::query_as("SELECT id,name,hex(identity),kind FROM storage_roots ORDER BY id")
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+        let blobs: Vec<(i64, String, i64)> =
+            sqlx::query_as("SELECT id,hex(sha256),byte_length FROM content_blobs ORDER BY id")
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+        let locations:Vec<(i64,i64,i64)>=sqlx::query_as("SELECT blob_id,storage_id,verified_at FROM content_locations ORDER BY blob_id,storage_id").fetch_all(&mut *c).await.unwrap();
+        let assets: Vec<(i64, i64, i64, i64, i64)> = sqlx::query_as(
+            "SELECT id,library_id,created_by,blob_id,verified_at FROM assets ORDER BY id",
+        )
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+        type Stage = (
+            String,
+            i64,
+            String,
+            i64,
+            String,
+            i64,
+            i64,
+            String,
+            Option<i64>,
+        );
+        let stages:Vec<Stage>=sqlx::query_as("SELECT hex(id),job_id,hex(incarnation),generation,hex(owner),storage_id,phase,hex(sha256),byte_length FROM acquisition_stages ORDER BY job_id,generation").fetch_all(&mut *c).await.unwrap();
+        let results: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT job_id,hex(stage_id),asset_id FROM acquisition_results ORDER BY job_id",
+        )
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+        type Stopped = (
+            i64,
+            i64,
+            String,
+            String,
+            i64,
+            String,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        );
+        let retired:Vec<Stopped>=sqlx::query_as("SELECT job_id,generation,hex(incarnation),hex(owner),storage_id,hex(stage_id),reservation_bytes,disposition,retry_at,result_phase,observed_at FROM native_stopped_attempts ORDER BY job_id,generation").fetch_all(&mut *c).await.unwrap();
+        let intents: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT hex(stage_id),requested_at FROM native_cleanup_intents ORDER BY stage_id",
+        )
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+        let confirmations: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT hex(stage_id),observed_at FROM native_cleanup_confirmations ORDER BY stage_id",
+        )
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+        serde_json::json!({"ledger":ledger,"state":state,"jobs":jobs,"inputs":inputs,"roots":roots,"blobs":blobs,"locations":locations,"assets":assets,"stages":stages,"results":results,"retired":retired,"intents":intents,"confirmations":confirmations})
+    }
+
+    #[test]
+    fn genuine_v10_content_source_and_cleanup_snapshot_survives_v11_without_rewriting_history() {
+        use crate::{
+            content::{LocalContent, NativeCleanupState, RetiredStageId, StoredAssetId},
+            credentials::PrincipalId,
+            persistence::{
+                acquisitions::AcquisitionCapacity, local_profiles::LibraryId, store::StoreOwner,
+            },
+        };
+        use std::num::{NonZeroU8, NonZeroU16};
+        let root = tempfile::tempdir().unwrap();
+        let fixture = native_v10_fixture(root.path());
+        assert_eq!(fixture["expected"]["pending_jobs"], 1);
+        assert_eq!(fixture["expected"]["active_attempts"], 0);
+        assert_eq!(fixture["expected"]["reserved_bytes"], 0);
+        assert_eq!(fixture["expected"]["retained_bytes"], 100);
+        let old = embedded().into_iter().take(10).collect::<Vec<_>>();
+        assert_eq!(
+            prepare_with(root.path(), old.clone())
+                .unwrap()
+                .schema_version,
+            10
+        );
+        let key = std::fs::read(root.path().join("acquisition.key")).unwrap();
+        let identity = std::fs::read(root.path().join("content-v1/identity")).unwrap();
+        let before = {
+            let authority = StateAuthority::try_acquire(root.path()).unwrap();
+            block_on(async {
+                let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(authority.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                let rows = v10_records(&mut c).await;
+                assert_eq!(rows["jobs"].as_array().unwrap().len(), 4);
+                assert_eq!(rows["assets"].as_array().unwrap().len(), 1);
+                assert_eq!(rows["retired"].as_array().unwrap().len(), 2);
+                assert_eq!(rows["intents"].as_array().unwrap().len(), 2);
+                assert_eq!(rows["confirmations"].as_array().unwrap().len(), 1);
+                assert_eq!(rows["ledger"].as_array().unwrap().len(), 10);
+                c.close().await.unwrap();
+                rows
+            })
+        };
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
+        {
+            let authority = StateAuthority::try_acquire(root.path()).unwrap();
+            block_on(async {
+                let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(authority.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                assert_eq!(v10_records(&mut c).await, before);
+                let count:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM source_cooldown_keys)+(SELECT count(*) FROM source_cooldowns)+(SELECT count(*) FROM source_cooldown_observations)").fetch_one(&mut c).await.unwrap();
+                assert_eq!(count, 0);
+                let versions: Vec<i64> =
+                    sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+                        .fetch_all(&mut c)
+                        .await
+                        .unwrap();
+                assert_eq!(versions, (1..=11).collect::<Vec<_>>());
+                c.close().await.unwrap();
+            });
+        }
+        assert!(std::fs::read(root.path().join("acquisition.key")).unwrap() == key);
+        assert!(std::fs::read(root.path().join("content-v1/identity")).unwrap() == identity);
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+        let content = LocalContent::open(&owner, NonZeroU16::MIN, NonZeroU16::MIN).unwrap();
+        let mut reader = content
+            .open_asset(
+                PrincipalId(1),
+                LibraryId(1),
+                StoredAssetId::from_u64(1).unwrap(),
+                true,
+            )
+            .unwrap();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = reader.next_chunk().unwrap() {
+            bytes.extend_from_slice(chunk.bytes());
+        }
+        assert_eq!(
+            bytes,
+            fixture_bytes(fixture["expected"]["asset_bytes"].as_str().unwrap())
+        );
+        drop(reader);
+        let partial =
+            RetiredStageId::parse(fixture["expected"]["retained_stage"].as_str().unwrap()).unwrap();
+        let history = content
+            .retired_partials(None, NonZeroU8::new(8).unwrap())
+            .unwrap();
+        assert_eq!(history.entries.len(), 2);
+        let pending = history
+            .entries
+            .iter()
+            .find(|entry| entry.id == partial)
+            .unwrap();
+        assert_eq!(pending.cleanup, NativeCleanupState::Pending);
+        assert_eq!(pending.retained_reservation_bytes, 100);
+        let path = root
+            .path()
+            .join("content-v1/staging")
+            .join(format!("{partial}.part"));
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            fixture_bytes(fixture["expected"]["retained_prefix"].as_str().unwrap())
+        );
+        assert_eq!(
+            content
+                .cleanup_retired_partial(partial)
+                .unwrap()
+                .released_reservation_bytes,
+            100
+        );
+        assert!(!path.exists());
+        content
+            .verify_asset(
+                PrincipalId(1),
+                LibraryId(1),
+                StoredAssetId::from_u64(1).unwrap(),
+                true,
+            )
+            .unwrap();
+        let claim = block_on(owner.client().claim_http_acquisition(
+            true,
+            AcquisitionCapacity::new(NonZeroU16::new(4).unwrap(), 400).unwrap(),
+            NonZeroU16::new(600).unwrap(),
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(claim.record.id.get(), 4);
+        assert!(claim.source.expose_secret().ends_with("/never-requested"));
+        assert!(
+            block_on(owner.client().list_source_cooldowns(None, NonZeroU8::MIN))
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        drop(content);
+        block_on(owner.shutdown()).unwrap();
+        assert!(matches!(
+            prepare_with(root.path(), old),
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(11)))
+        ));
+    }
+
     #[test]
     fn v1_upgrades_to_local_authority_without_rewriting_identity_history() {
         let root = tempfile::tempdir().unwrap();
         let identity = embedded()[0].clone();
         prepare_with(root.path(), vec![identity.clone()]).unwrap();
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -317,7 +630,7 @@ mod tests {
             prepare_with(root.path(), vec![identity]),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
     }
 
     #[test]
@@ -330,7 +643,7 @@ mod tests {
                 .schema_version,
             2
         );
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(matches!(
             prepare_with(root.path(), old_history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(3)))
@@ -365,7 +678,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -402,7 +715,7 @@ mod tests {
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 10);
+        assert_eq!(history.len(), 11);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
@@ -413,6 +726,7 @@ mod tests {
         assert_eq!(history[7].version, 8);
         assert_eq!(history[8].version, 9);
         assert_eq!(history[9].version, 10);
+        assert_eq!(history[10].version, 11);
         assert!(
             history
                 .iter()
@@ -455,7 +769,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -581,7 +895,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -816,7 +1130,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -905,7 +1219,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(!root.path().join("acquisition.key").exists());
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -1059,7 +1373,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1176,7 +1490,7 @@ mod tests {
         drop(guard);
         let key =
             zeroize::Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1239,7 +1553,7 @@ mod tests {
             prepare_with(root.path(), changed),
             Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 10);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 11);
     }
 
     #[test]
@@ -1247,7 +1561,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut history = embedded();
         history.push(migration(
-            11,
+            12,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
         ));
         prepare_with(root.path(), history.clone()).unwrap();
@@ -1282,7 +1596,7 @@ mod tests {
                     .fetch_all(&mut connection)
                     .await
                     .unwrap();
-            assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+            assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
             connection.close().await.unwrap();
         });
     }
@@ -1292,7 +1606,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut failing = embedded();
         failing.push(migration(
-            11,
+            12,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
              INSERT INTO fixture VALUES (1);
              INSERT INTO absent_fixture VALUES (1);",
@@ -1301,7 +1615,7 @@ mod tests {
             prepare_with(root.path(), failing),
             Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
                 _,
-                11
+                12
             )))
         ));
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
@@ -1313,12 +1627,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 10);
+            assert_eq!(rows, 11);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
@@ -1330,16 +1644,16 @@ mod tests {
         drop(authority);
         let mut corrected = embedded();
         corrected.push(migration(
-            11,
+            12,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
         ));
         assert_eq!(
             prepare_with(root.path(), corrected).unwrap().schema_version,
-            11
+            12
         );
         assert!(matches!(
             prepare_database(root.path()),
-            Err(DatabaseError::Migration(MigrateError::VersionMissing(11)))
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(12)))
         ));
         let _next = StateAuthority::try_acquire(root.path()).unwrap();
     }

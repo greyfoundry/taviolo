@@ -45,6 +45,8 @@ const USAGE: &str = "usage:
   taviolo recover-prepared-assets --config <path> --after-job <0-or-id> --limit <1..255>
   taviolo list-retained-partials --config <path> --after-stage <0-or-stage-id> --limit <1..255>
   taviolo cleanup-retained-partial --config <path> --stage <stage-id>
+  taviolo list-source-cooldowns --config <path> --after-cooldown <0-or-id> --limit <1..255>
+  taviolo clear-source-cooldown --config <path> --cooldown <id> --expected-revision <n>
 ";
 
 enum Failure {

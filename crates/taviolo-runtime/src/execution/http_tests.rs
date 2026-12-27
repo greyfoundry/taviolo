@@ -301,6 +301,95 @@ fn panicked_native_worker_is_joined_and_its_partial_is_preserved() {
 }
 
 #[test]
+fn policy_failure_stops_the_joined_run_without_freeing_its_business_lease_or_partial() {
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path(), 2);
+    let later_id = AcquisitionId::from_u64(2).unwrap();
+    let before = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        later_id,
+    ))
+    .unwrap()
+    .unwrap()
+    .snapshot;
+    assert!(matches!(before.state, JobState::Ready { .. }));
+    let content = LocalContent::open(&owner, nz(1), nz(1)).unwrap();
+    let (output, _events) = HttpExecutionOutput::channel(nz(4)).unwrap();
+    let acquire = |_: &HttpSourceOwner,
+                   content: &LocalContent<'_>,
+                   claim: AcquisitionClaim|
+     -> Result<StoredAsset, HttpAcquisitionError> {
+        let mut writer = content.begin(claim.lease)?;
+        writer.append(0, b"preserved policy-failure bytes")?;
+        Err(HttpAcquisitionError::Source(
+            HttpError::SourcePolicyUnavailable,
+        ))
+    };
+    let report = run_with(
+        &content,
+        source(1),
+        limits(1),
+        &HttpExecutionControl::new(),
+        output,
+        true,
+        &acquire,
+    );
+    assert_eq!(
+        report.fault,
+        Some(HttpExecutionError::Source(
+            HttpError::SourcePolicyUnavailable
+        ))
+    );
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.failed, 1);
+    assert_eq!(report.stored, 0);
+    assert_eq!(report.uncertain.len(), 1);
+    let first = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        AcquisitionId::from_u64(1).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    assert!(matches!(
+        first.snapshot.state,
+        JobState::Running | JobState::Reconciling { .. }
+    ));
+    let later = block_on(owner.client().inspect_acquisition(
+        scope.principal,
+        scope.library,
+        true,
+        AcquisitionId::from_u64(2).unwrap(),
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(later.snapshot, before);
+    assert_eq!(later.snapshot.attempts, 0);
+    assert!(
+        block_on(owner.client().claim_http_acquisition(
+            true,
+            AcquisitionCapacity::new(nz(1), 100).unwrap(),
+            nz(60)
+        ))
+        .unwrap()
+        .is_none()
+    );
+    content
+        .reconcile_partial(report.uncertain[0], PartialDisposition::Fail)
+        .unwrap();
+    let files = std::fs::read_dir(root.path().join("content-v1/staging"))
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(files, vec![b"preserved policy-failure bytes".to_vec()]);
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
 fn duplicate_and_mismatched_native_completion_cannot_free_another_assignment() {
     let root = tempfile::tempdir().unwrap();
     let (_, owner) = setup(root.path(), 2);

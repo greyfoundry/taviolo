@@ -43,6 +43,7 @@ export default defineConfig({
             { label: "Acquisition input storage", slug: "decisions/acquisition-input-storage" },
             { label: "Native verified content", slug: "decisions/native-verified-content" },
             { label: "Native HTTP acquisition", slug: "decisions/native-http-source" },
+            { label: "Persistent source cooldowns", slug: "decisions/persistent-source-cooldowns" },
             { label: "Native partial recovery", slug: "decisions/native-partial-recovery" },
             { label: "Explicit partial cleanup", slug: "decisions/native-partial-cleanup" },
             { label: "Bounded acquisition selection", slug: "decisions/bounded-acquisition-selection" },
