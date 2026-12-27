@@ -1,0 +1,7 @@
+# Shared documentation source
+
+`docs.json` opts reviewed default-branch content into the shared Greyfoundry documentation build at `/taviolo`. Pages remain authored once in `docs/src/content/docs`; `meta.json` files define portable navigation. Public assets are copied from `docs/public` into the same project namespace. The central app owns discovery, rendering, search and deployment; this repository needs no separate Fumadocs app or deployment token.
+
+During transition, `docs/legacy-portable.mjs` maps the shared MDX component names and project links through the existing Astro/Starlight compiler. Its two explicit compiler dependencies were already in the locked graph. This host-only adapter is outside the imported content directory; it does not add source imports or duplicate authored pages. Keep the existing Pages workflow, environment restrictions and browser checks intact until a qualified cutover. Remove the adapter only with coordinated host retirement.
+
+Run repository checks and the docs tests, typecheck, build and browser suite before review. The central repository's `npm run validate -- --manifest /absolute/path/to/taviolo/.greyfoundry/docs.json` validates the manifest contract; actual source compilation, links, assets and search still need an immutable shared preview. The [central contract](https://github.com/greyfoundry/docs/blob/main/planning/fumadocs.md) and [schema](https://github.com/greyfoundry/docs/blob/main/manifest.schema.json) govern publication. A source manifest or successful build request is not proof of a live section.

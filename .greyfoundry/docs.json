@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/greyfoundry/docs/main/manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "Taviolo",
+  "path": "taviolo",
+  "description": "Architecture, development status and contributor guides for Taviolo, a local-first content platform in foundation development.",
+  "contentDirectory": "docs/src/content/docs",
+  "assetsDirectory": "docs/public",
+  "enabled": true
+}

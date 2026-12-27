@@ -3,8 +3,6 @@ title: Authoring and components
 description: Write documentation with required metadata, explicit navigation, built-in components and local search.
 ---
 
-import { Tabs, TabItem, Steps } from "@astrojs/starlight/components";
-
 Documentation source lives in `docs/src/content/docs/`. Use Markdown for ordinary articles and MDX when a built-in interactive component helps the reader.
 
 ## Required metadata
@@ -22,57 +20,53 @@ The page title provides the main heading. Begin body sections at level two. Keep
 
 ## Navigation and links
 
-The sidebar is explicit in `docs/astro.config.mjs`. Add substantive pages to the right group; do not create empty navigation entries for future features.
+The shared sidebar is explicit in the content directory's Fumadocs `meta.json` files. The root is an independent Taviolo section. Add substantive pages to the right group; do not create empty navigation entries for future features. Keep the retained Pages sidebar in `docs/astro.config.mjs` aligned until its coordinated retirement.
 
-Use relative route links between Markdown pages. In MDX components, `import.meta.env.BASE_URL` provides the deployment base. The browser suite checks the built routes, resources and anchors, including project-path hosting.
+Use explicit `/taviolo/...` links for project pages and assets. Shared page URLs have no trailing slash; asset filenames retain their extension. This also avoids relative links escaping the project when resolved from a canonical nested page. The legacy renderer adapts these paths to its configured base. Browser validation checks routes, resources and anchors, including project-path hosting.
 
 The framework owns the content directories: do not add placeholder READMEs that would become public pages.
 
 ## Code and local search
 
-Expressive Code supplies syntax highlighting, titles and copy buttons. Use language labels on code fences, small examples and descriptive titles.
+The shared renderer supplies syntax highlighting, titles and copy buttons. Use language labels on code fences, small examples and descriptive titles. The retained Pages build uses Expressive Code for the same authored examples.
 
-Pagefind indexes the static build. Search does not call an external service or require an account. Development search can differ from the built index: run build and preview for production search testing.
+The shared app builds search from imported project content; qualify the actual shared preview rather than inferring search behavior from a manifest. The retained static Pages build uses Pagefind without an external search service or account. Its development search can differ from the built index: run build and preview to test that legacy index accurately.
 
 ## Built-in components
 
-Starlight supplies components; do not install a second MDX, code-highlighting or search integration.
+Use the shared component map without page imports: `Cards`/`Card`, `Callout`, and `Tabs`/`Tab`. Tab values must match the labels in the wrapper's `items` array. Prefer ordinary Markdown for simple steps; the shared renderer also provides `Steps`/`Step` when needed. Do not install another MDX, code-highlighting or search integration in this source repository. A small host-only compiler adapter keeps the existing Pages components working during the transition.
 
-<Tabs>
-  <TabItem label="Repository root">
+<Tabs items={["Repository root", "Inside docs"]}>
+  <Tab value="Repository root">
 
 ```sh
 pnpm --dir docs check
 pnpm --dir docs build
 ```
 
-  </TabItem>
-  <TabItem label="Inside docs">
+  </Tab>
+  <Tab value="Inside docs">
 
 ```sh
 pnpm check
 pnpm build
 ```
 
-  </TabItem>
+  </Tab>
 </Tabs>
-
-<Steps>
 
 1. Write a useful page with accurate metadata.
 2. Add it to the sidebar and check its links.
 3. Run validation, build and browser tests before review.
 
-</Steps>
-
-:::tip[Keep the reader in control]
+<Callout type="idea" title="Keep the reader in control">
 Use callouts for an actual warning, exception or useful next step, not as decoration around every paragraph.
-:::
+</Callout>
 
 ## Assets and privacy
 
-Keep public static assets in `docs/public/` and imported assets in `docs/src/assets/`. Fonts are self-hosted; the Public Sans notice ships at [its licence path](../../licenses/public-sans.txt).
+Keep shared public assets in `docs/public/`; they appear under `/taviolo/` in the shared app. The [Taviolo mark](/taviolo/mark.svg) is copied byte-for-byte from the retained host's source asset. Preserve asset licences and meaningful alternative text when embedding images. The shared app owns its typography; the retained Pages fonts are self-hosted, with the Public Sans notice at [its licence path](/taviolo/licenses/public-sans.txt).
 
 Only authored public content belongs in the site. Do not copy environment details, local paths, credentials, raw research or private working notes into pages, comments, assets or generated references.
 
-See [deployment and rollback](../deployment/) for publication and [versioning](../versioning/) for history.
+See [deployment and rollback](/taviolo/documentation/deployment) for publication and [versioning](/taviolo/documentation/versioning) for history.

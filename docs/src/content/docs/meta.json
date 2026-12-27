@@ -1,0 +1,28 @@
+{
+  "title": "Taviolo",
+  "root": true,
+  "pages": [
+    "---Start here---",
+    "[Introduction](/taviolo)",
+    "[Vision and scope](/taviolo/overview)",
+    "[Development status](/taviolo/status)",
+    "---Understand Taviolo---",
+    "[Architecture](/taviolo/architecture)",
+    "[Runtime decision](/taviolo/decisions/runtime-and-coordination)",
+    "[Acquisition input storage](/taviolo/decisions/acquisition-input-storage)",
+    "[Native verified content](/taviolo/decisions/native-verified-content)",
+    "[Native HTTP acquisition](/taviolo/decisions/native-http-source)",
+    "[Persistent source cooldowns](/taviolo/decisions/persistent-source-cooldowns)",
+    "[Native partial recovery](/taviolo/decisions/native-partial-recovery)",
+    "[Explicit partial cleanup](/taviolo/decisions/native-partial-cleanup)",
+    "[Bounded acquisition selection](/taviolo/decisions/bounded-acquisition-selection)",
+    "[Joined HTTP execution](/taviolo/decisions/joined-http-execution)",
+    "[Native content commands](/taviolo/decisions/native-content-commands)",
+    "[Contributing](/taviolo/developers/contributing)",
+    "---Documentation---",
+    "[Authoring and components](/taviolo/documentation/authoring)",
+    "[Deployment and rollback](/taviolo/documentation/deployment)",
+    "[Versions and compatibility](/taviolo/documentation/versioning)",
+    "[API reference strategy](/taviolo/documentation/api-references)"
+  ]
+}

@@ -5,7 +5,7 @@ description: The intended Taviolo product, its self-contained provider model and
 
 Taviolo is intended to be a **local-first, self-hostable content platform**: acquire, automate, organise, preserve and distribute digital content without surrendering control of your library.
 
-This page describes design direction, not implemented support. See [development status](../status/) for the current repository.
+This page describes design direction, not implemented support. See [development status](/taviolo/status) for the current repository.
 
 ## A supported installation should be useful
 
@@ -39,4 +39,4 @@ The initial model is one authoritative Rust modular monolith and one state store
 
 Desktop, headless, browser, CLI and eventual mobile interfaces should share application semantics, not duplicate the scheduler or permission system. Remote clients use a public protocol; an embedded desktop shell can use the same scoped application boundary in-process.
 
-Read [architecture](../architecture/) for module ownership and recovery principles.
+Read [architecture](/taviolo/architecture) for module ownership and recovery principles.

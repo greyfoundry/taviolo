@@ -9,7 +9,7 @@ Explicit cleanup removes one retired streaming stage through the existing native
 
 ## Context and alternatives
 
-[Partial reconciliation](../native-partial-recovery/) preserves files and their conservative maximum-byte reservations while releasing stopped execution slots. Repeated failures can exhaust the byte budget. Automatically deleting on cancellation would discard potentially useful partials. Releasing reservations from a missing-file check alone would have no durable deletion intent or recovery boundary. Keeping every reservation forever would block healthy work.
+[Partial reconciliation](/taviolo/decisions/native-partial-recovery) preserves files and their conservative maximum-byte reservations while releasing stopped execution slots. Repeated failures can exhaust the byte budget. Automatically deleting on cancellation would discard potentially useful partials. Releasing reservations from a missing-file check alone would have no durable deletion intent or recovery boundary. Keeping every reservation forever would block healthy work.
 
 The selected protocol adds an explicit native operation rather than a generic deletion service, another scheduler or a second runtime. Filesystem deletion and SQLite commit are separate effects; neither their order nor an acknowledged call makes them one atomic transaction.
 
@@ -45,4 +45,4 @@ Unix synchronizes the staging directory; the existing Windows directory-sync hel
 
 Explicit cleanup permits useful work after an operator discards retained partials. Retry still creates a new generation and redownloads; range resume and automatic deletion policies remain separate. A removed partial cannot be restored by rolling back the database. Older v9 binaries refuse v10; restore a matching binary and consistent content/database backup rather than deleting migration history.
 
-Joined dispatch and shutdown now use the same content authority. Persisted source cooldowns and measured resource-aware admission and scaling remain subsequent work. Revisit the deletion boundary if untrusted root writers or external storage become supported, and reconsider reservation size only with qualified physical inventory. [Rust remains the production runtime](../runtime-and-coordination/); this protocol introduces no dependency or BEAM requirement.
+Joined dispatch and shutdown now use the same content authority. Persisted source cooldowns and measured resource-aware admission and scaling remain subsequent work. Revisit the deletion boundary if untrusted root writers or external storage become supported, and reconsider reservation size only with qualified physical inventory. [Rust remains the production runtime](/taviolo/decisions/runtime-and-coordination); this protocol introduces no dependency or BEAM requirement.

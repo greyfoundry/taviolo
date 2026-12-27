@@ -43,4 +43,4 @@ Check documentation examples with the real crate tests. Do not infer a public AP
 
 ## Publication gate
 
-Generated references need actual source/artifacts, validation, provenance, version-specific URLs and a tested embedding/build path. Until then, the useful public reference is the [architecture](../../architecture/) and [current status](../../status/).
+Generated references need actual source/artifacts, validation, provenance, version-specific URLs and a tested embedding/build path. Until then, the useful public reference is the [architecture](/taviolo/architecture) and [current status](/taviolo/status).

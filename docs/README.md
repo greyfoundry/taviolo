@@ -1,6 +1,6 @@
 # Taviolo documentation
 
-An independently installable Astro/Starlight application. It has its own manifest, lockfile, pnpm configuration, content, assets, tests and static build output. It does not require installing the root tooling package.
+Authored source for the shared Greyfoundry documentation site, with an independently installable Astro/Starlight host retained during cutover. The legacy host has its own package manifest, lockfile, pnpm configuration, assets, tests and static build output. It does not require installing the root tooling package. The shared importer consumes the same pages and public assets through [the source manifest](../.greyfoundry/docs.json); no second authored copy or standalone Fumadocs app is maintained here.
 
 ## Develop
 
@@ -42,6 +42,8 @@ Local/PR builds are no-index. Production requires `DOCS_PRODUCTION=true`, actual
 The only documentation stream is `main`. There is no released content application or supported installer/API/integration to document yet.
 
 ## Dependency choices
+
+The temporary `legacy-portable.mjs` adapter translates shared component names and `/taviolo` links only during legacy rendering. `@astrojs/markdown-satteri` 0.5.1 and `satteri` 0.11.7 are explicit build/test dependencies promoted from the existing locked graph; no additional compiler or package version was introduced. Actual compiler tests and the unchanged browser suite exercise the bridge. Keep the Pages publication guards intact until shared preview qualification and coordinated retirement.
 
 Starlight supplies MDX, Expressive Code, Pagefind and sitemap integration. Do not add duplicate integrations. The scoped MDX 8.1.6 override keeps its Satteri peer compatible with Starlight 0.43's 0.4 line; remove it when Starlight supports the newer peer. TypeScript 6 is the latest supported major for the checker. Public Sans is self-hosted with its OFL notice in `public/licenses/`; the selected release respects pnpm's release-age policy.
 

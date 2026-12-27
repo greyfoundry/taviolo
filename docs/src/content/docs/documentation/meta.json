@@ -1,0 +1,9 @@
+{
+  "title": "Documentation",
+  "pages": [
+    "authoring",
+    "deployment",
+    "versioning",
+    "api-references"
+  ]
+}
