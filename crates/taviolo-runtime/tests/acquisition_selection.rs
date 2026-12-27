@@ -668,7 +668,11 @@ fn process_kill_retains_selected_claim_until_explicit_native_recovery() {
             .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !root.path().join("selection-checkpoint").exists() {
+    while std::fs::read(root.path().join("selection-checkpoint"))
+        .ok()
+        .as_deref()
+        != Some(b"committed".as_slice())
+    {
         assert!(Instant::now() < deadline, "selection checkpoint deadline");
         assert!(
             child.0.try_wait().unwrap().is_none(),
