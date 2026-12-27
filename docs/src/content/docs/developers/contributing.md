@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
-These checks cover dependency-free core rules, draft DTO/schema components, owned SQLite state/migrations, credentials/sessions, browser/TLS mapping and native acquisition/storage. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. Server CLI composition, full profile inheritance and separately scoped device/API access remain separate work; no public raw SQL API is provided.
+These checks cover dependency-free core rules, draft DTO/schema components, owned SQLite state/migrations, credentials/sessions, browser/TLS mapping and native acquisition/storage. Offline validation requires the pinned toolchain and locked dependency graph to be fetched first. Unattended server composition, other typed profile families/presets and separately scoped device/API access remain separate work; no public raw SQL API is provided.
 
 ### Runtime ownership fixtures
 
@@ -104,7 +104,7 @@ cargo run -p taviolo --locked --offline -- provision-local-scope --config operat
 
 The state root must already exist and remain trusted/local. Provisioning validates the key/configuration, prepares or upgrades the store, then atomically creates a principal record, library scope, catalogue-read grant and retry receipt. These are local authority records, not authenticated accounts or a content catalogue. Runtime calls core's exact operator-restricted grant rule, using the same private owner/acknowledged-close lifecycle.
 
-Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 12 is independent of bootstrap JSON version 1. Migration12 adds only a scoped job-ID index for bounded native queue observation; earlier migrations and records remain unchanged. Prepare state explicitly before using the current binary. Older manifests refuse the upgraded store; an older binary requires a consistent pre-upgrade backup, not an in-place downgrade.
+Keys are case-sensitive 1-64 ASCII letters, digits, `.`, `_` or `-`. Same-key retry returns the original IDs without regranting a revoked permission; a different key creates another scope. Local IDs are not credentials or a global/wire namespace. Database version 13 is independent of bootstrap JSON version 1. Migration12 adds a scoped job-ID index; migration13 adds one immutable profile revision identity with legacy and sparse payloads. Earlier migrations and legacy records remain unchanged. Prepare state explicitly before using the current binary. Older manifests refuse the upgraded store; an older binary requires a consistent pre-upgrade backup, not an in-place downgrade.
 
 Commit can precede an output or close error. After any required restart, retry provisioning with the same root/key. Do not delete receipts, reset ID allocation, rewrite migration checksums or remove state files as recovery. The library's current permission checks/revokes do not create/migrate a store; a check is an observation, not permission for an effect after ownership is released.
 
@@ -125,7 +125,20 @@ Runtime can append immutable library-scoped parallelism revisions and explain an
 
 Use the actual library handle returned by provisioning; `1` is illustrative. CLI numbers must be canonical ASCII decimal without signs, whitespace or leading zeros. Only expected revision0 is valid as zero; other IDs/revisions and parallelism must be positive within local storage bounds. Malformed syntax returns2, invalid values/operation failures1, and success0. Paths and profile keys never print; explanations read the ceiling from the current validated configuration, not stored history. A failed output write can follow commit: after any required restart, retry the same expected revision and complete desired contents rather than advancing to a new edit.
 
-Thirteen ordinary runtime cases exercise replay, exact selections, bounds, policy, statement rollback, failed commit, immutable schema constraints and explicit v2 upgrade with preserved earlier checksums/data. The CLI suite adds ten portable cases plus native non-text-key/numeric rejection on each OS; output-rejection unit coverage includes recovery after a later edit. The shared owner fixture checks real committed-profile closure with an abandoned waiter. These are trusted-local APIs, not remote authentication; presets/inheritance and execution enforcement remain future work. See [profile API and recovery semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
+Thirteen ordinary runtime cases exercise replay, exact selections, bounds, policy, statement rollback, failed commit, immutable schema constraints and explicit v2 upgrade with preserved earlier checksums/data. The CLI suite adds ten portable cases plus native non-text-key/numeric rejection on each OS; output-rejection unit coverage includes recovery after a later edit. The shared owner fixture checks real committed-profile closure with an abandoned waiter. These are trusted-local APIs, not remote authentication; Sparse parallelism inheritance is implemented through the same core and store; presets, other typed families and execution enforcement remain future work. See [profile API and recovery semantics](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/README.md#immutable-local-profile-revisions).
+
+### Sparse behavior revisions
+
+`revise-behavior-profile` stores an optional parallelism scalar (`inherit` or1..65535) and an optional exact same-library parent, using the same expected-head/retry contract. `explain-behavior-profile` reads an exact legacy or sparse revision, with native desired default1, optional operation replacement and the current bootstrap ceiling. The SDK also accepts explicit current group/default inputs. Parent edits do not alter earlier pinned references. Cycles, missing exact parents and more than16 selected revisions fail with bounded typed diagnostics; no receipt is created on rejection.
+
+Legacy exact reads and identical retries remain valid after a sparse edit. The old command cannot append a schema1 revision after a schema2 head or explain a sparse payload; use the behavior operation. All payloads share one immutable revision sequence. The commands read no stdin, print no profile names/paths, and return only after acknowledged store closure. A preference or explanation does not authorize execution, reserve resources or persist an effective job plan.
+
+```sh
+taviolo revise-behavior-profile --config operator.json --library 1 --profile-key child --expected-revision 0 --parallelism inherit --parent-profile parent --parent-revision 1
+taviolo explain-behavior-profile --config operator.json --library 1 --profile-key child --revision 1
+```
+
+Use actual provisioned IDs and an existing exact parent. Profile schema2, database format13 and bootstrap JSON schema1 are independent. Prepare explicitly before using the current binary; older manifests refuse the upgraded database. No in-place downgrade, generic restore or untrusted-host enforcement is certified by these tests.
 
 ## Documentation development
 

@@ -14,7 +14,8 @@ use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
 };
 use super::local_profiles::{
-    ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome, ProfileSnapshot,
+    BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot, ProfileExplanation,
+    ProfileKey, ProfileOperation, ProfileOutcome, ProfileResolutionContext, ProfileSnapshot,
     ProfileStoreError,
 };
 use super::{DatabaseError, sqlite};
@@ -807,6 +808,46 @@ impl StoreClient {
         .map_err(RequestError::Operation)?;
         match self.profile(operation).await? {
             ProfileOutcome::Explained(explanation) => Ok(explanation),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+
+    /// Appends/replays one typed sparse revision through the existing owner.
+    ///
+    /// # Errors
+    /// Requires current prepared state, exact scoped ancestry and the expected
+    /// unified head. After uncertain output retry identical target and payload.
+    pub async fn revise_behavior_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        expected: u64,
+        input: &BehaviorProfileInput,
+    ) -> Result<BehaviorProfileSnapshot, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::revise_behavior(library, key, expected, input)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::BehaviorRevised(snapshot) => Ok(snapshot),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+
+    /// Explains one exact legacy/sparse profile with current caller conditions.
+    /// No job, grant, source or effective execution snapshot is changed.
+    ///
+    /// # Errors
+    /// Rejects missing/damaged ancestry and current scalar policy violations.
+    pub async fn explain_behavior_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        revision: u64,
+        context: ProfileResolutionContext,
+    ) -> Result<BehaviorProfileExplanation, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::explain_behavior(library, key, revision, context)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::BehaviorExplained(explanation) => Ok(explanation),
             _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
         }
     }

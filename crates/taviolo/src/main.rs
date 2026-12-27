@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod behavior_profiles;
 mod content;
 
 use std::ffi::{OsStr, OsString};
@@ -31,6 +32,8 @@ const USAGE: &str = "usage:
   taviolo revise-local-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n>
   taviolo explain-local-profile --config <path> --library <id> --profile-key <key> --revision <n> --parallelism <n>
+  taviolo revise-behavior-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <inherit-or-n> [--parent-profile <key> --parent-revision <n>]
+  taviolo explain-behavior-profile --config <path> --library <id> --profile-key <key> --revision <n> [--parallelism <n>]
   taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
   taviolo revoke-local-password --config <path> --principal <id> --expected-revision <n>
   taviolo inspect-local-password --config <path> --principal <id>
@@ -195,6 +198,12 @@ fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failur
         return output
             .write_all(USAGE.as_bytes())
             .map_err(|_| Failure::Output);
+    }
+    if arguments
+        .first()
+        .is_some_and(|command| behavior_profiles::recognizes(command))
+    {
+        return behavior_profiles::execute(arguments, output);
     }
     if arguments.first().is_some_and(|command| {
         matches!(

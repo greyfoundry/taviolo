@@ -11,8 +11,15 @@ use std::path::Path;
 use taviolo_core::policy::{ProfileError, resolve_parallelism};
 pub use taviolo_core::security::LibraryId;
 
+mod behavior;
+pub use behavior::{
+    BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot,
+    BehaviorProfileValueSource, ProfileInheritanceDiagnostic, ProfileInheritanceIssue,
+    ProfileParent, ProfileResolutionContext, explain_behavior_profile, revise_behavior_profile,
+};
+
 /// A case-sensitive local name, never a credential or executable expression.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProfileKey(String);
 
 impl ProfileKey {
@@ -72,7 +79,7 @@ pub struct ProfileExplanation {
 }
 
 /// Classified failures retaining no paths, profile names, SQL or raw sources.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileStoreError {
     /// The key is outside the supported alphabet or byte bounds.
     InvalidProfileKey,
@@ -84,6 +91,10 @@ pub enum ProfileStoreError {
     Conflict,
     /// Desired or selected parallelism violates scalar policy.
     Policy(ProfileError),
+    /// A schema2 revision requires the typed inheritance interface.
+    UnsupportedSchema,
+    /// Bounded copied path information; Display omits all profile names.
+    Inheritance(ProfileInheritanceDiagnostic),
     /// Exclusive root ownership could not be acquired.
     Ownership,
     /// The owner thread or async runtime could not be initialized.
@@ -108,6 +119,10 @@ impl fmt::Display for ProfileStoreError {
             Self::NotFound => "local profile library or revision was not found",
             Self::Conflict => "local profile revision conflicts with stored history",
             Self::Policy(_) => "local profile parallelism policy failed",
+            Self::UnsupportedSchema => {
+                "local profile schema requires the behavior profile operation"
+            }
+            Self::Inheritance(diagnostic) => return diagnostic.fmt(f),
             Self::Ownership => "local profile ownership failed",
             Self::HostThread => "local profile owner initialization failed",
             Self::Storage => "local profile storage failed",
@@ -172,7 +187,7 @@ pub fn revise_local_profile(
     let operation = ProfileOperation::revise(library, key, expected_revision, parallelism)?;
     match sqlite::run_profile(root, operation)? {
         ProfileOutcome::Revised(snapshot) => Ok(snapshot),
-        ProfileOutcome::Explained(_) => Err(ProfileStoreError::Integrity),
+        _ => Err(ProfileStoreError::Integrity),
     }
 }
 
@@ -203,7 +218,7 @@ pub fn explain_local_profile(
     )?;
     match sqlite::run_profile(root, operation)? {
         ProfileOutcome::Explained(explanation) => Ok(explanation),
-        ProfileOutcome::Revised(_) => Err(ProfileStoreError::Integrity),
+        _ => Err(ProfileStoreError::Integrity),
     }
 }
 
@@ -228,11 +243,25 @@ pub(super) enum ProfileOperation {
         explicit_parallelism: Option<u16>,
         operator_ceiling: u16,
     },
+    ReviseBehavior {
+        library: i64,
+        key: ProfileKey,
+        target: i64,
+        input: BehaviorProfileInput,
+    },
+    ExplainBehavior {
+        library: i64,
+        key: ProfileKey,
+        revision: i64,
+        context: ProfileResolutionContext,
+    },
 }
 
 pub(super) enum ProfileOutcome {
     Revised(ProfileSnapshot),
     Explained(ProfileExplanation),
+    BehaviorRevised(BehaviorProfileSnapshot),
+    BehaviorExplained(BehaviorProfileExplanation),
 }
 
 impl ProfileOperation {
@@ -295,22 +324,28 @@ async fn read(
     .bind(library)
     .bind(&key.0)
     .bind(revision)
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    row.map(|(schema, parallelism)| {
-        if schema != 1 {
-            return Err(ProfileStoreError::Integrity);
-        }
-        let parallelism = u16::try_from(parallelism)
-            .ok()
-            .and_then(NonZeroU16::new)
-            .ok_or(ProfileStoreError::Integrity)?;
-        Ok(ProfileSnapshot {
-            revision: revision as u64,
-            parallelism,
+    let snapshot = row
+        .map(|(schema, parallelism)| {
+            if schema != 1 {
+                return Err(ProfileStoreError::Integrity);
+            }
+            let parallelism = u16::try_from(parallelism)
+                .ok()
+                .and_then(NonZeroU16::new)
+                .ok_or(ProfileStoreError::Integrity)?;
+            Ok(ProfileSnapshot {
+                revision: revision as u64,
+                parallelism,
+            })
         })
-    })
-    .transpose()
+        .transpose()?;
+    if snapshot.is_some() && behavior::schema(connection, library, key, revision).await? != Some(1)
+    {
+        return Err(ProfileStoreError::Integrity);
+    }
+    Ok(snapshot)
 }
 
 pub(super) async fn apply(
@@ -325,9 +360,15 @@ pub(super) async fn apply(
             explicit_parallelism,
             operator_ceiling,
         } => {
-            let snapshot = read(connection, library, &key, revision)
-                .await?
-                .ok_or(ProfileStoreError::NotFound)?;
+            let snapshot = match read(connection, library, &key, revision).await? {
+                Some(snapshot) => snapshot,
+                None => {
+                    if behavior::schema(connection, library, &key, revision).await? == Some(2) {
+                        return Err(ProfileStoreError::UnsupportedSchema);
+                    }
+                    return Err(ProfileStoreError::NotFound);
+                }
+            };
             let effective_parallelism = resolve_parallelism(
                 snapshot.parallelism.get(),
                 explicit_parallelism,
@@ -371,6 +412,22 @@ pub(super) async fn apply(
                 }
             }
         }
+        ProfileOperation::ReviseBehavior {
+            library,
+            key,
+            target,
+            input,
+        } => behavior::revise_owned(connection, library, &key, target, &input)
+            .await
+            .map(ProfileOutcome::BehaviorRevised),
+        ProfileOperation::ExplainBehavior {
+            library,
+            key,
+            revision,
+            context,
+        } => behavior::explain_owned(connection, library, &key, revision, context)
+            .await
+            .map(ProfileOutcome::BehaviorExplained),
     }
 }
 
@@ -397,18 +454,27 @@ async fn revise(
             Err(ProfileStoreError::Conflict)
         };
     }
-    let head: Option<i64> = sqlx::query_scalar(
-        "SELECT revision FROM local_profile_revisions
+    if behavior::schema(connection, library, key, target)
+        .await?
+        .is_some()
+    {
+        return Err(ProfileStoreError::Conflict);
+    }
+    let head: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT revision,schema_version FROM profile_revision_headers
          WHERE library_id = ? AND profile_key = ? ORDER BY revision DESC LIMIT 1",
     )
     .bind(library)
     .bind(&key.0)
     .fetch_optional(&mut *connection)
     .await?;
-    if head.unwrap_or(0) != target - 1 {
+    if head.map_or(0, |head| head.0) != target - 1 {
         return Err(ProfileStoreError::Conflict);
     }
-    sqlx::query(
+    if head.is_some_and(|head| head.1 != 1) {
+        return Err(ProfileStoreError::UnsupportedSchema);
+    }
+    let inserted = sqlx::query(
         "INSERT INTO local_profile_revisions
          (library_id, profile_key, revision, schema_version, parallelism) VALUES (?, ?, ?, 1, ?)",
     )
@@ -416,10 +482,16 @@ async fn revise(
     .bind(&key.0)
     .bind(target)
     .bind(i64::from(parallelism.get()))
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
-    Ok(ProfileSnapshot {
-        revision: target as u64,
-        parallelism,
-    })
+    if inserted.rows_affected() != 1 {
+        return Err(ProfileStoreError::Integrity);
+    }
+    let stored = read(connection, library, key, target)
+        .await?
+        .ok_or(ProfileStoreError::Integrity)?;
+    if stored.parallelism != parallelism {
+        return Err(ProfileStoreError::Integrity);
+    }
+    Ok(stored)
 }

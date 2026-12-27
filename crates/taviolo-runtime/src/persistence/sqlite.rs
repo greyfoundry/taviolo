@@ -264,8 +264,12 @@ pub(super) fn run_profile(
     operation: ProfileOperation,
 ) -> Result<ProfileOutcome, ProfileStoreError> {
     let access = match &operation {
-        ProfileOperation::Revise { .. } => DatabaseAccess::WriteCurrent,
-        ProfileOperation::Explain { .. } => DatabaseAccess::ReadCurrent,
+        ProfileOperation::Revise { .. } | ProfileOperation::ReviseBehavior { .. } => {
+            DatabaseAccess::WriteCurrent
+        }
+        ProfileOperation::Explain { .. } | ProfileOperation::ExplainBehavior { .. } => {
+            DatabaseAccess::ReadCurrent
+        }
     };
     let task = start_owner(root, move |root, lifecycle| {
         let history = migrations::embedded();

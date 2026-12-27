@@ -78,7 +78,7 @@ Create the explicit UTF-8 JSON file using the [bootstrap format](../taviolo-runt
 
 `provision-local-scope` validates its explicit retry key and the complete configuration, then atomically creates one local principal/library/catalogue-read grant and retry receipt. The root must already exist; the store can be prepared/upgraded. Success prints only copied local principal/library IDs after acknowledged closure, not the key or state path.
 
-Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 12 is separate from JSON configuration schema 1.
+Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 13 is separate from JSON configuration schema 1.
 
 Commit can precede an output or close failure. After any required restart, retry the same root/key; do not change keys, delete receipts, reset identity allocation or remove state files as recovery. The runtime's exact permission-check/revoke operations are trusted-local library APIs, not additional CLI commands or remote authorization endpoints. See [authority semantics and limits](../taviolo-runtime/src/persistence/README.md#trusted-local-authority).
 
@@ -91,6 +91,23 @@ Numeric arguments use canonical ASCII decimal with no signs, whitespace or leadi
 Exit status 0 means success/help, 2 means invalid command syntax, 130 means an observed interruption of HTTP execution, and 1 means a loading/validation/preparation/output failure. Syntax, input and preparation errors produce no success output; messages omit supplied paths/values and raw error sources. Help never loads configuration. An output-write failure is reported without a panic or raw I/O detail.
 
 Unconfirmed connection establishment/closure can retain authority until the command exits. Never delete the lock, database or sidecars to bypass ownership. The command has no automatic alternate source/root or in-memory fallback.
+
+## Stored profile inheritance
+
+Prepare the current database first. Sparse behavior revisions share the same library/key/revision identity as legacy profiles:
+
+```sh
+taviolo revise-local-profile --config operator.json --library 1 --profile-key parent --expected-revision 0 --parallelism 5
+taviolo revise-behavior-profile --config operator.json --library 1 --profile-key child --expected-revision 0 --parallelism inherit --parent-profile parent --parent-revision 1
+taviolo explain-behavior-profile --config operator.json --library 1 --profile-key child --revision 1
+taviolo explain-behavior-profile --config operator.json --library 1 --profile-key child --revision 1 --parallelism 3
+```
+
+Schema2 stores an optional nonzero parallelism value and an optional exact same-library parent. `inherit` omits the scalar; omitting both parent flags creates a root preference. The closest named scalar wins. The native explanation uses desired default1, no subscription/group layer, an optional operation replacement and the freshly validated bootstrap ceiling. SDK callers supply their current default/group/operation/ceiling context explicitly. A later parent revision never changes an earlier child's reference. The entire selected chain must resolve even with an operation replacement; at most16 revisions are supported, with bounded cycle/missing/depth diagnostics. Names/IDs are local selectors, not credentials.
+
+Both new commands acknowledge owner closure before returning fixed metadata without profile names or paths. Neither reads stdin, runs a transfer, changes a grant or stores an effective job plan. Saving a desired preference above the current ceiling is allowed; explaining an unusable effective value fails without clamping. After lost output, repeat the same expected target and complete sparse payload, including the exact parent. Changed contents at that target conflict even if they would currently resolve to the same value. A missing parent or excess depth creates no receipt.
+
+Legacy exact schema1 reads and identical historical retries remain valid after schema2 edits. Legacy mutation targeting an existing schema2 conflicts; appending after a schema2 head or explaining a schema2 through the old command requires the behavior-profile operation. There is one immutable revision sequence, with no alternate namespace or silent conversion. Profile schema2, database format13 and bootstrap JSON schema1 are separate version axes. Older binaries refuse the upgraded format; recovery to an older binary requires a consistent pre-upgrade backup, not ledger edits or an in-place downgrade. The saved desired revision/explanation is not later effect permission or execution enforcement.
 
 ## Local password administration
 
@@ -110,7 +127,7 @@ Password commands require the current prepared database schema, never initialize
 
 ## Scope and tests
 
-The CLI combines local administration and one-target outbound HTTP using existing OS permissions. Password verification and guarded HTTP/session mapping exist in the runtime library. An exposed listener, remote-client login and device access, external credential providers, profile inheritance/presets, unattended orchestration and packaged installation remain future work.
+The CLI combines local administration and one-target outbound HTTP using existing OS permissions. Password verification and guarded HTTP/session mapping exist in the runtime library. An exposed listener, remote-client login and device access, external credential providers, other typed profile families/presets, unattended orchestration and packaged installation remain future work.
 
 ```sh
 cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
