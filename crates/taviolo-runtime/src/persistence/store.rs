@@ -230,6 +230,81 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    /// Claims one due authorized HTTP request under trusted operator ceilings.
+    ///
+    /// Source and lease are delivered only after commit. A lost reply can leave
+    /// an active attempt; no physical task is created or stopped by this API.
+    ///
+    /// # Errors
+    /// Returns fixed storage/key/policy failures. Unknown output may follow commit.
+    pub async fn claim_http_acquisition(
+        &self,
+        operator_permits: bool,
+        capacity: super::acquisitions::AcquisitionCapacity,
+        lease_seconds: std::num::NonZeroU16,
+    ) -> Result<Option<super::acquisitions::AcquisitionClaim>, RequestError<AcquisitionError>> {
+        if !operator_permits {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Claim {
+                operator_permits,
+                capacity,
+                lease_seconds,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Claimed(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    /// Renews an exact current-run attempt and observes cancellation/reconciliation.
+    ///
+    /// # Errors
+    /// Stale ownership, denied current policy or storage failure never frees capacity.
+    pub async fn renew_acquisition_lease(
+        &self,
+        lease: super::acquisitions::AcquisitionLease,
+        operator_permits: bool,
+        lease_seconds: std::num::NonZeroU16,
+    ) -> Result<super::acquisitions::AcquisitionLeaseStatus, RequestError<AcquisitionError>> {
+        if !operator_permits {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        match self
+            .acquisition(AcquisitionOperation::Renew {
+                lease,
+                operator_permits,
+                lease_seconds,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Renewed(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
+    /// Marks bounded expired, prior-owner or backwards-clock claims for recovery.
+    ///
+    /// Privileged maintenance, not retry permission or proof of physical stop.
+    /// Sources and all slot/byte reservations remain retained.
+    ///
+    /// # Errors
+    /// Invalid persistent state and storage errors fail closed without silent repair.
+    pub async fn reconcile_acquisition_leases(
+        &self,
+        limit: std::num::NonZeroU8,
+    ) -> Result<Vec<AcquisitionRecord>, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::Recover { limit })
+            .await?
+        {
+            AcquisitionOutcome::Recovered(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     async fn acquisition(
         &self,
         operation: AcquisitionOperation,

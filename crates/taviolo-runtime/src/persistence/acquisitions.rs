@@ -4,14 +4,19 @@
 //! destinations or start transfers. Source material is encrypted; job metadata
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
+mod attempts;
 mod key_file;
+
+pub use attempts::{
+    AcquisitionCapacity, AcquisitionClaim, AcquisitionLease, AcquisitionLeaseStatus,
+};
 
 use super::local_authority::{self, AuthorityOperation, AuthorityOutcome};
 use key_file::KeyFile;
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, SqliteConnection};
 use std::fmt;
-use std::num::{NonZeroU32, NonZeroU128};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU128};
 use std::path::Path;
 use taviolo_core::jobs::{Job, JobSnapshot, JobState};
 use taviolo_core::security::{Action, LibraryId, PrincipalId};
@@ -170,6 +175,7 @@ pub enum AcquisitionError {
     Storage,
     Clock,
     OutcomeUnknown,
+    StaleAttempt,
 }
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -188,6 +194,7 @@ impl fmt::Display for AcquisitionError {
             Self::Storage => "acquisition storage failed",
             Self::Clock => "acquisition clock is invalid",
             Self::OutcomeUnknown => "acquisition outcome unknown; retry the identical request",
+            Self::StaleAttempt => "acquisition attempt is stale or unavailable",
         })
     }
 }
@@ -199,6 +206,19 @@ impl From<sqlx::Error> for AcquisitionError {
 }
 
 pub(super) enum AcquisitionOperation {
+    Claim {
+        operator_permits: bool,
+        capacity: AcquisitionCapacity,
+        lease_seconds: NonZeroU16,
+    },
+    Renew {
+        lease: AcquisitionLease,
+        operator_permits: bool,
+        lease_seconds: NonZeroU16,
+    },
+    Recover {
+        limit: NonZeroU8,
+    },
     Admit {
         principal: PrincipalId,
         library: LibraryId,
@@ -221,6 +241,9 @@ pub(super) enum AcquisitionOperation {
     },
 }
 pub(super) enum AcquisitionOutcome {
+    Claimed(Option<AcquisitionClaim>),
+    Renewed(AcquisitionLeaseStatus),
+    Recovered(Vec<AcquisitionRecord>),
     Admitted(AcquisitionAdmission),
     Record(Option<AcquisitionRecord>),
 }
@@ -241,6 +264,8 @@ pub(super) struct SourceRuntime<'a> {
     root: &'a Path,
     key: Option<KeyFile>,
     audited_material: Option<[u8; 16]>,
+    run: Option<NonZeroU128>,
+    leases_audited: bool,
 }
 impl<'a> SourceRuntime<'a> {
     pub(super) fn new(root: &'a Path) -> Self {
@@ -248,6 +273,8 @@ impl<'a> SourceRuntime<'a> {
             root,
             key: None,
             audited_material: None,
+            run: None,
+            leases_audited: false,
         }
     }
 
@@ -436,6 +463,17 @@ async fn apply_in(
     operation: AcquisitionOperation,
 ) -> Result<AcquisitionOutcome, AcquisitionError> {
     match operation {
+        operation @ (AcquisitionOperation::Claim { .. }
+        | AcquisitionOperation::Renew { .. }
+        | AcquisitionOperation::Recover { .. }) => {
+            attempts::apply(
+                connection,
+                runtime,
+                operation,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+            )
+            .await
+        }
         AcquisitionOperation::Admit {
             principal,
             library,
@@ -456,26 +494,10 @@ async fn apply_in(
                 let record = load_record(connection, principal, library, AcquisitionId(id))
                     .await?
                     .ok_or(AcquisitionError::Integrity)?;
-                let stored: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT CASE WHEN length(ciphertext) BETWEEN 41 AND 32808 THEN ciphertext END FROM acquisition_inputs WHERE job_id=?")
-                    .bind(id).fetch_optional(&mut *connection).await?;
-                let ciphertext = stored.flatten().ok_or(AcquisitionError::Integrity)?;
-                let plaintext = runtime.key()?.open(&ciphertext)?;
-                let decoded: DecodedEnvelope =
-                    serde_json::from_slice(&plaintext).map_err(|_| AcquisitionError::Integrity)?;
-                if decoded.schema != 1
-                    || decoded.material != state.material
-                    || decoded.job != id
-                    || decoded.principal != principal.0 as i64
-                    || decoded.library != library.0 as i64
-                    || decoded.request_key != key.0
-                    || decoded.max_bytes != record.max_bytes as i64
-                    || decoded.max_attempts != record.snapshot.max_attempts.get()
-                {
-                    return Err(AcquisitionError::Integrity);
-                }
-                if decoded.source.expose_secret() != request.source.expose_secret()
-                    || decoded.max_bytes != request.max_bytes
-                    || decoded.max_attempts != request.max_attempts.get()
+                let source = load_source(connection, runtime, &state, &record, &key.0).await?;
+                if source.expose_secret() != request.source.expose_secret()
+                    || record.max_bytes as i64 != request.max_bytes
+                    || record.snapshot.max_attempts != request.max_attempts
                 {
                     return Err(AcquisitionError::Conflict);
                 }
@@ -577,6 +599,33 @@ async fn apply_in(
             Ok(AcquisitionOutcome::Record(Some(record)))
         }
     }
+}
+
+async fn load_source(
+    connection: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    state: &State,
+    record: &AcquisitionRecord,
+    request_key: &str,
+) -> Result<SourceUri, AcquisitionError> {
+    let stored: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT CASE WHEN length(ciphertext) BETWEEN 41 AND 32808 THEN ciphertext END FROM acquisition_inputs WHERE job_id=?")
+        .bind(record.id.0).fetch_optional(connection).await?;
+    let ciphertext = stored.flatten().ok_or(AcquisitionError::Integrity)?;
+    let plaintext = runtime.key()?.open(&ciphertext)?;
+    let decoded: DecodedEnvelope =
+        serde_json::from_slice(&plaintext).map_err(|_| AcquisitionError::Integrity)?;
+    if decoded.schema != 1
+        || decoded.material != state.material
+        || decoded.job != record.id.0
+        || decoded.principal != record.principal.0 as i64
+        || decoded.library != record.library.0 as i64
+        || decoded.request_key != request_key
+        || decoded.max_bytes != record.max_bytes as i64
+        || decoded.max_attempts != record.snapshot.max_attempts.get()
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(decoded.source)
 }
 
 async fn load_record(

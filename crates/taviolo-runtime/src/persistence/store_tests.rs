@@ -49,6 +49,84 @@ fn reacquire_after_cleanup(root: &Path) -> StateAuthority {
 }
 
 #[test]
+fn dropped_claim_reply_survives_shutdown_and_reopens_as_held_work() {
+    use crate::persistence::acquisitions::{
+        AcquisitionCapacity, AcquisitionKey, HttpAcquisitionRequest, SourceUri,
+    };
+    use taviolo_core::jobs::JobState;
+    let root = tempfile::tempdir().unwrap();
+    prepare_database(root.path()).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(2).unwrap()).unwrap();
+    let client = owner.client();
+    let scope =
+        block_on(client.provision_local_scope(&ProvisioningKey::parse("lost-claim").unwrap()))
+            .unwrap();
+    block_on(client.grant_local_action(scope.principal, scope.library, Action::CreateJob)).unwrap();
+    let record = block_on(
+        client.admit_http_acquisition(
+            scope.principal,
+            scope.library,
+            true,
+            &AcquisitionKey::parse("lost-claim").unwrap(),
+            HttpAcquisitionRequest::new(
+                SourceUri::from_owned("https://fixture.invalid/lost".into()).unwrap(),
+                100,
+                3,
+            )
+            .unwrap(),
+            NonZeroU32::new(4).unwrap(),
+        ),
+    )
+    .unwrap()
+    .record;
+    let capacity = AcquisitionCapacity::new(NonZeroU16::new(1).unwrap(), 100).unwrap();
+    let release = pause(&client, ProbeMode::Close);
+    let mut accepted =
+        Box::pin(client.claim_http_acquisition(true, capacity, NonZeroU16::new(60).unwrap()));
+    assert!(poll_once(accepted.as_mut()).is_pending());
+    drop(accepted);
+    let mut shutdown = Box::pin(owner.shutdown());
+    assert!(poll_once(shutdown.as_mut()).is_pending());
+    assert!(matches!(
+        StateAuthority::try_acquire(root.path()),
+        Err(OwnershipError::AlreadyOwned)
+    ));
+    release.send(()).unwrap();
+    block_on(shutdown).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(2).unwrap()).unwrap();
+    block_on(async {
+        let client = owner.client();
+        let current = client
+            .inspect_acquisition(scope.principal, scope.library, true, record.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(current.snapshot.state, JobState::Running);
+        assert_eq!(current.snapshot.attempts, 1);
+        assert!(
+            client
+                .claim_http_acquisition(true, capacity, NonZeroU16::new(60).unwrap())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let records = client
+            .reconcile_acquisition_leases(std::num::NonZeroU8::new(1).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].snapshot.attempts, 1);
+        assert_eq!(
+            records[0].snapshot.state,
+            JobState::Reconciling {
+                cancel_requested: false
+            }
+        );
+        owner.shutdown().await.unwrap();
+    });
+}
+
+#[test]
 fn admitted_acquisition_outlives_a_dropped_caller_and_shutdown_drains_it() {
     use crate::persistence::acquisitions::{AcquisitionKey, HttpAcquisitionRequest, SourceUri};
     let root = tempfile::tempdir().unwrap();
