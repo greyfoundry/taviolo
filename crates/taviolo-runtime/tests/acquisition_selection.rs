@@ -30,6 +30,109 @@ fn fixture(root: &std::path::Path, sql: &'static str) -> (i64, i64, i64) {
 fn host(source: &str) -> SourceHost {
     SourceHost::from_source(&SourceUri::from_owned(source.into()).unwrap()).unwrap()
 }
+
+#[test]
+fn piped_source_input_is_one_bounded_complete_utf8_line() {
+    for ending in ["", "\n", "\r\n"] {
+        let source =
+            SourceUri::from_reader(format!("https://fixture.test/a{ending}").as_bytes()).unwrap();
+        assert_eq!(source.expose_secret(), "https://fixture.test/a");
+    }
+    let prefix = "https://fixture.test/";
+    let exact = format!("{prefix}{}\r\n", "x".repeat(8192 - prefix.len()));
+    assert_eq!(
+        SourceUri::from_reader(exact.as_bytes())
+            .unwrap()
+            .expose_secret()
+            .len(),
+        8192
+    );
+    for bad in [
+        b"https://fixture.test/a\nhttps://fixture.test/b".to_vec(),
+        b"https://fixture.test/\xff".to_vec(),
+        b" https://fixture.test/".to_vec(),
+        b"https://fixture.test/\r".to_vec(),
+        vec![b'x'; 8195],
+    ] {
+        assert!(SourceUri::from_reader(bad.as_slice()).is_err());
+    }
+    struct Broken(bool);
+    impl std::io::Read for Broken {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if self.0 {
+                return Err(std::io::Error::other("private source input detail"));
+            }
+            self.0 = true;
+            let value = b"https://fixture.test/a";
+            buffer[..value.len()].copy_from_slice(value);
+            Ok(value.len())
+        }
+    }
+    assert_eq!(
+        SourceUri::from_reader(Broken(false)).unwrap_err(),
+        AcquisitionError::InvalidSource
+    );
+}
+
+#[test]
+fn target_window_never_claims_an_older_unrelated_job() {
+    let root = tempfile::tempdir().unwrap();
+    let (scope, owner) = setup(root.path());
+    let mut ids = Vec::new();
+    for index in 0..3 {
+        ids.push(
+            block_on(
+                owner.client().admit_http_acquisition(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &AcquisitionKey::parse(&format!("target-{index}")).unwrap(),
+                    HttpAcquisitionRequest::new(
+                        SourceUri::from_owned(format!("https://target.test/{index}")).unwrap(),
+                        100,
+                        3,
+                    )
+                    .unwrap(),
+                    NonZeroU32::new(8).unwrap(),
+                ),
+            )
+            .unwrap()
+            .record
+            .id,
+        );
+    }
+    let chosen = block_on(
+        owner
+            .client()
+            .select_http_acquisition(true, limited(2, 200, None).only_job(ids[2])),
+    )
+    .unwrap();
+    assert_eq!(chosen.examined, 1);
+    assert_eq!(chosen.claim.unwrap().record.id, ids[2]);
+    for id in &ids[..2] {
+        assert_eq!(
+            block_on(
+                owner
+                    .client()
+                    .inspect_acquisition(scope.principal, scope.library, true, *id)
+            )
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .attempts,
+            0
+        );
+    }
+    let again = block_on(
+        owner
+            .client()
+            .select_http_acquisition(true, limited(2, 200, None).only_job(ids[2])),
+    )
+    .unwrap();
+    assert!(again.claim.is_none());
+    assert!(again.exhausted);
+    block_on(owner.shutdown()).unwrap();
+}
 fn limited(
     slots: u16,
     bytes: u64,

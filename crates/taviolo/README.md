@@ -1,6 +1,34 @@
 # Taviolo entry points
 
-Thin composition for explicit offline operator administration. It depends on the runtime APIs, not SQLx, a second domain model or a scheduler.
+Thin composition for local operator administration and one-shot native content commands. It depends on runtime APIs, not SQLx, a second domain model or a scheduler. These commands expose no incoming listener.
+
+## Native content commands
+
+Prepare state and provision a local scope using the commands below. Then explicitly grant download authority; fetching never grants it implicitly. Replace the numeric IDs below with the actual provisioned principal/library. Catalogue read authority remains separate.
+
+```sh
+taviolo grant-local-download --config operator.json --principal 1 --library 1
+taviolo fetch-http --config operator.json --principal 1 --library 1 --request-key download-1 --max-bytes 104857600 --max-temp-bytes 1073741824
+taviolo inspect-http --config operator.json --principal 1 --library 1 --job 1
+taviolo verify-asset --config operator.json --principal 1 --library 1 --asset 1
+taviolo read-asset --config operator.json --principal 1 --library 1 --asset 1
+taviolo recover-http-partials --config operator.json --after-job 0 --limit 32
+taviolo revoke-local-download --config operator.json --principal 1 --library 1
+```
+
+Supply exactly one UTF-8 HTTP(S) URL through **piped stdin** to `fetch-http`, optionally ending in LF or CRLF. Terminal URL input is refused; the bound is 8192 bytes before the line ending. Avoid source URLs in shell history, arguments or shared logs. Supply piped stdout to `read-asset`; check its exit status and stage output if you need atomic export. Reads pre-verify and stream bounded chunks with final verification; output/storage failure can still leave partial stdout. No downloaded content is executed.
+
+Fetch prints/flushes a safe job ID before transfer and claims only it. Repeat the same scope/key/URL/file limit after lost output. A completed replay verifies its stored asset offline and returns the original metadata without connecting; changed input conflicts. Active/reconciling/failed/cancelled jobs require explicit recovery. Errors preserve partials and reservations, never silently delete or redownload them. Asset output contains ID, byte length and SHA-256; diagnostics omit source/pin/root/raw I/O.
+
+`--max-bytes` bounds file bytes. `--max-temp-bytes` admits active plus retained maximum reservations, including small retained files charged at their conservative maximum. These are logical ceilings, not free-space or OS quotas. A fetch uses one native context within every nonzero bootstrap parallelism ceiling and makes one attempt. It does not automatically retry HTTP 429 or turn Retry-After into a schedule.
+
+Default networking permits public HTTP on port 80 and HTTPS on port 443 with actual-endpoint policy and normal TLS. A trusted operator can add one exact origin/numeric binding using `--pin-origin http://content.example:8080 --pin-address 192.168.1.20`. Pins reject credentials/paths/queries and cannot authorize metadata/link-local destinations. HTTPS still requires a trusted hostname/chain. No insecure-TLS, shell hooks or ambient credential/proxy inheritance is added.
+
+Fetch registers Unix SIGINT/SIGTERM or Windows CTRL-C/CTRL-BREAK streams before claims. It requests stop and actually joins owned work before store shutdown; interrupted work exits 130 while a verified commit wins an interrupt/completion race. Signal handlers can remain process-wide until exit; the SDK default installs none. Actual Windows console-event delivery remains a separate manual qualification. No timer certifies termination of wedged OS file I/O.
+
+`recover-http-partials` explicitly retires a bounded window of stopped prior-owner streaming attempts as failed, preserving bytes and charge. Start with `--after-job 0`, then continue with the reported cursor, including past blocked entries. It does not discard/retry files or treat prepared results as streaming partials. Prepared recovery and archived cleanup use the [native recovery APIs](../taviolo-runtime/src/content/README.md). Unconfirmed store closure requires process restart. Local IDs and OS administration authenticate no remote caller.
+
+Build/run this developer binary with `cargo run -p taviolo --locked --offline -- ...` after fetching the graph. Installer/distribution and content listener remain separate work. See the [native host ADR](../../docs/src/content/docs/decisions/native-content-commands.md).
 
 ## Commands
 
@@ -24,7 +52,7 @@ Create the explicit UTF-8 JSON file using the [bootstrap format](../taviolo-runt
 
 `provision-local-scope` validates its explicit retry key and the complete configuration, then atomically creates one local principal/library/catalogue-read grant and retry receipt. The root must already exist; the store can be prepared/upgraded. Success prints only copied local principal/library IDs after acknowledged closure, not the key or state path.
 
-Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 8 is separate from JSON configuration schema 1.
+Choose a case-sensitive key of 1-64 ASCII letters, digits, `.`, `_` or `-`; repeat the **same key** to recover the same pair after an uncertain result. Repetition never restores a revoked grant. A different key creates another scope. IDs are database-local handles, not credentials, authenticated accounts or global/wire identifiers. Database schema 10 is separate from JSON configuration schema 1.
 
 Commit can precede an output or close failure. After any required restart, retry the same root/key; do not change keys, delete receipts, reset identity allocation or remove state files as recovery. The runtime's exact permission-check/revoke operations are trusted-local library APIs, not additional CLI commands or remote authorization endpoints. See [authority semantics and limits](../taviolo-runtime/src/persistence/README.md#trusted-local-authority).
 

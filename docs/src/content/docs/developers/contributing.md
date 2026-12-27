@@ -228,6 +228,10 @@ Run `cargo test -p taviolo-runtime --test acquisition_selection --test acquisiti
 
 Run `cargo test -p taviolo-runtime --test http_execution --locked --offline` and the runtime execution unit suite. Fixtures cover real HTTP-to-native/offline assets, actual context reuse, renewal during held native work and full output, busy renewal recovery, host/byte deferral, source failure isolation, output backpressure and owned shutdown. Startup, handoff, native panic, duplicate completion and bounded-child coordinator unwind are checked separately. A real child is killed and reaped during streaming; explicit prior-run recovery preserves its bytes and accounting. No public website is load tested. These checks do not certify capacity, hardware power loss, quotas or adaptive scheduling. See the [execution ADR](../../decisions/joined-http-execution/) and [native contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/execution/README.md).
 
+### Native content commands
+
+Run `cargo test -p taviolo --test content_commands --locked --offline`, CLI input units, runtime execution units and `acquisition_selection`. Real local TCP/child fixtures check target isolation, grants, signed-looking private input, source-offline replay/read/verify, corruption, byte limits, HTTP429/no retry, truncation, killed work and explicit retained recovery. Unix exercises real SIGINT and `/dev/full` stdout; Windows console-event delivery remains separate manual qualification. The owned completion-close child proves shutdown cannot lose its wakeup to a closed receive guard. Do not increase timeouts to hide that race. See the [CLI commands](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo/README.md) and [host ADR](../../decisions/native-content-commands/).
+
 ## Keep changes reviewable
 
 Run the relevant lint, tests and build before a commit. Add repeatable tests for new behaviour and error paths. Record actual results; do not infer runtime compatibility from dependency names or directory placeholders.

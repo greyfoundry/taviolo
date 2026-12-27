@@ -1,0 +1,641 @@
+use std::{
+    ffi::OsString,
+    io::{Read, Write},
+    net::TcpListener,
+    process::{Child, Command, Output, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+use wait_timeout::ChildExt;
+
+const BYTES: &[u8] = b"native CLI fixture bytes";
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reply {
+    Success,
+    Hold,
+    RateLimited,
+    Truncated,
+}
+struct Server {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    requests: Arc<AtomicUsize>,
+    release: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Server {
+    fn new(reply: Reply) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&stop);
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&requests);
+        let release = Arc::new(AtomicBool::new(false));
+        let released = Arc::clone(&release);
+        let thread = std::thread::spawn(move || {
+            while !done.load(Ordering::Acquire) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(value) => value,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("fixture accept: {error}"),
+                };
+                // Windows can inherit nonblocking mode from the listener.
+                // This fixture uses blocking reads with explicit deadlines.
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut input = Vec::new();
+                loop {
+                    let mut byte = [0];
+                    match stream.read(&mut byte) {
+                        Ok(1) => input.push(byte[0]),
+                        _ => break,
+                    }
+                    if input.ends_with(b"\r\n\r\n") || input.len() >= 16384 {
+                        break;
+                    }
+                }
+                if !input.ends_with(b"\r\n\r\n") {
+                    continue;
+                }
+                count.fetch_add(1, Ordering::AcqRel);
+                match reply {
+                    Reply::Success => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            BYTES.len()
+                        );
+                        let _ = stream.write_all(BYTES);
+                    }
+                    Reply::RateLimited => {
+                        let _=stream.write_all(b"HTTP/1.1 429 Fixture\r\nContent-Length: 0\r\nRetry-After: 120\r\nConnection: close\r\n\r\n");
+                    }
+                    Reply::Truncated => {
+                        let _=stream.write_all(b"HTTP/1.1 200 Fixture\r\nContent-Length: 100\r\nConnection: close\r\n\r\npartial");
+                        while !done.load(Ordering::Acquire) && !released.load(Ordering::Acquire) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
+                    Reply::Hold => {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 Fixture\r\nContent-Length: 100\r\n\r\npartial",
+                        );
+                        stream
+                            .set_read_timeout(Some(Duration::from_millis(50)))
+                            .unwrap();
+                        while !done.load(Ordering::Acquire) {
+                            let mut byte = [0];
+                            match stream.read(&mut byte) {
+                                Ok(0) => break,
+                                Ok(_) => {}
+                                Err(error)
+                                    if matches!(
+                                        error.kind(),
+                                        std::io::ErrorKind::WouldBlock
+                                            | std::io::ErrorKind::TimedOut
+                                    ) => {}
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Self {
+            port,
+            stop,
+            requests,
+            release,
+            thread: Some(thread),
+        }
+    }
+    fn origin(&self) -> String {
+        format!("http://content.test:{}", self.port)
+    }
+    fn uri(&self) -> Vec<u8> {
+        format!(
+            "{}/file?credential=synthetic-private-query\n",
+            self.origin()
+        )
+        .into_bytes()
+    }
+    fn count(&self) -> usize {
+        self.requests.load(Ordering::Acquire)
+    }
+    fn release(&self) {
+        self.release.store(true, Ordering::Release);
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+struct OwnedChild(Option<Child>);
+impl OwnedChild {
+    fn finish(mut self) -> Output {
+        let child = self.0.as_mut().unwrap();
+        assert!(
+            child
+                .wait_timeout(Duration::from_secs(20))
+                .unwrap()
+                .is_some(),
+            "native command deadline"
+        );
+        self.0.take().unwrap().wait_with_output().unwrap()
+    }
+}
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+fn start(args: &[OsString], input: &[u8]) -> OwnedChild {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_taviolo"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    OwnedChild(Some(child))
+}
+fn call(args: &[OsString], input: &[u8]) -> Output {
+    start(args, input).finish()
+}
+fn ok(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+struct Setup {
+    directory: tempfile::TempDir,
+    config: std::path::PathBuf,
+    root: std::path::PathBuf,
+}
+impl Setup {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("state");
+        std::fs::create_dir(&root).unwrap();
+        let config = directory.path().join("operator.json");
+        std::fs::write(
+            &config,
+            serde_json::to_vec(
+                &serde_json::json!({"schema_version":1,"state_root":root,"max_parallelism":2}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let setup = Self {
+            directory,
+            config,
+            root,
+        };
+        ok(call(&setup.args("prepare-state", &[]), b""));
+        ok(call(
+            &setup.args("provision-local-scope", &["--request-key", "content"]),
+            b"",
+        ));
+        setup
+    }
+    fn args(&self, command: &str, extra: &[&str]) -> Vec<OsString> {
+        let mut args = vec![
+            command.into(),
+            "--config".into(),
+            self.config.as_os_str().to_owned(),
+        ];
+        args.extend(extra.iter().map(OsString::from));
+        args
+    }
+    fn scoped(&self, command: &str, extra: &[&str]) -> Vec<OsString> {
+        let mut args = self.args(command, &["--principal", "1", "--library", "1"]);
+        args.extend(extra.iter().map(OsString::from));
+        args
+    }
+    fn grant(&self) {
+        ok(call(&self.scoped("grant-local-download", &[]), b""));
+    }
+    fn fetch(&self, key: &str, server: &Server) -> Vec<OsString> {
+        self.scoped(
+            "fetch-http",
+            &[
+                "--request-key",
+                key,
+                "--max-bytes",
+                "256",
+                "--max-temp-bytes",
+                "1024",
+                "--pin-origin",
+                &server.origin(),
+                "--pin-address",
+                "127.0.0.1",
+            ],
+        )
+    }
+    fn partial(&self) -> bool {
+        std::fs::read_dir(self.root.join("content-v1/staging")).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|entry| std::fs::read(entry.path()).is_ok_and(|bytes| bytes == b"partial"))
+        })
+    }
+}
+fn wait_for(mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready() {
+        assert!(Instant::now() < deadline, "native fixture deadline");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn fixture_waits_for_headers_on_an_accepted_socket() {
+    let server = Server::new(Reply::Success);
+    let mut client = std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let mut byte = [0];
+    let waiting = client.read(&mut byte).unwrap_err();
+    assert!(matches!(
+        waiting.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ));
+    client
+        .write_all(b"GET / HTTP/1.1\r\nHost: content.test\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).unwrap();
+    assert!(response.ends_with(BYTES));
+    assert_eq!(server.count(), 1);
+}
+
+#[test]
+fn cli_fetch_targets_only_its_job_replays_without_network_and_reads_offline() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Success);
+    // Lose the first admission banner: its committed ready job must never be
+    // executed by the next one-target command.
+    let mut abandoned = Command::new(env!("CARGO_BIN_EXE_taviolo"))
+        .args(setup.fetch("older-unrelated", &server))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(abandoned.stdout.take());
+    abandoned
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&server.uri())
+        .unwrap();
+    let abandoned = OwnedChild(Some(abandoned)).finish();
+    assert!(!abandoned.status.success());
+    assert_eq!(server.count(), 0);
+    let before = ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b""));
+    assert!(before.contains("Ready"));
+    assert!(before.contains("attempts 0"));
+    let fetched = ok(call(&setup.fetch("requested", &server), &server.uri()));
+    assert!(fetched.contains("HTTP job: 2"));
+    assert!(fetched.contains("asset available: asset 1"));
+    assert!(!fetched.contains("synthetic-private-query"));
+    assert_eq!(server.count(), 1);
+    let origin = server.origin();
+    let uri = server.uri();
+    drop(server);
+    let again = setup.scoped(
+        "fetch-http",
+        &[
+            "--request-key",
+            "requested",
+            "--max-bytes",
+            "256",
+            "--max-temp-bytes",
+            "1024",
+            "--pin-origin",
+            &origin,
+            "--pin-address",
+            "127.0.0.1",
+        ],
+    );
+    assert_eq!(ok(call(&again, &uri)), fetched);
+    let inspected = ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b""));
+    assert!(inspected.contains("Ready"));
+    assert!(inspected.contains("attempts 0"));
+    assert!(
+        ok(call(&setup.scoped("verify-asset", &["--asset", "1"]), b"")).contains("asset verified")
+    );
+    let read = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(read.status.success());
+    assert_eq!(read.stdout, BYTES);
+    let blob = std::fs::read_dir(setup.root.join("content-v1/objects"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::write(&blob, vec![b'x'; BYTES.len()]).unwrap();
+    let corrupt = call(&setup.scoped("verify-asset", &["--asset", "1"]), b"");
+    assert!(!corrupt.status.success());
+    assert!(
+        !String::from_utf8_lossy(&corrupt.stderr)
+            .contains(&setup.directory.path().display().to_string())
+    );
+    let corrupt_read = call(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(!corrupt_read.status.success());
+    assert!(corrupt_read.stdout.is_empty());
+    let corrupt_replay = call(&again, &uri);
+    assert!(!corrupt_replay.status.success());
+    assert!(!String::from_utf8_lossy(&corrupt_replay.stdout).contains("asset available"));
+    assert_eq!(std::fs::read(blob).unwrap(), vec![b'x'; BYTES.len()]);
+}
+
+#[test]
+fn cli_requires_an_explicit_grant_and_never_retries_rate_limited_work() {
+    let setup = Setup::new();
+    let server = Server::new(Reply::RateLimited);
+    let denied = call(&setup.fetch("limited", &server), &server.uri());
+    assert!(!denied.status.success());
+    assert_eq!(server.count(), 0);
+    setup.grant();
+    let limited = call(&setup.fetch("limited", &server), &server.uri());
+    assert!(!limited.status.success());
+    assert_eq!(
+        server.count(),
+        1,
+        "{}",
+        String::from_utf8_lossy(&limited.stderr)
+    );
+    let diagnostic = String::from_utf8_lossy(&limited.stderr);
+    assert!(diagnostic.contains("429"));
+    assert!(diagnostic.contains("120"));
+    assert!(!diagnostic.contains("synthetic-private-query"));
+    let replay = call(&setup.fetch("limited", &server), &server.uri());
+    assert!(!replay.status.success());
+    assert!(String::from_utf8_lossy(&replay.stderr).contains("explicit recovery"));
+    assert_eq!(server.count(), 1);
+    let recovery = ok(call(
+        &setup.args(
+            "recover-http-partials",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    assert!(recovery.contains("retired 1, blocked 0"));
+    let repeat = ok(call(
+        &setup.args(
+            "recover-http-partials",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    assert!(repeat.contains("retired 0"));
+    assert!(ok(call(&setup.scoped("inspect-http", &["--job", "1"]), b"")).contains("Failed"));
+    ok(call(&setup.scoped("revoke-local-download", &[]), b""));
+    assert!(
+        !call(&setup.fetch("revoked", &server), &server.uri())
+            .status
+            .success()
+    );
+    assert_eq!(server.count(), 1);
+}
+
+#[test]
+fn invalid_private_input_and_pin_fail_before_config_or_state_access() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("missing.json");
+    let mut args = vec![
+        OsString::from("fetch-http"),
+        "--config".into(),
+        config.into_os_string(),
+    ];
+    args.extend(
+        [
+            "--principal",
+            "1",
+            "--library",
+            "1",
+            "--request-key",
+            "input",
+            "--max-bytes",
+            "100",
+            "--max-temp-bytes",
+            "100",
+        ]
+        .iter()
+        .map(OsString::from),
+    );
+    for input in [
+        b"https://fixture.test/a\nhttps://fixture.test/b".to_vec(),
+        b"https://fixture.test/\xff".to_vec(),
+        vec![b'x'; 8195],
+        Vec::new(),
+    ] {
+        let output = call(&args, &input);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("invalid native content input"));
+    }
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn declared_file_ceiling_and_foreign_asset_scope_cannot_be_bypassed() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Success);
+    let mut args = setup.fetch("small", &server);
+    let index = args
+        .iter()
+        .position(|value| value == "--max-bytes")
+        .unwrap()
+        + 1;
+    args[index] = "8".into();
+    let output = call(&args, &server.uri());
+    assert!(!output.status.success());
+    assert_eq!(
+        server.count(),
+        1,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("byte limit"));
+    ok(call(
+        &setup.args(
+            "recover-http-partials",
+            &["--after-job", "0", "--limit", "8"],
+        ),
+        b"",
+    ));
+    ok(call(&setup.fetch("correct", &server), &server.uri()));
+    ok(call(
+        &setup.args("provision-local-scope", &["--request-key", "another"]),
+        b"",
+    ));
+    let output = call(
+        &setup.args(
+            "read-asset",
+            &["--principal", "2", "--library", "2", "--asset", "1"],
+        ),
+        b"",
+    );
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        call(&setup.scoped("verify-asset", &["--asset", "1"]), b"")
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn cli_detects_truncated_downloads_and_recovers_actual_killed_work_without_deletion() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Truncated);
+    let truncated = start(&setup.fetch("truncated", &server), &server.uri());
+    wait_for(|| setup.partial());
+    server.release();
+    let failed = truncated.finish();
+    assert!(!failed.status.success());
+    assert!(setup.partial());
+    drop(server);
+    assert!(
+        ok(call(
+            &setup.args(
+                "recover-http-partials",
+                &["--after-job", "0", "--limit", "8"]
+            ),
+            b""
+        ))
+        .contains("retired 1")
+    );
+    let held = Server::new(Reply::Hold);
+    let mut child = start(&setup.fetch("killed", &held), &held.uri());
+    wait_for(|| {
+        held.count() == 1
+            && {
+                let files = std::fs::read_dir(setup.root.join("content-v1/staging"))
+                    .unwrap()
+                    .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+                    .collect::<Vec<_>>();
+                files.len() == 2 && files.iter().all(|bytes| bytes == b"partial")
+            }
+            && !child.0.as_mut().unwrap().try_wait().unwrap().is_some()
+    });
+    child.0.as_mut().unwrap().kill().unwrap();
+    let killed = child.finish();
+    assert!(!killed.status.success());
+    assert!(
+        ok(call(
+            &setup.args(
+                "recover-http-partials",
+                &["--after-job", "0", "--limit", "8"]
+            ),
+            b""
+        ))
+        .contains("retired 1, blocked 0")
+    );
+    let partials = std::fs::read_dir(setup.root.join("content-v1/staging"))
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(partials.len(), 2);
+    assert!(partials.iter().all(|bytes| bytes == b"partial"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_interrupt_joins_http_and_native_work_before_exit() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Hold);
+    let mut child = start(&setup.fetch("interrupted", &server), &server.uri());
+    wait_for(|| setup.partial() && child.0.as_mut().unwrap().try_wait().unwrap().is_none());
+    let pid = child.0.as_ref().unwrap().id().to_string();
+    assert!(
+        Command::new("/bin/kill")
+            .args(["-INT", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = child.finish();
+    assert_eq!(output.status.code(), Some(130));
+    assert!(setup.partial());
+    assert!(
+        ok(call(
+            &setup.args(
+                "recover-http-partials",
+                &["--after-job", "0", "--limit", "8"]
+            ),
+            b""
+        ))
+        .contains("retired 1, blocked 0")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_full_device_output_preserves_the_verified_original() {
+    let setup = Setup::new();
+    setup.grant();
+    let server = Server::new(Reply::Success);
+    ok(call(&setup.fetch("output", &server), &server.uri()));
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let mut child = OwnedChild(Some(
+        Command::new(env!("CARGO_BIN_EXE_taviolo"))
+            .args(setup.scoped("read-asset", &["--asset", "1"]))
+            .stdout(Stdio::from(full))
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    assert!(
+        child
+            .0
+            .as_mut()
+            .unwrap()
+            .wait_timeout(Duration::from_secs(15))
+            .unwrap()
+            .is_some()
+    );
+    assert!(!child.finish().status.success());
+    assert!(
+        call(&setup.scoped("verify-asset", &["--asset", "1"]), b"")
+            .status
+            .success()
+    );
+}

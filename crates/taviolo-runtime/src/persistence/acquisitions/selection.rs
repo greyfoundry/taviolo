@@ -66,6 +66,7 @@ pub struct HttpClaimWindow {
     cursor: Option<AcquisitionScanCursor>,
     limit: NonZeroU8,
     excluded_hosts: Vec<SourceHost>,
+    only_job: Option<AcquisitionId>,
 }
 impl HttpClaimWindow {
     /// # Errors
@@ -86,7 +87,17 @@ impl HttpClaimWindow {
             cursor,
             limit,
             excluded_hosts,
+            only_job: None,
         })
+    }
+    /// Restricts selection to one exact installation-local job. No fallback.
+    /// Clears pagination; this trusted hint does not authenticate its caller.
+    #[must_use]
+    pub fn only_job(mut self, job: AcquisitionId) -> Self {
+        self.only_job = Some(job);
+        self.cursor = None;
+        self.limit = NonZeroU8::MIN;
+        self
     }
 }
 
@@ -171,9 +182,13 @@ pub(super) async fn select(
             cursor.id.get() as i64,
         )
     } else {
-        let maximum: Option<i64> = sqlx::query_scalar("SELECT max(id) FROM acquisition_jobs")
-            .fetch_one(&mut *c)
-            .await?;
+        let maximum: Option<i64> = if let Some(job) = window.only_job {
+            Some(job.get() as i64)
+        } else {
+            sqlx::query_scalar("SELECT max(id) FROM acquisition_jobs")
+                .fetch_one(&mut *c)
+                .await?
+        };
         let Some(maximum) = maximum else {
             return Ok(result.exhausted());
         };
@@ -187,14 +202,19 @@ pub(super) async fn select(
         )
     };
     type Raw = (i64, i64, i64, i64, Option<String>);
-    let rows: Vec<Raw> = sqlx::query_as(CANDIDATES)
-        .bind(now.min(due_through))
-        .bind(through.get() as i64)
-        .bind(after_due)
-        .bind(after_id)
-        .bind(window.limit.get())
-        .fetch_all(&mut *c)
-        .await?;
+    let rows: Vec<Raw> = if let Some(job) = window.only_job {
+        sqlx::query_as("SELECT j.id,j.principal_id,j.library_id,j.not_before,CASE WHEN length(CAST(j.request_key AS BLOB)) BETWEEN 1 AND 64 THEN j.request_key END FROM acquisition_jobs j WHERE j.id=? AND j.phase=0 AND j.not_before<=?")
+            .bind(job.get() as i64).bind(now).fetch_all(&mut *c).await?
+    } else {
+        sqlx::query_as(CANDIDATES)
+            .bind(now.min(due_through))
+            .bind(through.get() as i64)
+            .bind(after_due)
+            .bind(after_id)
+            .bind(window.limit.get())
+            .fetch_all(&mut *c)
+            .await?
+    };
     let count = rows.len();
     let mut material = None;
     for (id, p, l, due, key) in rows {
@@ -264,7 +284,7 @@ pub(super) async fn select(
         // is fixed even if new jobs with earlier deadlines keep arriving.
         return Ok(result);
     }
-    if count < usize::from(window.limit.get()) {
+    if window.only_job.is_some() || count < usize::from(window.limit.get()) {
         return Ok(result.exhausted());
     }
     Ok(result)

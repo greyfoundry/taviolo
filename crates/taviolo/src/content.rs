@@ -1,0 +1,343 @@
+use super::{Failure, decimal};
+use std::{
+    ffi::OsString,
+    io::{Read, Write},
+    path::Path,
+};
+use taviolo_runtime::{
+    configuration::BootstrapConfig,
+    content::{StoredAsset, StoredAssetId},
+    credentials::PrincipalId,
+    execution::native::{self, HttpFetchSettings, NativeContentError},
+    persistence::{
+        acquisitions::{AcquisitionId, AcquisitionKey, SourceUri},
+        local_authority::ProvisionedScope,
+        local_profiles::LibraryId,
+    },
+};
+
+pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
+    matches!(
+        command.to_str(),
+        Some(
+            "grant-local-download"
+                | "revoke-local-download"
+                | "fetch-http"
+                | "inspect-http"
+                | "verify-asset"
+                | "read-asset"
+                | "recover-http-partials"
+        )
+    )
+}
+fn number<T: std::str::FromStr>(value: &std::ffi::OsStr) -> Result<T, Failure> {
+    decimal(value).map_err(|_| Failure::Content(NativeContentError::InvalidInput))
+}
+fn asset_line(output: &mut impl Write, asset: StoredAsset, verb: &str) -> Result<(), Failure> {
+    let digest = asset
+        .sha256
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    writeln!(
+        output,
+        "asset {verb}: asset {}, bytes {}, sha256 {digest}",
+        asset.id.get(),
+        asset.byte_length
+    )
+    .map_err(|_| Failure::Content(NativeContentError::Output))
+}
+
+pub(super) fn execute(
+    arguments: &[OsString],
+    output: &mut impl Write,
+    input: impl Read,
+    input_terminal: bool,
+    output_terminal: bool,
+) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|value| value == "recover-http-partials")
+    {
+        let [_, flag, path, after_flag, after, limit_flag, limit] = arguments else {
+            return Err(Failure::Usage);
+        };
+        if flag != "--config" || after_flag != "--after-job" || limit_flag != "--limit" {
+            return Err(Failure::Usage);
+        }
+        let after: u64 = number(after)?;
+        let after = if after == 0 {
+            None
+        } else {
+            Some(
+                AcquisitionId::from_u64(after)
+                    .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?,
+            )
+        };
+        let limit = std::num::NonZeroU8::new(number(limit)?)
+            .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
+        let config = BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+        let batch =
+            native::recover_http_partials(&config, after, limit).map_err(Failure::Content)?;
+        writeln!(
+            output,
+            "HTTP partial recovery: retired {}, blocked {}, after-job {}; bytes preserved",
+            batch.reconciled.len(),
+            batch.blocked.len(),
+            batch.last_examined.map_or(0, AcquisitionId::get)
+        )
+        .map_err(|_| Failure::Content(NativeContentError::Output))?;
+        for blocked in batch.blocked {
+            writeln!(
+                output,
+                "HTTP recovery blocked: job {}, {}",
+                blocked.job.get(),
+                blocked.error
+            )
+            .map_err(|_| Failure::Content(NativeContentError::Output))?;
+        }
+        return Ok(());
+    }
+    let [
+        command,
+        config_flag,
+        path,
+        principal_flag,
+        principal,
+        library_flag,
+        library,
+        tail @ ..,
+    ] = arguments
+    else {
+        return Err(Failure::Usage);
+    };
+    if config_flag != "--config" || principal_flag != "--principal" || library_flag != "--library" {
+        return Err(Failure::Usage);
+    }
+    let principal: u128 = number(principal)?;
+    let library: u128 = number(library)?;
+    if principal == 0 || library == 0 || principal > i64::MAX as u128 || library > i64::MAX as u128
+    {
+        return Err(Failure::Content(NativeContentError::InvalidInput));
+    }
+    let scope = ProvisionedScope {
+        principal: PrincipalId(principal),
+        library: LibraryId(library),
+    };
+    match (command.to_str(), tail) {
+        (Some("grant-local-download" | "revoke-local-download"), []) => {
+            let enabled = command == "grant-local-download";
+            let config =
+                BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            let changed =
+                native::set_download_grant(&config, scope, enabled).map_err(Failure::Content)?;
+            writeln!(
+                output,
+                "local download permission: enabled {enabled}, changed {changed}"
+            )
+            .map_err(|_| Failure::Content(NativeContentError::Output))
+        }
+        (Some("fetch-http"), [key_flag, key, bytes_flag, bytes, temp_flag, temp, pin @ ..])
+            if key_flag == "--request-key"
+                && bytes_flag == "--max-bytes"
+                && temp_flag == "--max-temp-bytes" =>
+        {
+            let key = AcquisitionKey::parse(
+                key.to_str()
+                    .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+            )
+            .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+            let pin = match pin {
+                [] => None,
+                [origin_flag, origin, address_flag, address]
+                    if origin_flag == "--pin-origin" && address_flag == "--pin-address" =>
+                {
+                    Some((
+                        origin
+                            .to_str()
+                            .ok_or(Failure::Content(NativeContentError::InvalidInput))?,
+                        address
+                            .to_str()
+                            .ok_or(Failure::Content(NativeContentError::InvalidInput))?
+                            .parse()
+                            .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?,
+                    ))
+                }
+                _ => return Err(Failure::Usage),
+            };
+            let settings = HttpFetchSettings::new(number(bytes)?, number(temp)?, pin)
+                .map_err(Failure::Content)?;
+            if input_terminal {
+                return Err(Failure::Content(NativeContentError::InputTerminal));
+            }
+            let source = SourceUri::from_reader(input)
+                .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+            let config =
+                BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            let asset = native::fetch_http(&config, scope, &key, source, settings, output)
+                .map_err(Failure::Content)?;
+            asset_line(output, asset, "available")
+        }
+        (Some("inspect-http"), [flag, id]) if flag == "--job" => {
+            let id = AcquisitionId::from_u64(number(id)?)
+                .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+            let config =
+                BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            let record = native::inspect_http(&config, scope, id)
+                .map_err(Failure::Content)?
+                .ok_or(Failure::Content(NativeContentError::NotFound))?;
+            writeln!(
+                output,
+                "HTTP job: {}, state {:?}, attempts {}",
+                record.id.get(),
+                record.snapshot.state,
+                record.snapshot.attempts
+            )
+            .map_err(|_| Failure::Content(NativeContentError::Output))
+        }
+        (Some("verify-asset" | "read-asset"), [flag, id]) if flag == "--asset" => {
+            let id = StoredAssetId::from_u64(number(id)?)
+                .map_err(|_| Failure::Content(NativeContentError::InvalidInput))?;
+            if command == "read-asset" && output_terminal {
+                return Err(Failure::Content(NativeContentError::OutputTerminal));
+            }
+            let config =
+                BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            if command == "read-asset" {
+                native::read_asset(&config, scope, id, output).map_err(Failure::Content)
+            } else {
+                asset_line(
+                    output,
+                    native::verify_asset(&config, scope, id).map_err(Failure::Content)?,
+                    "verified",
+                )
+            }
+        }
+        _ => Err(Failure::Usage),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct NeverRead;
+    impl Read for NeverRead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("invalid/terminal command must not read input")
+        }
+    }
+    fn args(command: &str, tail: &[&str]) -> Vec<OsString> {
+        let mut result = vec![
+            command.into(),
+            "--config".into(),
+            "missing-sensitive-config".into(),
+            "--principal".into(),
+            "1".into(),
+            "--library".into(),
+            "1".into(),
+        ];
+        result.extend(tail.iter().map(OsString::from));
+        result
+    }
+    #[test]
+    fn terminal_url_and_binary_output_fail_before_input_or_config() {
+        let arguments = args(
+            "fetch-http",
+            &[
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "10",
+                "--max-temp-bytes",
+                "20",
+            ],
+        );
+        assert!(matches!(
+            execute(&arguments, &mut Vec::new(), NeverRead, true, false),
+            Err(Failure::Content(NativeContentError::InputTerminal))
+        ));
+        assert!(matches!(
+            execute(
+                &args("read-asset", &["--asset", "1"]),
+                &mut Vec::new(),
+                NeverRead,
+                true,
+                true
+            ),
+            Err(Failure::Content(NativeContentError::OutputTerminal))
+        ));
+    }
+    #[test]
+    fn invalid_bounds_keys_pins_and_grammar_do_not_read_secret_input() {
+        for tail in [
+            vec![
+                "--request-key",
+                "bad key",
+                "--max-bytes",
+                "10",
+                "--max-temp-bytes",
+                "20",
+            ],
+            vec![
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "11",
+                "--max-temp-bytes",
+                "10",
+            ],
+            vec![
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "010",
+                "--max-temp-bytes",
+                "20",
+            ],
+            vec![
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "10",
+                "--max-temp-bytes",
+                "20",
+                "--pin-origin",
+                "http://host.test/private?secret=value",
+                "--pin-address",
+                "127.0.0.1",
+            ],
+            vec![
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "10",
+                "--max-temp-bytes",
+                "20",
+                "--pin-origin",
+                "http://host.test",
+                "--pin-address",
+                "169.254.169.254",
+            ],
+            vec![
+                "--request-key",
+                "key",
+                "--max-bytes",
+                "10",
+                "--max-temp-bytes",
+                "20",
+                "--unexpected",
+            ],
+        ] {
+            assert!(
+                execute(
+                    &args("fetch-http", &tail),
+                    &mut Vec::new(),
+                    NeverRead,
+                    false,
+                    false
+                )
+                .is_err()
+            );
+        }
+    }
+}

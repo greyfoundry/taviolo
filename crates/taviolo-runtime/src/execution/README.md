@@ -2,6 +2,8 @@
 
 `http::run_http` is trusted native composition on an owned blocking thread. It borrows the host's `LocalContent`, consumes a fresh idle `HttpSourceOwner` and returns only after native contexts and networking have joined. Keep the independent `StoreOwner` open until the borrowed content lifetime ends. Other native reads may use the same content capability. This interface adds no remote authentication or listener.
 
+`HttpExecutionLimits::one_job` selects only one job with one context and returns after the attempt or explicit unavailability. It never falls back to global ready work. `with_process_signals` explicitly opts into process-wide Unix interrupt/termination or Windows CTRL-C/CTRL-BREAK listeners before claims; embedders normally retain their own signal owner. Registrations can outlive receiver drop. The [native CLI composition](../../../../crates/taviolo/README.md) uses these options for one-shot fetching.
+
 ## Limits and useful work
 
 `HttpExecutionLimits::new` accepts 1..256 native workers, independent `AcquisitionCapacity` ceilings, lease duration of at least 3 seconds, a 1..255 candidate window and monotonic idle polling within1..60 seconds. Worker count must fit the supplied content writer and source request capacities. These are explicit ceilings, not measured defaults or OS CPU/RAM/disk quotas. Independent privileged native callers can still contend for physical permits.

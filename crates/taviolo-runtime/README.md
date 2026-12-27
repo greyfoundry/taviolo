@@ -2,6 +2,8 @@
 
 Infrastructure boundary for persistence, HTTP, filesystem/network access, credentials, execution supervision and external integrations. Adapters implement core ports without duplicating domain policy.
 
+[`execution::native`](src/execution/native.rs) composes explicit local content commands: scoped download grants, private-input one-target HTTP fetch, inspection, offline verification/read and bounded prior-run streaming recovery. It reuses the owned kernel and joins effects before acknowledged store closure. No incoming service, automatic retry/deletion or implicit write grant is added. See the [CLI guide](../taviolo/README.md).
+
 [`execution::http`](src/execution/README.md) composes the existing store, native content capability and owned HTTP source into a joined run with bounded reusable native workers. It claims only for an idle context, respects this run's original-host exclusions and existing active/retained-byte ceilings, renews during native work and backpressures admission when observations cannot be delivered. Stop joins actual native and networking work. Errors preserve partials and reservations for explicit recovery; no automatic retry, deletion, adaptive scaling or subscription service is implied.
 
 Implements [`persistence::StateAuthority` and `prepare_database`](src/persistence/README.md). The non-Clone guard exclusively owns `instance.lock` for cooperating processes in a trusted, stable local state directory. Preparation acquires that authority, audits/configures one SQLite database, applies the embedded format history and returns copied observations only after acknowledged connection closure.

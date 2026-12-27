@@ -16,6 +16,7 @@ const routes = [
   "decisions/native-partial-cleanup/",
   "decisions/bounded-acquisition-selection/",
   "decisions/joined-http-execution/",
+  "decisions/native-content-commands/",
   "documentation/authoring/", "documentation/deployment/",
   "documentation/versioning/", "documentation/api-references/",
 ];

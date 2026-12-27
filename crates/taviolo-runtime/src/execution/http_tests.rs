@@ -450,3 +450,67 @@ fn coordinator_unwind_stops_and_joins_owned_work_before_root_closure() {
     );
     assert!(status.unwrap().success());
 }
+
+#[test]
+#[ignore = "owned completion-close race child invoked by bounded parent"]
+fn closed_completion_child() {
+    assert_eq!(
+        std::env::var("TAVIOLO_COMPLETION_CLOSE_CHILD").unwrap(),
+        "1"
+    );
+    let root = tempfile::tempdir().unwrap();
+    let (_, owner) = setup(root.path(), 1);
+    let content = LocalContent::open(&owner, nz(1), nz(1)).unwrap();
+    let (output, _events) = HttpExecutionOutput::channel(nz(4)).unwrap();
+    let mut config = limits(1).one_job(AcquisitionId::from_u64(1).unwrap());
+    config.lease_seconds = nz(60);
+    FAULT.with(|slot| slot.set(Some(Fault::ClosedCompletion)));
+    let report = run_with(
+        &content,
+        source(1),
+        config,
+        &HttpExecutionControl::new(),
+        output,
+        true,
+        &|_: &HttpSourceOwner, content: &LocalContent<'_>, claim: AcquisitionClaim| {
+            let mut writer = content.begin(claim.lease)?;
+            writer.append(0, b"close race")?;
+            Ok(writer.seal()?.publish()?.commit()?)
+        },
+    );
+    assert_eq!(report.fault, None);
+    assert_eq!(report.stored, 1);
+    drop(content);
+    block_on(owner.shutdown()).unwrap();
+}
+
+#[test]
+fn completion_channel_close_cannot_wait_for_an_unrelated_renewal_deadline() {
+    use wait_timeout::ChildExt;
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = Child(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "execution::http::tests::closed_completion_child",
+            ])
+            .env("TAVIOLO_COMPLETION_CLOSE_CHILD", "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    let status = child.0.wait_timeout(Duration::from_secs(8)).unwrap();
+    assert!(
+        status.is_some(),
+        "closed completion channel lost its shutdown wakeup"
+    );
+    assert!(status.unwrap().success());
+}
