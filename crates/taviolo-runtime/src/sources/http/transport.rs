@@ -1,6 +1,6 @@
 use super::{
     Authorization, Event, HttpCompletion, HttpDns, HttpError, HttpLimits, HttpPhase,
-    HttpResponseInfo, NetworkPolicy, Output, policy::Target,
+    HttpResponseInfo, NetworkPolicy, Output, SourceUri, policy::Target,
 };
 use hickory_resolver::{
     Resolver,
@@ -375,12 +375,17 @@ impl Network {
             if length.is_some_and(|length| length > max) {
                 return Err(HttpError::TooLarge);
             }
+            let response_location = SourceUri::from_owned(target.url.as_str().to_owned())
+                .map_err(|_| HttpError::InvalidSource)?;
             output
-                .send(Event::Headers(HttpResponseInfo {
-                    status,
-                    content_length: length,
-                    redirects,
-                }))
+                .send(Event::Headers(
+                    HttpResponseInfo {
+                        status,
+                        content_length: length,
+                        redirects,
+                    },
+                    response_location,
+                ))
                 .await?;
             let mut body = response.into_body();
             let mut bytes = 0u64;

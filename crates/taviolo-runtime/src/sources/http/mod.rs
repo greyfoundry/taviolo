@@ -279,7 +279,7 @@ impl Drop for WorkerExit {
 }
 
 enum Event {
-    Headers(HttpResponseInfo),
+    Headers(HttpResponseInfo, SourceUri),
     Data(Vec<u8>),
     End,
     Error(HttpError),
@@ -580,12 +580,14 @@ impl HttpSourceOwner {
                 content_length: None,
                 redirects: 0,
             },
+            response_location: None,
             offset: 0,
             result: None,
         };
         match read.event()? {
-            Event::Headers(info) => {
+            Event::Headers(info, location) => {
                 read.info = info;
+                read.response_location = Some(location);
                 Ok(read)
             }
             Event::Error(error) => Err(error),
@@ -713,6 +715,7 @@ pub struct HttpRead<'owner> {
     done: Option<sync::Receiver<Result<HttpCompletion, HttpError>>>,
     cancel: Option<oneshot::Sender<()>>,
     info: HttpResponseInfo,
+    response_location: Option<SourceUri>,
     offset: u64,
     result: Option<Result<HttpCompletion, HttpError>>,
 }
@@ -726,6 +729,17 @@ impl HttpRead<'_> {
     pub fn response(&self) -> HttpResponseInfo {
         self.info
     }
+    /// Takes the private final accepted response target once, after any redirects.
+    ///
+    /// Use its explicit private exposure as a supplied document's base address.
+    /// This is head metadata, not permission, completed bytes or stored-asset proof.
+    /// Taking it does not consume body bytes or change cancellation/EOF ownership.
+    /// Debug remains redacted; callers must not log or publish exposed addresses.
+    #[must_use]
+    pub fn take_response_location(&mut self) -> Option<SourceUri> {
+        self.response_location.take()
+    }
+
     fn event(&mut self) -> Result<Event, HttpError> {
         match self.receiver.recv() {
             Ok(message) => Ok(message.event),
@@ -786,7 +800,7 @@ impl HttpRead<'_> {
                 self.result = Some(Err(error));
                 Err(error)
             }
-            Event::Headers(_) => Err(self.fail(HttpError::Protocol)),
+            Event::Headers(_, _) => Err(self.fail(HttpError::Protocol)),
         }
     }
     /// Requires consumed explicit EOF; does not silently drain an unfinished body.
@@ -914,6 +928,7 @@ mod tests {
                 content_length: Some(0),
                 redirects: 0,
             },
+            response_location: None,
             offset: 0,
             result: None,
         };
