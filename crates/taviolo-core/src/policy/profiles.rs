@@ -78,6 +78,61 @@ impl<Id> fmt::Display for ProfileResolutionError<Id> {
 }
 impl<Id: fmt::Debug> std::error::Error for ProfileResolutionError<Id> {}
 
+pub(crate) struct SelectedProfileChain<Id> {
+    pub(crate) indices: Vec<usize>,
+    pub(crate) references: Vec<ProfileRevisionRef<Id>>,
+}
+
+/// Shared bounded ancestry validation; payload families keep their own rules.
+pub(crate) fn selected_profile_chain<Id: Copy + Eq, T>(
+    revisions: &[T],
+    selected: Option<ProfileRevisionRef<Id>>,
+    reference_of: impl Fn(&T) -> ProfileRevisionRef<Id>,
+    parent_of: impl Fn(&T) -> Option<ProfileRevisionRef<Id>>,
+) -> Result<SelectedProfileChain<Id>, ProfileResolutionError<Id>> {
+    if revisions.len() > MAX_PROFILE_PACKET {
+        return Err(ProfileResolutionError::PacketTooLarge);
+    }
+    for (index, revision) in revisions.iter().enumerate() {
+        let reference = reference_of(revision);
+        if revisions[..index]
+            .iter()
+            .any(|earlier| reference_of(earlier) == reference)
+        {
+            return Err(ProfileResolutionError::DuplicateRevision(reference));
+        }
+    }
+    let mut chain = Vec::with_capacity(MAX_PROFILE_DEPTH);
+    let mut indices = Vec::with_capacity(MAX_PROFILE_DEPTH);
+    let mut next = selected;
+    while let Some(reference) = next {
+        if chain.contains(&reference) {
+            chain.push(reference);
+            return Err(ProfileResolutionError::Cycle { path: chain });
+        }
+        if chain.len() == MAX_PROFILE_DEPTH {
+            return Err(ProfileResolutionError::DepthExceeded {
+                path: chain,
+                next: reference,
+            });
+        }
+        chain.push(reference);
+        let index = revisions
+            .iter()
+            .position(|entry| reference_of(entry) == reference)
+            .ok_or_else(|| ProfileResolutionError::MissingRevision {
+                reference,
+                path: chain.clone(),
+            })?;
+        indices.push(index);
+        next = parent_of(&revisions[index]);
+    }
+    Ok(SelectedProfileChain {
+        indices,
+        references: chain,
+    })
+}
+
 /// Resolves defaults, the nearest named scalar, group replacement and operation
 /// replacement, in that order, against the supplied current operator ceiling.
 /// No IO, latest-revision lookup, persistence or authentication is performed.
@@ -96,46 +151,14 @@ pub fn resolve_profile_parallelism<Id: Copy + Eq>(
     if ceiling == 0 {
         return Err(ProfileResolutionError::Policy(ProfileError::InvalidCeiling));
     }
-    if revisions.len() > MAX_PROFILE_PACKET {
-        return Err(ProfileResolutionError::PacketTooLarge);
-    }
-    for (index, revision) in revisions.iter().enumerate() {
-        if revisions[..index]
-            .iter()
-            .any(|earlier| earlier.reference == revision.reference)
-        {
-            return Err(ProfileResolutionError::DuplicateRevision(
-                revision.reference,
-            ));
-        }
-    }
-    let mut chain = Vec::with_capacity(MAX_PROFILE_DEPTH);
-    let mut next = selected;
-    let mut inherited = None;
-    while let Some(reference) = next {
-        if chain.contains(&reference) {
-            chain.push(reference);
-            return Err(ProfileResolutionError::Cycle { path: chain });
-        }
-        if chain.len() == MAX_PROFILE_DEPTH {
-            return Err(ProfileResolutionError::DepthExceeded {
-                path: chain,
-                next: reference,
-            });
-        }
-        chain.push(reference);
-        let revision = revisions
-            .iter()
-            .find(|entry| entry.reference == reference)
-            .ok_or_else(|| ProfileResolutionError::MissingRevision {
-                reference,
-                path: chain.clone(),
-            })?;
-        if inherited.is_none() {
-            inherited = revision.parallelism.map(|value| (reference, value.get()));
-        }
-        next = revision.parent;
-    }
+    let selected_chain =
+        selected_profile_chain(revisions, selected, |r| r.reference, |r| r.parent)?;
+    let inherited = selected_chain.indices.iter().find_map(|&index| {
+        let revision = &revisions[index];
+        revision
+            .parallelism
+            .map(|value| (revision.reference, value.get()))
+    });
     let (requested, origin) = if let Some(value) = operation {
         (value, ParallelismOrigin::OperationOverride)
     } else if let Some(value) = group {
@@ -151,6 +174,6 @@ pub fn resolve_profile_parallelism<Id: Copy + Eq>(
         value,
         ceiling: NonZeroU16::new(ceiling).expect("validated ceiling"),
         origin,
-        chain,
+        chain: selected_chain.references,
     })
 }
