@@ -630,3 +630,11 @@ async fn revise_alias(
         replayed: false,
     })
 }
+
+pub(super) async fn read_cycle_binding(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: super::DiscoveryCycleId,
+) -> Result<Option<DiscoveryCycleSourceRecord>, AcquisitionError> {
+    bindings::read(c, scope, cycle).await
+}

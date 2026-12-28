@@ -10,10 +10,12 @@ pub(super) mod cycles;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
     DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord, DiscoveryCycleSourceSaved,
-    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey, DiscoverySourceAliasId,
-    DiscoverySourceAliasInput, DiscoverySourceAliasKey, DiscoverySourceAliasRecord,
-    DiscoverySourceAliasRef, DiscoverySourceAliasSaved, DiscoverySourceId,
-    DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
+    DiscoveryEligibility, DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey,
+    DiscoveryPageAdmission, DiscoveryPageEnd, DiscoveryPageInput, DiscoveryPageItemInput,
+    DiscoveryPageItemRecord, DiscoveryPageKey, DiscoveryPageRecord, DiscoveryPageRef,
+    DiscoveryPageSaved, DiscoverySourceAliasId, DiscoverySourceAliasInput, DiscoverySourceAliasKey,
+    DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
+    DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
     DiscoverySourceRegistered, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
     IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
     IntervalScheduleRef, IntervalScheduleSaved,
@@ -260,6 +262,9 @@ pub enum AcquisitionError {
     CycleBudgetExhausted,
     InvalidDiscoveryIdentifier,
     SourceConflict,
+    InvalidDiscoveryPage,
+    DiscoveryPageConflict,
+    DiscoveryPageUnbound,
     IntervalNotFound,
     IntervalConflict,
 }
@@ -284,6 +289,9 @@ impl fmt::Display for AcquisitionError {
             Self::SourceCooling => {
                 "source cooldown active; inspect source cooldowns before retrying"
             }
+            Self::InvalidDiscoveryPage => "invalid bounded discovery page",
+            Self::DiscoveryPageConflict => "discovery page body or position conflicts",
+            Self::DiscoveryPageUnbound => "discovery cycle requires a pinned source",
             Self::InvalidDiscoveryIdentifier => "invalid discovery identifier",
             Self::SourceConflict => "discovery source or alias revision conflicts",
             Self::IntervalNotFound => "interval schedule not found",
