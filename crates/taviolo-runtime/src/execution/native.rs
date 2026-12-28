@@ -1,6 +1,7 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
 mod discovery_aliases;
 mod discovery_cycle_sources;
+mod discovery_intervals;
 mod discovery_pages;
 mod discovery_sources;
 use super::http::{
@@ -29,6 +30,10 @@ pub use discovery_aliases::{
     revise_discovery_source_alias,
 };
 pub use discovery_cycle_sources::{bind_discovery_cycle_source, inspect_discovery_cycle_source};
+pub use discovery_intervals::{
+    IntervalScheduleNameInput, inspect_interval_schedule, plan_next_interval_cycle,
+    revise_interval_schedule,
+};
 pub use discovery_pages::{
     DiscoveryPageObservationInput, inspect_discovery_page, inspect_discovery_page_head,
     record_discovery_page,
