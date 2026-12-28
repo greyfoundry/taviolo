@@ -200,6 +200,7 @@ pub(super) async fn schema(
     raw.map(|n| match n {
         1 => Ok(1),
         2 => Ok(2),
+        3 => Ok(3),
         _ => Err(ProfileStoreError::Integrity),
     })
     .transpose()
@@ -221,6 +222,9 @@ async fn read(
     let Some(schema_version) = schema(c, library, key, requested).await? else {
         return Ok(None);
     };
+    if schema_version == 3 {
+        return Err(ProfileStoreError::UnsupportedSchema);
+    }
     let (parallelism, parent) = if schema_version == 1 {
         let raw:Option<i64>=sqlx::query_scalar("SELECT parallelism FROM local_profile_revisions WHERE library_id=? AND profile_key=? AND revision=? AND schema_version=1")
             .bind(library).bind(&key.0).bind(requested).fetch_optional(c).await?;
@@ -443,10 +447,13 @@ async fn revise(
             Err(ProfileStoreError::Conflict)
         };
     }
-    let head:Option<i64>=sqlx::query_scalar("SELECT revision FROM profile_revision_headers WHERE library_id=? AND profile_key=? ORDER BY revision DESC LIMIT 1")
+    let head:Option<(i64,i64)>=sqlx::query_as("SELECT revision,schema_version FROM profile_revision_headers WHERE library_id=? AND profile_key=? ORDER BY revision DESC LIMIT 1")
         .bind(library).bind(&key.0).fetch_optional(&mut *c).await?;
-    if head.unwrap_or(0) != target - 1 {
+    if head.map_or(0, |head| head.0) != target - 1 {
         return Err(ProfileStoreError::Conflict);
+    }
+    if head.is_some_and(|head| head.1 > 2) {
+        return Err(ProfileStoreError::UnsupportedSchema);
     }
     let snapshot = BehaviorProfileSnapshot {
         schema_version: 2,
