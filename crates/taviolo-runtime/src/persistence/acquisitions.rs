@@ -18,7 +18,8 @@ pub use cycles::{
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
     DiscoverySourceRegistered, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
     IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
-    IntervalScheduleRef, IntervalScheduleSaved,
+    IntervalScheduleRef, IntervalScheduleSaved, RecurringCyclePolicyInput,
+    RecurringCyclePolicySaved, RecurringCyclePolicySnapshot, RecurringCyclePurpose,
 };
 mod key_file;
 mod selection;
@@ -241,6 +242,11 @@ pub struct AcquisitionQueuePage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
     InvalidSource,
+    RecurringPolicyNotFound,
+    RecurringPolicyConflict,
+    RecurringInterestDisabled,
+    InvalidRecurringPolicy,
+    RecurringCycleInterface,
     InvalidLimits,
     InvalidRequestKey,
     InvalidId,
@@ -272,6 +278,15 @@ impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidSource => "invalid acquisition source",
+            Self::RecurringPolicyNotFound => "recurring cycle interest or policy is unavailable",
+            Self::RecurringPolicyConflict => {
+                "recurring cycle policy conflicts with its original input"
+            }
+            Self::RecurringInterestDisabled => "recurring interest is disabled for new planning",
+            Self::InvalidRecurringPolicy => "recurring cycle policy or budget cannot be resolved",
+            Self::RecurringCycleInterface => {
+                "interest-bound cycle requires the compound discovery interface"
+            }
             Self::InvalidLimits => "invalid acquisition limits",
             Self::InvalidRequestKey => "invalid acquisition request key",
             Self::InvalidId => "invalid acquisition identifier",

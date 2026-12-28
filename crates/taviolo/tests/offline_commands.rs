@@ -156,7 +156,7 @@ fn prepare_state_runs_real_preparation_and_can_be_repeated() {
         assert!(output.status.success(), "{}", text(&output.stderr));
         assert_eq!(
             text(&output.stdout),
-            "database prepared: schema 21, SQLite 3.54.1\n"
+            "database prepared: schema 22, SQLite 3.54.1\n"
         );
         assert!(output.stderr.is_empty());
         assert!(fixture.root.join("state.sqlite3").is_file());

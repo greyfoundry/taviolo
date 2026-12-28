@@ -1,6 +1,11 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod intervals;
+mod recurring_policy;
+pub use recurring_policy::{
+    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePurpose,
+};
 mod pages;
 pub use pages::{
     DiscoveryEligibility, DiscoveryPageAdmission, DiscoveryPageEnd, DiscoveryPageInput,
@@ -139,6 +144,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
     Source(sources::SourceOperation),
     Interval(intervals::IntervalOperation),
@@ -162,6 +168,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
     Source(sources::SourceOutcome),
     Interval(intervals::IntervalOutcome),
@@ -346,6 +353,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
         CycleOperation::Source(operation) => operation.scope(),
         CycleOperation::Interval(operation) => operation.scope(),
@@ -356,6 +364,9 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
+        CycleOperation::Recurring(operation) => recurring_policy::apply(c, operation)
+            .await
+            .map(CycleOutcome::Recurring),
         CycleOperation::Page(operation) => pages::apply(c, operation).await.map(CycleOutcome::Page),
         CycleOperation::Source(operation) => {
             sources::apply(c, operation).await.map(CycleOutcome::Source)
@@ -399,6 +410,7 @@ async fn admit(
     item: DiscoveryHttpItem,
     max_pending: NonZeroU32,
 ) -> Result<DiscoveryItemAdmission, AcquisitionError> {
+    recurring_policy::require_manual_cycle(c, scope, item.cycle).await?;
     let DiscoveryHttpItem {
         cycle: id,
         item_key,
