@@ -35,7 +35,7 @@ pub(super) async fn read_charge(
     if identity != actual_identity {
         return Err(AcquisitionError::Integrity);
     }
-    Ok(Some(RecurringItemCharge {
+    let charge = RecurringItemCharge {
         interest,
         item,
         identity: SourceItemIdentityId::from_u64(identity as u64)
@@ -44,7 +44,9 @@ pub(super) async fn read_charge(
         cycle,
         ordinal,
         job,
-    }))
+    };
+    material::check_charge(c, charge).await?;
+    Ok(Some(charge))
 }
 pub(super) async fn insert(
     c: &mut SqliteConnection,
@@ -109,6 +111,16 @@ pub(super) async fn admit(
     scope: Scope,
     input: RecurringHttpItem,
     limits: RecurringAdmissionLimits,
+) -> Result<RecurringItemAdmission, AcquisitionError> {
+    admit_with_source(c, runtime, scope, input, limits, None).await
+}
+pub(super) async fn admit_with_source(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: RecurringHttpItem,
+    limits: RecurringAdmissionLimits,
+    source: Option<SourceRepresentationRef>,
 ) -> Result<RecurringItemAdmission, AcquisitionError> {
     let policy = policy(c, scope, input.cycle).await?;
     let id = policy.interest.interest.id;
@@ -194,6 +206,7 @@ pub(super) async fn admit(
         item: input.item,
         identity: input.identity,
         observation,
+        source,
     };
     let saved = super::super::admit_owned_item(
         c,

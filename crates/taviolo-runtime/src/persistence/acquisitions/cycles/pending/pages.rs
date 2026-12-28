@@ -163,21 +163,18 @@ pub(super) async fn head(
         None => Ok(None),
     }
 }
-pub(super) async fn record(
+pub(super) async fn preflight_record(
     c: &mut SqliteConnection,
     scope: Scope,
-    input: RecurringPageInput,
-) -> Result<RecurringPageSaved, AcquisitionError> {
-    validate(&input)?;
-    let policy = policy(c, scope, input.cycle).await?;
+    input: &RecurringPageInput,
+) -> Result<Option<RecurringPageRecord>, AcquisitionError> {
+    validate(input)?;
+    policy(c, scope, input.cycle).await?;
     let next = input.expected_previous as i64 + 1;
     let reference = base::reference(input.cycle, next)?;
     if let Some(page) = inspect(c, scope, reference).await? {
-        return if same(&page, &input) {
-            Ok(RecurringPageSaved {
-                page,
-                replayed: true,
-            })
+        return if same(&page, input) {
+            Ok(Some(page))
         } else {
             Err(AcquisitionError::DiscoveryPageConflict)
         };
@@ -218,6 +215,23 @@ pub(super) async fn record(
     if reused {
         return Err(AcquisitionError::DiscoveryPageConflict);
     }
+    Ok(None)
+}
+pub(super) async fn record(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    input: RecurringPageInput,
+) -> Result<RecurringPageSaved, AcquisitionError> {
+    if let Some(page) = preflight_record(c, scope, &input).await? {
+        return Ok(RecurringPageSaved {
+            page,
+            replayed: true,
+        });
+    }
+    let policy = policy(c, scope, input.cycle).await?;
+    let next = input.expected_previous as i64 + 1;
+    let reference = base::reference(input.cycle, next)?;
+    let position = base::head_position(c, scope, input.cycle).await?;
     if position.is_none() {
         let inserted = sqlx::query("INSERT INTO discovery_page_heads(cycle_id) VALUES(?)")
             .bind(input.cycle.get() as i64)

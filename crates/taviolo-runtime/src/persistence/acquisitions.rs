@@ -23,7 +23,11 @@ pub use cycles::{
     RecurringCyclePurpose, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
     RecurringObservationRef, RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput,
     RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
-    RecurringPendingPage,
+    RecurringPendingPage, RecurringSourceHttpItem, RecurringSourceItemAdmission,
+    RecurringSourcePageInput, RecurringSourcePageRecord, RecurringSourcePageSaved,
+    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
+    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
+    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
 mod key_file;
 mod selection;
@@ -245,6 +249,9 @@ pub struct AcquisitionQueuePage {
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
+    InvalidSourceMaterial,
+    SourceMaterialInterface,
+    SourceRepresentationStale,
     InvalidSource,
     RecurringCandidateUnavailable,
     RecurringPolicyNotFound,
@@ -282,6 +289,9 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidSourceMaterial => "invalid bounded source material",
+            Self::SourceRepresentationStale => "source representation is no longer current",
+            Self::SourceMaterialInterface => "cycle requires complete source-material interface",
             Self::InvalidSource => "invalid acquisition source",
             Self::RecurringCandidateUnavailable => {
                 "no eligible uncharged canonical candidate is available"

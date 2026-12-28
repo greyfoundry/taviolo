@@ -6,7 +6,11 @@ pub use pending::{
     RecurringAdmissionLimits, RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission,
     RecurringItemCharge, RecurringObservationRef, RecurringPageCandidate, RecurringPageInput,
     RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord, RecurringPageSaved,
-    RecurringPendingCursor, RecurringPendingPage,
+    RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
+    RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
+    RecurringSourcePageSaved, ResolvedSourceDocument, ResolvedSourceRepresentation,
+    SourceAdapterTag, SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
+    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
 mod recurring_policy;
 pub use recurring_policy::{

@@ -1,5 +1,13 @@
 //! Compound source observations and logical pending/admission through one owner.
 mod admission;
+mod material;
+pub use material::{
+    RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
+    RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedSourceDocument,
+    ResolvedSourceRepresentation, SourceAdapterTag, SourceItemMaterialInput,
+    SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
+    SourceRepresentationInput, SourceRepresentationRef,
+};
 mod pages;
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome,
@@ -131,6 +139,7 @@ pub struct RecurringItemAdmission {
     pub replayed: bool,
 }
 pub(in crate::persistence) enum PendingOperation {
+    Source(material::SourceOperation),
     Record {
         scope: Scope,
         input: RecurringPageInput,
@@ -163,6 +172,7 @@ pub(in crate::persistence) enum PendingOperation {
 impl PendingOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
+            Self::Source(op) => op.scope(),
             Self::Record { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Head { scope, .. }
@@ -173,6 +183,7 @@ impl PendingOperation {
     }
 }
 pub(in crate::persistence) enum PendingOutcome {
+    Source(material::SourceOutcome),
     Saved(Box<RecurringPageSaved>),
     Page(Option<Box<RecurringPageRecord>>),
     Pending(Box<RecurringPendingPage>),
@@ -461,9 +472,15 @@ pub(super) async fn apply(
     op: PendingOperation,
 ) -> Result<PendingOutcome, AcquisitionError> {
     match op {
-        PendingOperation::Record { scope, input } => pages::record(c, scope, input)
+        PendingOperation::Source(op) => material::apply(c, runtime, op)
             .await
-            .map(|v| PendingOutcome::Saved(Box::new(v))),
+            .map(PendingOutcome::Source),
+        PendingOperation::Record { scope, input } => {
+            material::require_plain(c, scope, input.cycle).await?;
+            pages::record(c, scope, input)
+                .await
+                .map(|v| PendingOutcome::Saved(Box::new(v)))
+        }
         PendingOperation::Inspect { scope, reference } => pages::inspect(c, scope, reference)
             .await
             .map(|v| PendingOutcome::Page(v.map(Box::new))),
@@ -492,9 +509,12 @@ pub(super) async fn apply(
             scope,
             input,
             limits,
-        } => admission::admit(c, runtime, scope, *input, limits)
-            .await
-            .map(PendingOutcome::Admitted),
+        } => {
+            material::require_plain(c, scope, input.cycle).await?;
+            admission::admit(c, runtime, scope, *input, limits)
+                .await
+                .map(PendingOutcome::Admitted)
+        }
     }
 }
 
@@ -504,6 +524,7 @@ pub(super) struct CanonicalChargeInput {
     pub(super) item: ContentItemId,
     pub(super) identity: SourceItemIdentityId,
     pub(super) observation: i64,
+    pub(super) source: Option<SourceRepresentationRef>,
 }
 pub(super) async fn insert_charge(
     c: &mut SqliteConnection,
@@ -512,6 +533,7 @@ pub(super) async fn insert_charge(
     ordinal: NonZeroU32,
     job: AcquisitionId,
 ) -> Result<(), AcquisitionError> {
+    material::insert_charge(c, input, cycle, job).await?;
     admission::insert(c, input, cycle, ordinal, job).await
 }
 
