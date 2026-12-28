@@ -7,6 +7,7 @@ mod content;
 mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_cycles;
+mod discovery_pages;
 mod discovery_sources;
 
 use std::ffi::{OsStr, OsString};
@@ -49,6 +50,10 @@ const USAGE: &str = "usage:
   taviolo inspect-discovery-source-alias --config <path> --principal <id> --library <id> --alias <id> --revision <n>
   taviolo bind-discovery-cycle-source --config <path> --principal <id> --library <id> --cycle <id> --source <id> [--alias <id> --alias-revision <n>]
   taviolo inspect-discovery-cycle-source --config <path> --principal <id> --library <id> --cycle <id>
+  taviolo record-discovery-page --config <path> --principal <id> --library <id> --cycle <id> --expected-previous <n> --observed-at <UTC-seconds> --end <more-or-exhausted>
+  record-discovery-page reads bounded page observations from piped stdin only
+  taviolo inspect-discovery-page --config <path> --principal <id> --library <id> --cycle <id> --sequence <n>
+  taviolo inspect-discovery-page-head --config <path> --principal <id> --library <id> --cycle <id>
   taviolo revise-behavior-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <inherit-or-n> [--parent-profile <key> --parent-revision <n>]
   taviolo explain-behavior-profile --config <path> --library <id> --profile-key <key> --revision <n> [--parallelism <n>]
   taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
@@ -198,6 +203,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| discovery_pages::recognizes(command))
+    {
+        let input = io::stdin();
+        return discovery_pages::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| discovery_cycle_sources::recognizes(command))

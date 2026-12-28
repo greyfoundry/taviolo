@@ -18,3 +18,5 @@ Typed SDK operations own target scope, current grants, CAS and immutable history
 operator consumers add no alias policy, implicit registration or effect routing.
 
 `discovery_cycle_sources.rs` exposes immutable cycle-source binding and inspection through the same owner and current SDK grants. Its typed input carries an existing source and optional exact historical alias reference, never a name to resolve. Metadata replay preserves original binding after later work or alias changes, without opening a key or changing admission/interval state. Both CLI consumers read no stdin.
+
+`discovery_pages.rs` composes the existing record/history/head SDK and carries exact noncredential observations in a typed private DTO. Its strict 65536-byte/256-unique-item parser uses the private parameterized document loader; source/alias callers keep their 8192-byte adapter and extra-byte sentinel. Metadata operations read no stdin. Current original admission joins remain distinct from immutable eligibility observations; output contains only safe local metadata after close. No page/item keys, provider tokens, source addresses, new queue or effect authority are added.

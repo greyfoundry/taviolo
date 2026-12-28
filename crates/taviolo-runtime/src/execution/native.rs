@@ -1,6 +1,7 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
 mod discovery_aliases;
 mod discovery_cycle_sources;
+mod discovery_pages;
 mod discovery_sources;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
@@ -28,6 +29,10 @@ pub use discovery_aliases::{
     revise_discovery_source_alias,
 };
 pub use discovery_cycle_sources::{bind_discovery_cycle_source, inspect_discovery_cycle_source};
+pub use discovery_pages::{
+    DiscoveryPageObservationInput, inspect_discovery_page, inspect_discovery_page_head,
+    record_discovery_page,
+};
 pub use discovery_sources::{
     DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,
     register_discovery_source,
@@ -150,12 +155,18 @@ impl HttpFetchSettings {
 fn read_operator_document<T: serde::de::DeserializeOwned>(
     reader: impl Read,
 ) -> Result<T, NativeContentError> {
+    read_bounded_operator_document::<T, 8192>(reader)
+}
+
+fn read_bounded_operator_document<T: serde::de::DeserializeOwned, const LIMIT: usize>(
+    reader: impl Read,
+) -> Result<T, NativeContentError> {
     let mut bytes = Vec::new();
     reader
-        .take(8193)
+        .take((LIMIT + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| NativeContentError::InvalidInput)?;
-    if bytes.len() > 8192 {
+    if bytes.len() > LIMIT {
         return Err(NativeContentError::InvalidInput);
     }
     serde_json::from_slice(&bytes).map_err(|_| NativeContentError::InvalidInput)
