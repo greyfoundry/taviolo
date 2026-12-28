@@ -8,7 +8,7 @@ Restoration validates and preserves the recorded count and closure. Exhaustion/c
 
 Receipts are internal charge metadata, not logical-item identity, authentication, job receipts or effect permission. Runtime must bind each exact item/input to the original receipt, validate current grants/limits and commit the item/job/budget transition atomically through the existing owner. This module contains no deduplication registry, IO, timer, source adapter or scheduler. Snapshot roundtrips here prove pure state preservation, not database restart or concurrent transaction behavior.
 
-The runtime now persists scoped cycles and item/job charges with this rule through its single owned HTTP admission transaction. Discovery history/cursors, interval/calendar/catch-up and first backfill, source identity, filtering, typed profile snapshots and automatic recurring acquisition remain integration work. Discovery is not acquisition completion.
+The runtime persists scoped cycles and item/job charges with this rule through its single owned HTTP admission transaction. Its trusted SDK also persists exact anchored interval revisions/occurrences, stable provider identities with separate alias history, and immutable cycle-source provenance selected before admission. Discovery pages/history/cursors, calendar rules, first backfill, filtering, effective profile adoption and automatic recurring acquisition remain integration work. Discovery is not acquisition completion.
 
 ## Anchored interval planning
 
