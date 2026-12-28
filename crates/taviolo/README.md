@@ -146,7 +146,7 @@ Register/find require piped input reaching EOF and refuse terminal input. The co
 
 Registration repeats the exact principal/library/namespace/identifier tuple to recover its original local source ID; different scopes or namespaces remain distinct. Lookup reports `found false` without creating a record. Inspection of an unknown/foreign handle returns the fixed unavailable error and never reads stdin, including an open pipe. All calls recheck the current download grant, respect exclusive store ownership, require already prepared schema18 and return metadata only after acknowledged native closure. They need no acquisition key and start no source or job.
 
-Output shows safe local source/scope IDs and, for registration, replay status; identity values and paths are omitted. A partial/failed output can follow commit: discard it and repeat the identical registration input, rather than inventing another identity. Syntax and scalar-range checks precede configuration and input reads; document validation precedes configuration/store access. Alias history also has the offline consumers below. Immutable cycle-source binding and page observations remain available through their native SDK operations; their operator consumers and automatic provider discovery remain subsequent work.
+Output shows safe local source/scope IDs and, for registration, replay status; identity values and paths are omitted. A partial/failed output can follow commit: discard it and repeat the identical registration input, rather than inventing another identity. Syntax and scalar-range checks precede configuration and input reads; document validation precedes configuration/store access. Alias history also has the offline consumers below. Immutable cycle-source binding also has offline consumers below; page operator consumers and automatic provider discovery remain subsequent work.
 
 Run `cargo test -p taviolo --test discovery_source_commands --locked --offline` and the source-input/native command unit tests. Owned fixtures cover restart/exact retry, held stdin, shared scopes, current grant changes, input bounds/private failures and recovery after partial output.
 
@@ -169,6 +169,23 @@ Resolve reports `found false` for an unknown name, while an explicitly unbound n
 Repeat the complete original expected revision/name/target/time after lost output, even after later heads. The original receipt may report `current false`; changed contents at that original predecessor conflict. A different current predecessor is a new edit, not recovery. Never automatically advance a stale expected revision. Reassignment/unbinding preserves stable source IDs, old observations and pinned cycle provenance; reading an alias is not later effect permission. Alias commands do not resolve a name again to retarget existing work, create missing sources or change charges.
 
 Run `cargo test -p taviolo --test discovery_alias_commands --locked --offline` and the alias input/CLI unit tests, retaining the stable-source command suite. Owned fixtures cover A-to-B-to-unbound history, exact historical selection/restart/replay, conflicts, shared scopes/current grants, strict private input, open stdin and partial-output recovery.
+
+## Cycle-source binding commands
+
+Pin one already registered stable source to an existing empty open cycle:
+
+```sh
+taviolo bind-discovery-cycle-source --config operator.json --principal 1 --library 1 --cycle 1 --source 1 --alias 1 --alias-revision 1
+taviolo inspect-discovery-cycle-source --config operator.json --principal 1 --library 1 --cycle 1
+```
+
+Use actual authorized local handles. Omit both alias options for explicit selection without alias provenance; otherwise provide both the exact alias handle and positive historical revision. Never substitute a current alias lookup after choosing a source. All handles/revisions use canonical positive decimal through 9223372036854775807 and are checked before configuration/store access. Both commands read no stdin, including terminal input and an open pipe, and print only safe local cycle/source/alias/revision/binding-time metadata after acknowledged native closure.
+
+First binding requires the existing scoped source, matching optional historical alias target/namespace, and an empty open cycle. It refuses retroactive attribution to admitted or closed work. An empty interval-created cycle can be bound without changing its original occurrence, schedule position or cycle limit. Unknown/unbound inspection reports `found false` without creating a binding. These local operator consumers reuse the existing SDK, current grants, prepared schema18 and exclusive native owner; they open no acquisition key and start no network or work.
+
+Binding is immutable. Repeat the identical cycle/source/optional-alias tuple after partial or lost output to recover the original binding and binding time. Identical replay remains valid after admission, cancellation, closure, alias reassignment or unbinding; changed source/provenance conflicts. Every read and replay rechecks current grants. A binding is not effect permission, provider continuation, a profile snapshot, a job or completion receipt. It never retargets queued work, refunds charges or resolves an alias again at effect time.
+
+Run `cargo test -p taviolo --test discovery_cycle_source_commands --locked --offline` and the cycle-source CLI unit tests, retaining source/alias/cycle and runtime SDK suites. Owned fixtures cover exact historical selection, held stdin, changed provenance, retroactive refusal, scope/current grants, original admission charges, interval occurrence preservation and replay after partial output with native root release.
 
 ## Local password administration
 

@@ -1,5 +1,6 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
 mod discovery_aliases;
+mod discovery_cycle_sources;
 mod discovery_sources;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
@@ -26,6 +27,7 @@ pub use discovery_aliases::{
     DiscoverySourceAliasNameInput, inspect_discovery_source_alias, resolve_discovery_source_alias,
     revise_discovery_source_alias,
 };
+pub use discovery_cycle_sources::{bind_discovery_cycle_source, inspect_discovery_cycle_source};
 pub use discovery_sources::{
     DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,
     register_discovery_source,
