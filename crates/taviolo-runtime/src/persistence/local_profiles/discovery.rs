@@ -195,6 +195,87 @@ fn catch_up(raw: i64) -> Result<IntervalCatchUp, ProfileStoreError> {
         _ => Err(ProfileStoreError::Integrity),
     }
 }
+/// One storage codec shared by named and recurring-interest discovery preferences.
+pub(in crate::persistence) type StoredDiscoveryPatch = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+pub(in crate::persistence) fn decode_patch(
+    fields: StoredDiscoveryPatch,
+) -> Result<DiscoveryPatch, ProfileStoreError> {
+    let (seconds, catch, recurring, kind, admission, selection, order) = fields;
+    let cadence = match (seconds, catch) {
+        (None, None) => None,
+        (Some(s), Some(c)) => Some(DiscoveryCadence {
+            interval_seconds: positive(s)?,
+            catch_up: catch_up(c)?,
+        }),
+        _ => return Err(ProfileStoreError::Integrity),
+    };
+    let initial_backfill = match (kind, admission, selection) {
+        (None, None, None) => None,
+        (Some(0), None, None) => Some(InitialBackfill::Disabled),
+        (Some(1), Some(a), None) => Some(InitialBackfill::AllDiscovered {
+            admission_limit: positive(a)?,
+        }),
+        (Some(2), Some(a), Some(s)) => Some(InitialBackfill::MostRecentObserved {
+            selection_limit: positive(s)?,
+            admission_limit: positive(a)?,
+        }),
+        _ => return Err(ProfileStoreError::Integrity),
+    };
+    let order = match order {
+        None => None,
+        Some(0) => Some(CandidateOrder::OldestObserved),
+        Some(1) => Some(CandidateOrder::NewestObserved),
+        _ => return Err(ProfileStoreError::Integrity),
+    };
+    Ok(DiscoveryPatch {
+        cadence,
+        recurring_item_limit: recurring.map(positive).transpose()?,
+        initial_backfill,
+        order,
+    })
+}
+pub(in crate::persistence) fn encode_patch(discovery: DiscoveryPatch) -> StoredDiscoveryPatch {
+    let (backfill, admission, selection) = match discovery.initial_backfill {
+        None => (None, None, None),
+        Some(InitialBackfill::Disabled) => (Some(0_i64), None, None),
+        Some(InitialBackfill::AllDiscovered { admission_limit }) => {
+            (Some(1), Some(i64::from(admission_limit.get())), None)
+        }
+        Some(InitialBackfill::MostRecentObserved {
+            selection_limit,
+            admission_limit,
+        }) => (
+            Some(2),
+            Some(i64::from(admission_limit.get())),
+            Some(i64::from(selection_limit.get())),
+        ),
+    };
+    (
+        discovery
+            .cadence
+            .map(|p| i64::from(p.interval_seconds.get())),
+        discovery.cadence.map(|p| match p.catch_up {
+            IntervalCatchUp::All => 0_i64,
+            IntervalCatchUp::Latest => 1,
+        }),
+        discovery.recurring_item_limit.map(|n| i64::from(n.get())),
+        backfill,
+        admission,
+        selection,
+        discovery.order.map(|o| match o {
+            CandidateOrder::OldestObserved => 0_i64,
+            CandidateOrder::NewestObserved => 1,
+        }),
+    )
+}
 type StoredFields = (
     Option<i64>,
     Option<i64>,
@@ -249,32 +330,7 @@ fn decode(
     if !parent_bounded {
         return Err(ProfileStoreError::Integrity);
     }
-    let cadence = match (seconds, catch) {
-        (None, None) => None,
-        (Some(s), Some(c)) => Some(DiscoveryCadence {
-            interval_seconds: positive(s)?,
-            catch_up: catch_up(c)?,
-        }),
-        _ => return Err(ProfileStoreError::Integrity),
-    };
-    let initial_backfill = match (kind, admission, selection) {
-        (None, None, None) => None,
-        (Some(0), None, None) => Some(InitialBackfill::Disabled),
-        (Some(1), Some(a), None) => Some(InitialBackfill::AllDiscovered {
-            admission_limit: positive(a)?,
-        }),
-        (Some(2), Some(a), Some(s)) => Some(InitialBackfill::MostRecentObserved {
-            selection_limit: positive(s)?,
-            admission_limit: positive(a)?,
-        }),
-        _ => return Err(ProfileStoreError::Integrity),
-    };
-    let order = match order {
-        None => None,
-        Some(0) => Some(CandidateOrder::OldestObserved),
-        Some(1) => Some(CandidateOrder::NewestObserved),
-        _ => return Err(ProfileStoreError::Integrity),
-    };
+    let discovery = decode_patch((seconds, catch, recurring, kind, admission, selection, order))?;
     let parent = match (parent_key, parent_revision) {
         (None, None) => None,
         (Some(key), Some(revision)) if revision > 0 => Some(ProfileParent {
@@ -288,12 +344,7 @@ fn decode(
         revision: requested as u64,
         parallelism: parallelism.map(behavior::scalar).transpose()?,
         parent,
-        discovery: DiscoveryPatch {
-            cadence,
-            recurring_item_limit: recurring.map(positive).transpose()?,
-            initial_backfill,
-            order,
-        },
+        discovery,
     })
 }
 
@@ -424,6 +475,28 @@ fn explain(
         lineage,
     })
 }
+/// Checks the exact complete bounded ancestry without applying current bounds to desired intent.
+pub(in crate::persistence) async fn validate_reference_on_connection(
+    c: &mut SqliteConnection,
+    library: i64,
+    key: &ProfileKey,
+    requested: i64,
+) -> Result<(), ProfileStoreError> {
+    let snapshot = read(c, library, key, requested)
+        .await?
+        .ok_or(ProfileStoreError::NotFound)?;
+    let loaded = ancestry(c, library, key, snapshot).await?;
+    behavior::explain(
+        &parallelism_projection(&loaded),
+        ProfileResolutionContext {
+            default_parallelism: 1,
+            group_parallelism: None,
+            operation_parallelism: None,
+            operator_ceiling: u16::MAX,
+        },
+    )?;
+    Ok(())
+}
 /// Connection-scoped resolution for callers already holding the existing owner
 /// and transaction. It never reacquires a root, starts a transaction or grants effects.
 pub(in crate::persistence) async fn explain_on_connection(
@@ -516,26 +589,11 @@ async fn revise(
             operator_ceiling: u16::MAX,
         },
     )?;
-    let (backfill, admission, selection) = match input.discovery.initial_backfill {
-        None => (None, None, None),
-        Some(InitialBackfill::Disabled) => (Some(0_i64), None, None),
-        Some(InitialBackfill::AllDiscovered { admission_limit }) => {
-            (Some(1), Some(i64::from(admission_limit.get())), None)
-        }
-        Some(InitialBackfill::MostRecentObserved {
-            selection_limit,
-            admission_limit,
-        }) => (
-            Some(2),
-            Some(i64::from(admission_limit.get())),
-            Some(i64::from(selection_limit.get())),
-        ),
-    };
+    let (seconds, catch, recurring, backfill, admission, selection, order) =
+        encode_patch(input.discovery);
     let inserted=sqlx::query("INSERT INTO profile_revisions_v3(library_id,profile_key,revision,parallelism,poll_seconds,poll_catch_up,recurring_item_limit,backfill_kind,backfill_admission_limit,backfill_selection_limit,candidate_order,parent_key,parent_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(library).bind(&key.0).bind(target).bind(input.parallelism.map(|n|i64::from(n.get())))
-        .bind(input.discovery.cadence.map(|p|i64::from(p.interval_seconds.get()))).bind(input.discovery.cadence.map(|p|match p.catch_up {IntervalCatchUp::All=>0_i64,IntervalCatchUp::Latest=>1}))
-        .bind(input.discovery.recurring_item_limit.map(|n|i64::from(n.get()))).bind(backfill).bind(admission).bind(selection)
-        .bind(input.discovery.order.map(|o|match o {CandidateOrder::OldestObserved=>0_i64,CandidateOrder::NewestObserved=>1}))
+        .bind(seconds).bind(catch).bind(recurring).bind(backfill).bind(admission).bind(selection).bind(order)
         .bind(input.parent.as_ref().map(|p|p.key.0.as_str())).bind(input.parent.as_ref().map(|p|p.revision as i64)).execute(&mut *c).await?;
     if inserted.rows_affected() != 1 {
         return Err(ProfileStoreError::Integrity);

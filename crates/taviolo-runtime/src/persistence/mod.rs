@@ -8,6 +8,7 @@ mod local_credentials;
 pub mod local_profiles;
 mod local_sessions;
 mod migrations;
+pub mod recurring_interests;
 mod sqlite;
 pub mod store;
 

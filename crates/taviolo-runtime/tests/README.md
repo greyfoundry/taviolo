@@ -200,3 +200,15 @@ cargo test -p taviolo-runtime --lib persistence::migrations::catalogue_upgrade -
 Eight ordinary integration cases cover shared channel/playlist canonical identity with separate provenance, lookup without invented observation, exact case/Unicode/account/scope separation, bounded typed identifiers, current grants, independent logical-item/provider-row IDs, native binding/immutability/retention constraints, failed/ignored statement rollback, uncertain deferred commit and original receipt recovery after an owned process kill and later registrations. The ignored child is invoked by its ordinary parent with a 20-second deadline, bounded stdout/stderr and kill/reap cleanup.
 
 Adjacent unit cases compose registration inside an already-held transaction and roll back all three entities, abandon an admitted request before execution and recover its original commit, and upgrade a genuine19 native/profile/source/page/charge fixture through failure, successful preparation, idempotence and old-manifest refusal. Catalogue operations do not create jobs or an acquisition key. These tests do not certify power-loss durability, remote authentication, provider discovery completeness or recurring-interest adoption.
+
+## Durable recurring interests
+
+```sh
+cargo test -p taviolo-runtime --test recurring_interests --locked --offline
+cargo test -p taviolo-runtime --lib interest --locked --offline
+cargo test -p taviolo-runtime --lib persistence::migrations::interest_upgrade --locked --offline
+```
+
+Eight ordinary integration cases cover independent interests on one source, exact complete desired-body conflicts and historical replay, immutable source selection, scope/key/profile separation, stored subscription overrides and current default/group/operation precedence, fresh independent bounds, administrative intent, native constraints, failed/ignored writes and sequence rollback, uncertain commits, and original receipts after an owned process kill and later profile/interest heads. The ignored child is executed by its normal parent with a 20-second deadline, bounded output and kill/reap cleanup.
+
+Five adjacent unit cases cover strict native decoding, explicit disabled versus omitted discovery intent, caller-held transaction and exact profile explanation without implicit commit, an admitted dropped reply, and genuine20 upgrade preservation of native/profile/source/page/charge/catalogue state and original files/sequences. Historical format19/20 assertions remain explicit before current preparation for public consumers. Retained profile, catalogue, ownership, CLI and migration suites still run through their ordinary entry points. No second profile resolver, timer, acquisition or pending-item implementation is certified by these metadata tests.

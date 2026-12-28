@@ -29,6 +29,9 @@ pub use discovery::{
 pub struct ProfileKey(String);
 
 impl ProfileKey {
+    pub(in crate::persistence) fn storage_name(&self) -> &str {
+        &self.0
+    }
     /// Accepts 1-64 ASCII letters, digits, `.`, `_` and `-` without normalization.
     ///
     /// # Errors

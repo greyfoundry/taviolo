@@ -433,6 +433,11 @@ pub(super) fn start_store(
                             )?;
                             state
                         }
+                        Command::Interest(operation,reply)=> {
+                            let outcome=super::recurring_interests::apply(&mut connection,operation).await;
+                            let state=(outcome.is_err(),matches!(outcome,Err(super::recurring_interests::RecurringInterestError::OutcomeUnknown)));
+                            finish_store_request(lifecycle,|value|{let _=reply.send(value);},outcome)?;state
+                        }
                         Command::Catalogue(operation, reply) => {
                             let outcome = super::catalogue::apply(&mut connection, operation).await;
                             let state = (

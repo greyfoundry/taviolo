@@ -48,9 +48,15 @@ async fn prior_rows(c: &mut SqliteConnection, tables: &[String]) -> PriorRows {
     }
     result
 }
-#[test]
-fn v19_catalogue_upgrade_preserves_all_native_profile_source_page_charge_rows_files_and_sequences()
-{
+type V19CatalogueFixture = (
+    tempfile::TempDir,
+    serde_json::Value,
+    (i64, i64),
+    Vec<String>,
+    PriorRows,
+    profiles::DiscoveryProfileInput,
+);
+pub(super) fn v19_fixture() -> V19CatalogueFixture {
     let (root, fixture, _, _) = super::discovery_profiles::v18_fixture();
     let prior = embedded()[..19].to_vec();
     assert_eq!(
@@ -118,6 +124,13 @@ fn v19_catalogue_upgrade_preserves_all_native_profile_source_page_charge_rows_fi
         (scope, tables, before, desired)
     });
     drop(guard);
+    (root, fixture, scope, tables, before, desired)
+}
+#[test]
+fn v19_catalogue_upgrade_preserves_all_native_profile_source_page_charge_rows_files_and_sequences()
+{
+    let (root, fixture, scope, tables, before, desired) = v19_fixture();
+    let prior = embedded()[..19].to_vec();
     let observe = || {
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -173,14 +186,25 @@ fn v19_catalogue_upgrade_preserves_all_native_profile_source_page_charge_rows_fi
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 20);
+    assert_eq!(
+        prepare_with(root.path(), embedded()[..20].to_vec())
+            .unwrap()
+            .schema_version,
+        20
+    );
     assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 20);
+    assert_eq!(
+        prepare_with(root.path(), embedded()[..20].to_vec())
+            .unwrap()
+            .schema_version,
+        20
+    );
     assert_eq!(observe(), before);
     assert!(matches!(
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(20)))
     ));
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 21);
     let context = profiles::DiscoveryProfileContext {
         parallelism: profiles::ProfileResolutionContext {
             default_parallelism: 2,
