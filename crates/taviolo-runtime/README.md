@@ -87,3 +87,7 @@ Format23 adds immutable raw observations and selection/charge receipts, with nat
 ## Feed source observations
 
 The compiled [RSS2/Atom1 adapter](src/adapters/sources/feeds/README.md) accepts bounded supplied UTF-8 documents and preserves explicit provider IDs, publication states, enclosure choices and private source navigation. It resolves namespaces and inherited bases through pinned maintained libraries, refuses ambiguous/incomplete results and exposes missing/unsupported identities explicitly. It performs no request or admission. Durable source resolution/checkpoint and owned recurring orchestration remain subsequent integration work through the existing native HTTP/store owners.
+
+## Private HTTP retrieval locations
+
+The existing owned HTTP reader now transfers its final accepted response target once through `take_response_location` as a redacted private `SourceUri`. The supplied feed adapter can resolve relative enclosures/navigation against that actual final URI after redirects, including another explicitly allowed origin. Response/completion metadata remains URI-free and Copy; body, EOF, cancellation, stop/join and native acquisition authority retain their existing contracts. This adds no request loop, scheduler, checkpoint or automatic recurring service.

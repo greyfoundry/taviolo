@@ -1493,3 +1493,189 @@ fn current_grant_revocation_or_cancellation_stops_a_held_acquisition() {
         block_on(owner.shutdown()).unwrap();
     }
 }
+
+#[test]
+fn accepted_response_location_is_private_owned_and_available_once_without_consuming_body() {
+    let fixture = Fixture::new(|_| Reply::Raw(response(200, "", b"owned body")));
+    let network = source(&[(fixture.url(""), fixture.address)], 1);
+    let address = fixture.url("/direct?owned-private-location");
+    let mut read = network
+        .read(
+            SourceUri::from_owned(address.clone()).unwrap(),
+            NonZeroU64::new(64).unwrap(),
+        )
+        .unwrap();
+    let info = read.response();
+    let copied = info;
+    assert_eq!(read.response(), copied);
+    assert!(!format!("{read:?} {info:?}").contains("owned-private-location"));
+    let location = read.take_response_location().unwrap();
+    assert_eq!(location.expose_secret(), address);
+    assert_eq!(format!("{location:?}"), "SourceUri([REDACTED])");
+    assert!(read.take_response_location().is_none());
+    assert_eq!(read.response(), info);
+    let mut body = Vec::new();
+    while let Some(chunk) = read.next_chunk().unwrap() {
+        assert_eq!(chunk.offset(), body.len() as u64);
+        body.extend_from_slice(chunk.bytes());
+    }
+    let completed = read.finish().unwrap();
+    assert_eq!(completed.byte_length, 10);
+    assert_eq!(completed.status, info.status);
+    assert_eq!(completed.redirects, 0);
+    network.shutdown().unwrap();
+    fixture.close();
+    assert_eq!(body, b"owned body");
+    assert_eq!(location.expose_secret(), address);
+}
+
+#[test]
+fn redirected_feed_uses_final_retrieval_location_for_relative_enclosures_and_navigation() {
+    use taviolo_runtime::adapters::sources::feeds::{FeedLimits, parse_feed};
+    const FEED: &[u8] = br#"<feed xmlns="http://www.w3.org/2005/Atom"><link rel="next" href="?cursor=owned-next"/>
+      <entry><id>urn:owned:redirect-feed</id><link rel="enclosure" href="media/clip.bin"/></entry></feed>"#;
+    let fixture = Fixture::new(|request| {
+        if request.starts_with(b"GET /start?owned-initial ") {
+            Reply::Raw(response(302, "Location: /moved/bridge\r\n", b""))
+        } else if request.starts_with(b"GET /moved/bridge ") {
+            Reply::Raw(response(
+                307,
+                "Location: ../archive/feed.xml?owned-final\r\n",
+                b"",
+            ))
+        } else if request.starts_with(b"GET /archive/feed.xml?owned-final ") {
+            Reply::Raw(response(
+                200,
+                "Content-Type: application/atom+xml\r\n",
+                FEED,
+            ))
+        } else if request.starts_with(b"GET /archive/media/clip.bin ") {
+            Reply::Raw(response(200, "", b"owned representation bytes"))
+        } else {
+            Reply::Raw(response(404, "", b""))
+        }
+    });
+    let network = source(&[(fixture.url(""), fixture.address)], 1);
+    let mut read = network
+        .read(
+            SourceUri::from_owned(fixture.url("/start?owned-initial")).unwrap(),
+            NonZeroU64::new(4096).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(read.response().redirects, 2);
+    let location = read.take_response_location().unwrap();
+    assert_eq!(
+        location.expose_secret(),
+        fixture.url("/archive/feed.xml?owned-final")
+    );
+    let mut bytes = Vec::new();
+    while let Some(chunk) = read.next_chunk().unwrap() {
+        bytes.extend_from_slice(chunk.bytes());
+    }
+    assert_eq!(read.finish().unwrap().byte_length, FEED.len() as u64);
+    let page = parse_feed(
+        &bytes,
+        location.expose_secret(),
+        FeedLimits::new(4096, 1, 8, 256, 2).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        page.continuation().unwrap().expose_address(),
+        fixture.url("/archive/feed.xml?cursor=owned-next")
+    );
+    let (mut entries, _) = page.into_parts();
+    let uri = entries
+        .remove(0)
+        .into_representations()
+        .remove(0)
+        .into_address()
+        .into_source_uri()
+        .unwrap();
+    assert_eq!(uri.expose_secret(), fixture.url("/archive/media/clip.bin"));
+    let media = collect(&network, uri.expose_secret(), 64).unwrap();
+    assert_eq!(fixture.requests().len(), 4);
+    network.shutdown().unwrap();
+    fixture.close();
+    assert_eq!(bytes, FEED);
+    assert_eq!(media, b"owned representation bytes");
+}
+
+#[test]
+fn taking_response_location_does_not_complete_an_unread_body_or_remove_cancel_and_drop_ownership() {
+    for finish_mode in [0, 1, 2] {
+        let (_gate, held) = tokio::sync::watch::channel(false);
+        let fixture = Fixture::new(move |_| Reply::Hold {
+            prefix: b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nx".to_vec(),
+            suffix: b"yz!".to_vec(),
+            gate: held.clone(),
+        });
+        let network = source(&[(fixture.url(""), fixture.address)], 1);
+        let address = fixture.url("/held?owned-location");
+        let mut read = network
+            .read(
+                SourceUri::from_owned(address.clone()).unwrap(),
+                NonZeroU64::new(4).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(read.response().content_length, Some(4));
+        let location = read.take_response_location().unwrap();
+        assert_eq!(location.expose_secret(), address);
+        assert!(read.take_response_location().is_none());
+        match finish_mode {
+            0 => assert_eq!(read.finish(), Err(HttpError::Incomplete)),
+            1 => read.cancel().unwrap(),
+            _ => drop(read),
+        }
+        // The existing shutdown and fixture close acknowledge actual worker/socket joins.
+        network.shutdown().unwrap();
+        fixture.close();
+        assert_eq!(location.expose_secret(), address);
+    }
+}
+
+#[test]
+fn response_location_tracks_the_final_owned_origin_without_changing_uri_free_response_metadata() {
+    let final_fixture = Fixture::new(|_| Reply::Raw(response(200, "", b"owned final origin")));
+    let final_origin = format!(
+        "http://final-location.test:{}",
+        final_fixture.address.port()
+    );
+    let expected = format!("{final_origin}/archive/feed?owned-final-origin");
+    let redirect = expected.clone();
+    let initial_fixture =
+        Fixture::new(move |_| Reply::Raw(response(308, &format!("Location: {redirect}\r\n"), b"")));
+    let initial_origin = format!(
+        "http://initial-location.test:{}",
+        initial_fixture.address.port()
+    );
+    let network = source(
+        &[
+            (initial_origin.clone(), initial_fixture.address),
+            (final_origin, final_fixture.address),
+        ],
+        1,
+    );
+    let mut read = network
+        .read(
+            SourceUri::from_owned(format!("{initial_origin}/start?owned-original-origin")).unwrap(),
+            NonZeroU64::new(64).unwrap(),
+        )
+        .unwrap();
+    let before = read.response();
+    let location = read.take_response_location().unwrap();
+    assert_eq!(location.expose_secret(), expected);
+    assert_eq!(read.response(), before);
+    assert_eq!(before.redirects, 1);
+    assert!(!format!("{before:?} {read:?} {location:?}").contains("location.test"));
+    let mut bytes = Vec::new();
+    while let Some(chunk) = read.next_chunk().unwrap() {
+        bytes.extend_from_slice(chunk.bytes());
+    }
+    assert_eq!(read.finish().unwrap().byte_length, 18);
+    assert_eq!(initial_fixture.requests().len(), 1);
+    assert_eq!(final_fixture.requests().len(), 1);
+    network.shutdown().unwrap();
+    initial_fixture.close();
+    final_fixture.close();
+    assert_eq!(bytes, b"owned final origin");
+}
