@@ -5,6 +5,7 @@
 mod behavior_profiles;
 mod content;
 mod discovery_cycles;
+mod discovery_sources;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -37,6 +38,9 @@ const USAGE: &str = "usage:
   taviolo inspect-discovery-cycle --config <path> --principal <id> --library <id> --cycle <id>
   taviolo close-discovery-cycle --config <path> --principal <id> --library <id> --cycle <id>
   taviolo admit-cycle-http --config <path> --principal <id> --library <id> --cycle <id> --item-key <key> --request-key <key> --max-bytes <n> --max-attempts <n> --max-pending <n>
+  taviolo register-discovery-source|find-discovery-source --config <path> --principal <id> --library <id>
+  register-discovery-source and find-discovery-source read bounded identity JSON from piped stdin only
+  taviolo inspect-discovery-source --config <path> --principal <id> --library <id> --source <id>
   taviolo revise-behavior-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <inherit-or-n> [--parent-profile <key> --parent-revision <n>]
   taviolo explain-behavior-profile --config <path> --library <id> --profile-key <key> --revision <n> [--parallelism <n>]
   taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
@@ -186,6 +190,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| discovery_sources::recognizes(command))
+    {
+        let input = io::stdin();
+        return discovery_sources::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| discovery_cycles::recognizes(command))

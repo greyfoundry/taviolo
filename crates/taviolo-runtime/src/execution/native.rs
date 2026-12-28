@@ -1,4 +1,5 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
+mod discovery_sources;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
 };
@@ -19,6 +20,10 @@ use crate::{
         HttpAcquisitionError, HttpDns, HttpError, HttpLimits, HttpSourceOwner, HttpTrust,
         NetworkPolicy, PinnedOrigin,
     },
+};
+pub use discovery_sources::{
+    DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,
+    register_discovery_source,
 };
 use std::{
     fmt,
