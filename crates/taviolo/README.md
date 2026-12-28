@@ -146,9 +146,29 @@ Register/find require piped input reaching EOF and refuse terminal input. The co
 
 Registration repeats the exact principal/library/namespace/identifier tuple to recover its original local source ID; different scopes or namespaces remain distinct. Lookup reports `found false` without creating a record. Inspection of an unknown/foreign handle returns the fixed unavailable error and never reads stdin, including an open pipe. All calls recheck the current download grant, respect exclusive store ownership, require already prepared schema18 and return metadata only after acknowledged native closure. They need no acquisition key and start no source or job.
 
-Output shows safe local source/scope IDs and, for registration, replay status; identity values and paths are omitted. A partial/failed output can follow commit: discard it and repeat the identical registration input, rather than inventing another identity. Syntax and scalar-range checks precede configuration and input reads; document validation precedes configuration/store access. Alias history, immutable cycle-source binding and page observations remain available through their native SDK operations; their operator consumers and automatic provider discovery remain subsequent work.
+Output shows safe local source/scope IDs and, for registration, replay status; identity values and paths are omitted. A partial/failed output can follow commit: discard it and repeat the identical registration input, rather than inventing another identity. Syntax and scalar-range checks precede configuration and input reads; document validation precedes configuration/store access. Alias history also has the offline consumers below. Immutable cycle-source binding and page observations remain available through their native SDK operations; their operator consumers and automatic provider discovery remain subsequent work.
 
 Run `cargo test -p taviolo --test discovery_source_commands --locked --offline` and the source-input/native command unit tests. Owned fixtures cover restart/exact retry, held stdin, shared scopes, current grant changes, input bounds/private failures and recovery after partial output.
+
+## Discovery-source alias commands
+
+Alias operations reuse the existing immutable SDK history and native owner:
+
+```sh
+taviolo revise-discovery-source-alias --config operator.json --principal 1 --library 1 --expected-revision 0 --target-source 1 --observed-at 1700000000 < source-alias.json
+taviolo resolve-discovery-source-alias --config operator.json --principal 1 --library 1 < source-alias.json
+taviolo inspect-discovery-source-alias --config operator.json --principal 1 --library 1 --alias 1 --revision 1
+```
+
+Use actual authorized local handles and an explicit UTC observation time. `source-alias.json` contains exactly `namespace` and `alias`, for example `{"namespace":"example-account","alias":"example-channel"}`. Revise/resolve require piped input reaching EOF; inspection reads no stdin. The shared strict loader bounds the whole document to 8192 raw bytes. Namespace/alias use their existing exact SDK grammars, with no case folding or Unicode normalization, and unknown/duplicate fields are refused. Names stay out of arguments and output. The operator format remains local and prerelease.
+
+`--expected-revision 0` creates an alias observation. Subsequent edits require the exact inspected head; the upper expected value is 9223372036854775806. Targets must be an existing source in the same scope/namespace. Literal `--target-source none` records authoritative unbinding; it is never inferred from an absent lookup or temporary upstream failure. `--observed-at` accepts canonical nonnegative signed UTC seconds and is part of exact retry identity. Historical inspection requires a positive alias handle and revision through 9223372036854775807.
+
+Resolve reports `found false` for an unknown name, while an explicitly unbound name retains its real alias/revision with `target none`. Inspection reads the exact historical revision and reports whether it is the head observed now. Saved output also reports replay status. Output contains only safe local reference/target/time/current metadata; names, namespace and paths are omitted. Every read, edit and old receipt replay still requires current grants and acknowledged exclusive native closure. Metadata requires prepared schema18, no acquisition key and no network.
+
+Repeat the complete original expected revision/name/target/time after lost output, even after later heads. The original receipt may report `current false`; changed contents at that original predecessor conflict. A different current predecessor is a new edit, not recovery. Never automatically advance a stale expected revision. Reassignment/unbinding preserves stable source IDs, old observations and pinned cycle provenance; reading an alias is not later effect permission. Alias commands do not resolve a name again to retarget existing work, create missing sources or change charges.
+
+Run `cargo test -p taviolo --test discovery_alias_commands --locked --offline` and the alias input/CLI unit tests, retaining the stable-source command suite. Owned fixtures cover A-to-B-to-unbound history, exact historical selection/restart/replay, conflicts, shared scopes/current grants, strict private input, open stdin and partial-output recovery.
 
 ## Local password administration
 

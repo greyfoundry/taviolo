@@ -170,11 +170,23 @@ Use actual authorized local handles. Register/find read one strict piped UTF-8 J
 
 Run `cargo test -p taviolo --test discovery_source_commands --locked --offline` and the native source-input/CLI unit tests. They cover exact replay/restart, open stdin, unequal shared scope, current grants, strict input bounds, private errors and partial-output recovery.
 
+The alias operator commands consume the same SDK, with private names supplied through an operator-controlled stream:
+
+```sh
+cargo run --locked -p taviolo -- revise-discovery-source-alias --config operator.json --principal 1 --library 1 --expected-revision 0 --target-source 1 --observed-at 1700000000 < source-alias.json
+cargo run --locked -p taviolo -- resolve-discovery-source-alias --config operator.json --principal 1 --library 1 < source-alias.json
+cargo run --locked -p taviolo -- inspect-discovery-source-alias --config operator.json --principal 1 --library 1 --alias 1 --revision 1
+```
+
+Use actual authorized handles and observation time. Revise/resolve read exactly `namespace` and `alias`, such as `{"namespace":"example-account","alias":"example-channel"}`, through the shared strict 8192-byte loader and existing exact SDK bounds. Inspection reads no stdin. Expected revision starts at zero and must remain below signed maximum; exact inspection requires a positive revision. All canonical scalar/document checks precede configuration/store access. Literal `--target-source none` explicitly records unbinding, distinct from unknown `found false` lookup and never inferred from an upstream failure. The target must already belong to the same scope/namespace.
+
+Repeat the identical expected revision/name/target/UTC time after lost output to recover the original receipt after later heads. Changed contents at that original predecessor conflict; choosing another current predecessor is a new edit, not recovery. Output contains safe local alias/revision/target/time/current/replay observations after acknowledged native close, without private names or paths. An old receipt can be `current false`, and every read/edit/retry still checks the current grant. Reassignment/unbinding preserves old sources, history and pinned work; it neither authorizes later effects nor retargets execution. Metadata needs no acquisition key or network. Run `cargo test -p taviolo --test discovery_alias_commands --locked --offline` plus alias input/CLI and retained stable-source command tests.
+
 Alias reassignment appends history without changing either source ID. An explicit unbinding is distinct from an unknown name and must not be inferred from temporary upstream failure. Identical expected revision/target/UTC observation retries recover the original revision after later edits; changed bodies conflict. Page/history composition pins the stable source and any exact alias provenance through the immutable cycle-source binding, rather than re-resolving a mutable name at effect time.
 
 Namespace keys use the existing bounded ASCII grammar. Stable IDs and alias keys retain exact bounded UTF-8 bytes without case folding or Unicode normalization. Trusted adapters supply canonical noncredential metadata; the parser checks shape, not whether text is a credential. Debug output is redacted and the API has no address/authentication fields. Source metadata needs no acquisition key.
 
-Run `cargo test -p taviolo-runtime --test discovery_source_identities --locked --offline` and the migration unit suite. Fixtures cover concurrent edits, grant changes, ignored/failed/deferred writes, lost replies, native constraints and owned process recovery. Genuine15-to16 upgrade checks retain all prior rows, files, ledgers, sequences and committed interval history. Provider adapters/continuation, backfill, source wire resources, alias/cycle-source/page operator consumers and automatic dispatch remain integration work. See the [source identity contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/cycles/README.md#stable-sources-and-mutable-aliases).
+Run `cargo test -p taviolo-runtime --test discovery_source_identities --locked --offline` and the migration unit suite. Fixtures cover concurrent edits, grant changes, ignored/failed/deferred writes, lost replies, native constraints and owned process recovery. Genuine15-to16 upgrade checks retain all prior rows, files, ledgers, sequences and committed interval history. Provider adapters/continuation, backfill, source wire resources, cycle-source/page operator consumers and automatic dispatch remain integration work. See the [source identity contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/cycles/README.md#stable-sources-and-mutable-aliases).
 
 ### Immutable cycle source provenance
 
