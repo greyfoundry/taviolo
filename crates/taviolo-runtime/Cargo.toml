@@ -19,7 +19,7 @@ orion = { version = "=0.18.2", default-features = false, features = ["safe_api",
 sha2 = { version = "=0.11.3", default-features = false }
 tower-sessions-core = { version = "=0.15.0", default-features = false }
 async-trait = "=0.1.95"
-time = { version = "=0.3.55", default-features = false, features = ["std"] }
+time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 axum = { version = "=0.8.9", default-features = false, features = ["json"] }
 cookie = { version = "=0.18.4", default-features = false }
 governor = { version = "=0.10.4", default-features = false, features = ["std"] }
@@ -34,6 +34,8 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["std
 hickory-resolver = { version = "=0.26.4", default-features = false, features = ["tokio", "system-config"] }
 webpki-roots = { version = "=1.0.12", default-features = false }
 httpdate = { version = "=1.0.4", default-features = false }
+
+quick-xml = { version = "=0.43.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.192"

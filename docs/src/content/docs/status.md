@@ -83,3 +83,9 @@ A feature is complete only when its advertised behaviour is implemented and veri
 Only `main` development documentation exists. There are no archived release versions or stable API references to select. See [versions and compatibility](/taviolo/documentation/versioning).
 
 The source is [greyfoundry/taviolo](https://github.com/greyfoundry/taviolo). Deployed builds include their source revision in page metadata; edit links target the current development source.
+
+## Bounded feed source observations
+
+The native runtime now decodes bounded supplied UTF-8 RSS2.0 and Atom1 documents through a compiled source adapter. Explicit GUIDs/IDs retain exact decoded identity; missing/unsupported identities remain visible without title/link/hash fallback. Publication remains separately known, unrecognized or missing. Namespace/base resolution, multiple enclosure choices and private source navigation use pinned maintained libraries with explicit input/output limits and fixed diagnostics.
+
+This adapter performs no network request or admission and does not claim provider completeness, source exhaustion, full standards validation or automatic recurrence. Durable representation resolution/checkpoint and owned recurring dispatch remain the next source integration dependencies, using the existing HTTP/store authority. Database23, historical migrations, native fixtures and the public API/CLI behavior are unchanged.
