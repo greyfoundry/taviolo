@@ -1,6 +1,13 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod intervals;
+mod pending;
+pub use pending::{
+    RecurringAdmissionLimits, RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission,
+    RecurringItemCharge, RecurringObservationRef, RecurringPageCandidate, RecurringPageInput,
+    RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord, RecurringPageSaved,
+    RecurringPendingCursor, RecurringPendingPage,
+};
 mod recurring_policy;
 pub use recurring_policy::{
     RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
@@ -144,6 +151,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
     Source(sources::SourceOperation),
@@ -168,6 +176,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
     Source(sources::SourceOutcome),
@@ -353,6 +362,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
         CycleOperation::Source(operation) => operation.scope(),
@@ -364,6 +374,9 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
+        CycleOperation::Pending(operation) => pending::apply(c, runtime, operation)
+            .await
+            .map(CycleOutcome::Pending),
         CycleOperation::Recurring(operation) => recurring_policy::apply(c, operation)
             .await
             .map(CycleOutcome::Recurring),
@@ -411,6 +424,16 @@ async fn admit(
     max_pending: NonZeroU32,
 ) -> Result<DiscoveryItemAdmission, AcquisitionError> {
     recurring_policy::require_manual_cycle(c, scope, item.cycle).await?;
+    admit_owned_item(c, runtime, scope, item, max_pending, None).await
+}
+async fn admit_owned_item(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    item: DiscoveryHttpItem,
+    max_pending: NonZeroU32,
+    canonical: Option<pending::CanonicalChargeInput>,
+) -> Result<DiscoveryItemAdmission, AcquisitionError> {
     let DiscoveryHttpItem {
         cycle: id,
         item_key,
@@ -477,6 +500,9 @@ async fn admit(
     .await?;
     if admitted.replayed {
         return Err(AcquisitionError::CycleConflict);
+    }
+    if let Some(input) = canonical {
+        pending::insert_charge(c, input, id, receipt.ordinal, admitted.record.id).await?;
     }
     let inserted = sqlx::query(
         "INSERT INTO discovery_cycle_items(cycle_id,item_key,ordinal,job_id) VALUES(?,?,?,?)",

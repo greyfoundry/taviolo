@@ -18,8 +18,12 @@ pub use cycles::{
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
     DiscoverySourceRegistered, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
     IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
-    IntervalScheduleRef, IntervalScheduleSaved, RecurringCyclePolicyInput,
-    RecurringCyclePolicySaved, RecurringCyclePolicySnapshot, RecurringCyclePurpose,
+    IntervalScheduleRef, IntervalScheduleSaved, RecurringAdmissionLimits, RecurringCandidateRecord,
+    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePurpose, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
+    RecurringObservationRef, RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput,
+    RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
+    RecurringPendingPage,
 };
 mod key_file;
 mod selection;
@@ -242,6 +246,7 @@ pub struct AcquisitionQueuePage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
     InvalidSource,
+    RecurringCandidateUnavailable,
     RecurringPolicyNotFound,
     RecurringPolicyConflict,
     RecurringInterestDisabled,
@@ -278,6 +283,9 @@ impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidSource => "invalid acquisition source",
+            Self::RecurringCandidateUnavailable => {
+                "no eligible uncharged canonical candidate is available"
+            }
             Self::RecurringPolicyNotFound => "recurring cycle interest or policy is unavailable",
             Self::RecurringPolicyConflict => {
                 "recurring cycle policy conflicts with its original input"
@@ -990,6 +998,157 @@ async fn admit_owned(
         },
         replayed: false,
     })
+}
+
+#[cfg(test)]
+pub(super) struct RecurringPendingFixture {
+    pub root: tempfile::TempDir,
+    pub scope: super::local_authority::ProvisionedScope,
+    pub policy: RecurringCyclePolicyInput,
+    pub page: RecurringPageInput,
+}
+#[cfg(test)]
+pub(super) fn recurring_pending_fixture() -> RecurringPendingFixture {
+    use super::{
+        local_authority::{ProvisioningKey, provision_local_scope},
+        local_profiles::{ProfileKey, ProfileParent, ProfileResolutionContext},
+        recurring_interests::{
+            RecurringInterestContext, RecurringInterestInput, RecurringInterestKey,
+        },
+        store::StoreOwner,
+    };
+    use std::num::NonZeroU16;
+    use taviolo_core::{
+        policy::discovery::{
+            CandidateOrder, DiscoveryBounds, DiscoveryCadence, DiscoveryPatch, DiscoveryPolicy,
+            InitialBackfill,
+        },
+        subscriptions::intervals::IntervalCatchUp,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let scope = provision_local_scope(
+        root.path(),
+        &ProvisioningKey::parse("pending-unit-fixture").unwrap(),
+    )
+    .unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    let (policy, page) = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let c = owner.client();
+            c.grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                .await
+                .unwrap();
+            let profile = ProfileParent {
+                key: ProfileKey::parse("pending-unit-profile").unwrap(),
+                revision: 1,
+            };
+            c.revise_local_profile(scope.library, &profile.key, 0, 2)
+                .await
+                .unwrap();
+            let source = c
+                .register_discovery_source(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &DiscoverySourceNamespace::parse("pending-unit-account").unwrap(),
+                    &DiscoverySourceIdentifier::parse("pending-unit-source").unwrap(),
+                )
+                .await
+                .unwrap()
+                .source
+                .id;
+            let interest = c
+                .revise_recurring_interest(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &RecurringInterestKey::parse("pending-unit-interest").unwrap(),
+                    0,
+                    &RecurringInterestInput {
+                        source,
+                        profile,
+                        enabled: true,
+                        discovery: DiscoveryPatch {
+                            recurring_item_limit: NonZeroU32::new(3),
+                            ..DiscoveryPatch::default()
+                        },
+                    },
+                )
+                .await
+                .unwrap()
+                .snapshot;
+            let cycle = c
+                .open_discovery_cycle(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &DiscoveryCycleKey::parse("pending-unit-cycle").unwrap(),
+                    NonZeroU32::new(3).unwrap(),
+                )
+                .await
+                .unwrap()
+                .cycle;
+            let policy = RecurringCyclePolicyInput {
+                cycle: cycle.id,
+                interest: interest.interest.id,
+                revision: 1,
+                purpose: RecurringCyclePurpose::Recurring,
+                alias: None,
+                context: RecurringInterestContext {
+                    parallelism: ProfileResolutionContext {
+                        default_parallelism: 2,
+                        group_parallelism: None,
+                        operation_parallelism: None,
+                        operator_ceiling: 8,
+                    },
+                    default_discovery: DiscoveryPolicy {
+                        cadence: DiscoveryCadence {
+                            interval_seconds: NonZeroU32::new(300).unwrap(),
+                            catch_up: IntervalCatchUp::All,
+                        },
+                        recurring_item_limit: NonZeroU32::new(8).unwrap(),
+                        initial_backfill: InitialBackfill::Disabled,
+                        order: CandidateOrder::OldestObserved,
+                    },
+                    group_discovery: DiscoveryPatch::default(),
+                    operation_discovery: DiscoveryPatch::default(),
+                    discovery_bounds: DiscoveryBounds {
+                        minimum_interval_seconds: NonZeroU32::new(30).unwrap(),
+                        max_recurring_items: 16,
+                        max_backfill_admissions: 4,
+                        max_recent_selection: 64,
+                    },
+                },
+            };
+            c.bind_recurring_cycle_policy(scope.principal, scope.library, true, policy)
+                .await
+                .unwrap();
+            let page = RecurringPageInput {
+                cycle: cycle.id,
+                key: DiscoveryPageKey::parse("pending-unit-page").unwrap(),
+                expected_previous: 0,
+                observed_at: 123,
+                end: DiscoveryPageEnd::Exhausted,
+                items: ["pending-unit-one", "pending-unit-two"]
+                    .iter()
+                    .map(|i| RecurringPageItemInput {
+                        identifier: super::catalogue::SourceItemIdentifier::parse(i).unwrap(),
+                        eligibility: DiscoveryEligibility::Eligible,
+                        published_at: None,
+                    })
+                    .collect(),
+            };
+            owner.shutdown().await.unwrap();
+            (policy, page)
+        });
+    RecurringPendingFixture {
+        root,
+        scope,
+        policy,
+        page,
+    }
 }
 
 #[cfg(test)]
