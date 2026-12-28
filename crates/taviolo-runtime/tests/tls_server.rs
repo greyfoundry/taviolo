@@ -19,7 +19,7 @@ use taviolo_runtime::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
-    sync::{Mutex, oneshot},
+    sync::{RwLock, oneshot},
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
@@ -85,8 +85,10 @@ fn identity_loading_is_bounded_matching_and_redacted() {
 }
 
 // Prevent parallel fixtures from allocating a replacement listener while a test
-// observes that its original listener has closed. Request handling stays parallel.
-static LISTENER_OBSERVATION: Mutex<()> = Mutex::const_new(());
+// observes that its original listener has closed. Observations and requests
+// remain parallel; only new listener allocation requires exclusive access.
+type ListenerObservation = RwLock<()>;
+static LISTENER_OBSERVATION: ListenerObservation = ListenerObservation::const_new(());
 
 struct Fixture {
     _files: tempfile::TempDir,
@@ -123,7 +125,7 @@ impl Fixture {
         }
     }
     async fn bind(&self, limit: u16) -> BrowserServer {
-        let _allocation = LISTENER_OBSERVATION.lock().await;
+        let _allocation = LISTENER_OBSERVATION.write().await;
         BrowserServer::bind(
             "127.0.0.1:0".parse().unwrap(),
             self.identity.clone(),
@@ -134,11 +136,28 @@ impl Fixture {
     }
 }
 #[test]
+fn independent_listener_observations_can_overlap() {
+    // An owned coordinator isolates this overlap check from queued allocations
+    // in other tests: Tokio's write-preferring lock must remain free to be fair.
+    let listeners = ListenerObservation::const_new(());
+    runtime().block_on(async {
+        let _first = listeners.read().await;
+        let mut second = std::pin::pin!(listeners.read());
+        let observation =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(second.as_mut().poll(cx))).await;
+        assert!(
+            observation.is_ready(),
+            "independent observations blocked each other"
+        );
+    });
+}
+
+#[test]
 fn fixture_binding_waits_until_a_retired_listener_observation_finishes() {
     let fixture = Fixture::new();
     runtime().block_on(async {
         let retired = fixture.bind(1).await;
-        let observation = LISTENER_OBSERVATION.lock().await;
+        let observation = LISTENER_OBSERVATION.read().await;
         drop(retired);
         let mut binding = std::pin::pin!(fixture.bind(1));
         let first_poll =
@@ -420,6 +439,8 @@ fn connection_capacity_recovers_and_cancelled_serving_closes_owned_sockets() {
     runtime().block_on(async {
         let server = fixture.bind(1).await;
         let port = server.local_addr().unwrap().port();
+        // Coordinate before starting network activity, outside its deadlines.
+        let observation = LISTENER_OBSERVATION.read().await;
         let (_, browser) = auth(&owner, port);
         let task = tokio::spawn(server.serve_until(browser, std::future::pending()));
         let mut pending = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
@@ -461,9 +482,6 @@ fn connection_capacity_recovers_and_cancelled_serving_closes_owned_sockets() {
             .connect(ServerName::try_from("taviolo.test").unwrap(), pending)
             .await
             .unwrap();
-        let observation = timeout(Duration::from_secs(1), LISTENER_OBSERVATION.lock())
-            .await
-            .expect("listener observation could not acquire fixture allocation");
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         let mut buffer = [0; 8];
@@ -493,6 +511,8 @@ fn shutdown_stops_accepting_before_draining_an_existing_tls_request() {
     runtime().block_on(async {
         let server = fixture.bind(8).await;
         let port = server.local_addr().unwrap().port();
+        // Coordinate before starting network activity, outside its deadlines.
+        let allocation = LISTENER_OBSERVATION.read().await;
         let (_, browser) = auth(&owner, port);
         let (stop, stopped) = oneshot::channel();
         let (observed, observation) = oneshot::channel();
@@ -512,9 +532,6 @@ fn shutdown_stops_accepting_before_draining_an_existing_tls_request() {
             .await
             .unwrap();
         tls.flush().await.unwrap();
-        let allocation = timeout(Duration::from_secs(1), LISTENER_OBSERVATION.lock())
-            .await
-            .expect("listener observation could not acquire fixture allocation");
         stop.send(()).unwrap();
         timeout(Duration::from_secs(1), observation)
             .await
