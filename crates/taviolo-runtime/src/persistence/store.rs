@@ -14,9 +14,10 @@ use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
 };
 use super::local_profiles::{
-    BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot, ProfileExplanation,
-    ProfileKey, ProfileOperation, ProfileOutcome, ProfileResolutionContext, ProfileSnapshot,
-    ProfileStoreError,
+    BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot,
+    DiscoveryProfileContext, DiscoveryProfileExplanation, DiscoveryProfileInput,
+    DiscoveryProfileSnapshot, ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome,
+    ProfileResolutionContext, ProfileSnapshot, ProfileStoreError,
 };
 use super::{DatabaseError, sqlite};
 use crate::content::ContentError;
@@ -848,6 +849,43 @@ impl StoreClient {
             .map_err(RequestError::Operation)?;
         match self.profile(operation).await? {
             ProfileOutcome::BehaviorExplained(explanation) => Ok(explanation),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+
+    /// Appends/replays one composite desired profile through this owned connection.
+    ///
+    /// # Errors
+    /// Requires current state, exact bounded ancestry and the expected unified head.
+    pub async fn revise_discovery_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        expected: u64,
+        input: &DiscoveryProfileInput,
+    ) -> Result<DiscoveryProfileSnapshot, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::revise_discovery(library, key, expected, input)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::DiscoveryRevised(s) => Ok(s),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+    /// Resolves copied discovery preferences and the existing scalar projection.
+    ///
+    /// # Errors
+    /// Rejects missing/malformed exact ancestry and fresh current policy violations.
+    pub async fn explain_discovery_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        requested: u64,
+        context: DiscoveryProfileContext,
+    ) -> Result<DiscoveryProfileExplanation, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::explain_discovery(library, key, requested, context)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::DiscoveryExplained(e) => Ok(*e),
             _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
         }
     }

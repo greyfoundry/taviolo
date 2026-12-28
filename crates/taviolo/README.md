@@ -257,3 +257,5 @@ cargo test -p taviolo --locked --offline
 See [command fixtures](tests/README.md) for process deadlines, platform cases and error/privacy checks.
 
 Database format19 prepares composite discovery-profile storage; no composite command is introduced here. The existing scalar/sparse commands refuse composite selections and fresh lower-kind edits with a fixed compatible-operation error. Exact old schema1/2 reads and identical historical retries remain available after a composite head. Use explicit state preparation before this binary; an older binary needs a consistent pre-upgrade backup rather than a downgrade or ledger rewrite.
+
+Composite desired preferences can now be administered through the native `revise_discovery_profile`/`explain_discovery_profile` SDK and StoreClient. The CLI above continues to expose scalar/sparse operations and explicitly refuses composite selections or fresh edits; a composite command is not available yet. See the [native profile contract](../taviolo-runtime/src/persistence/local_profiles/README.md#composite-discovery-preferences) for exact-history/current-bound semantics. This adds no running service or automatic discovery.
