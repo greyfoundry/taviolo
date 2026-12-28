@@ -1,4 +1,5 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
+mod discovery_aliases;
 mod discovery_sources;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
@@ -21,13 +22,17 @@ use crate::{
         NetworkPolicy, PinnedOrigin,
     },
 };
+pub use discovery_aliases::{
+    DiscoverySourceAliasNameInput, inspect_discovery_source_alias, resolve_discovery_source_alias,
+    revise_discovery_source_alias,
+};
 pub use discovery_sources::{
     DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,
     register_discovery_source,
 };
 use std::{
     fmt,
-    io::Write,
+    io::{Read, Write},
     net::IpAddr,
     num::{NonZeroU8, NonZeroU16, NonZeroU32},
     time::Duration,
@@ -140,6 +145,20 @@ impl HttpFetchSettings {
         })
     }
 }
+fn read_operator_document<T: serde::de::DeserializeOwned>(
+    reader: impl Read,
+) -> Result<T, NativeContentError> {
+    let mut bytes = Vec::new();
+    reader
+        .take(8193)
+        .read_to_end(&mut bytes)
+        .map_err(|_| NativeContentError::InvalidInput)?;
+    if bytes.len() > 8192 {
+        return Err(NativeContentError::InvalidInput);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| NativeContentError::InvalidInput)
+}
+
 fn owned<T>(
     config: &BootstrapConfig,
     operation: impl FnOnce(&StoreOwner, &tokio::runtime::Runtime) -> Result<T, NativeContentError>,

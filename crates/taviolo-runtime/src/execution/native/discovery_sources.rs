@@ -30,16 +30,7 @@ impl DiscoverySourceIdentityInput {
             namespace: String,
             identifier: String,
         }
-        let mut bytes = Vec::new();
-        reader
-            .take(8193)
-            .read_to_end(&mut bytes)
-            .map_err(|_| NativeContentError::InvalidInput)?;
-        if bytes.len() > 8192 {
-            return Err(NativeContentError::InvalidInput);
-        }
-        let input: Document =
-            serde_json::from_slice(&bytes).map_err(|_| NativeContentError::InvalidInput)?;
+        let input: Document = super::read_operator_document(reader)?;
         Ok(Self {
             namespace: DiscoverySourceNamespace::parse(&input.namespace)
                 .map_err(|_| NativeContentError::InvalidInput)?,

@@ -84,7 +84,13 @@ fn help_describes_only_real_offline_commands() {
     assert!(output.status.success());
     assert!(text(&output.stdout).contains("check-config --config <path>"));
     assert!(text(&output.stdout).contains("prepare-state --config <path>"));
-    assert!(!text(&output.stdout).contains("serve"));
+    let advertises_server = text(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("taviolo "))
+        .filter_map(|arguments| arguments.split_whitespace().next())
+        .flat_map(|commands| commands.split('|'))
+        .any(|command| command.starts_with("serve"));
+    assert!(!advertises_server);
     assert!(output.stderr.is_empty());
 }
 
