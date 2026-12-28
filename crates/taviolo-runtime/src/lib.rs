@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adapters;
 pub mod configuration;
 pub mod content;
 pub mod credentials;
