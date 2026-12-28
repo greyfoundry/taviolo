@@ -433,6 +433,24 @@ pub(super) fn start_store(
                             )?;
                             state
                         }
+                        Command::Catalogue(operation, reply) => {
+                            let outcome = super::catalogue::apply(&mut connection, operation).await;
+                            let state = (
+                                outcome.is_err(),
+                                matches!(
+                                    outcome,
+                                    Err(super::catalogue::CatalogueError::OutcomeUnknown)
+                                ),
+                            );
+                            finish_store_request(
+                                lifecycle,
+                                |value| {
+                                    let _ = reply.send(value);
+                                },
+                                outcome,
+                            )?;
+                            state
+                        }
                         Command::Profile(operation, reply) => {
                             let outcome = local_profiles::apply(&mut connection, operation).await;
                             let state = (

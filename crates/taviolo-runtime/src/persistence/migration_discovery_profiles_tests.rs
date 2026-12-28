@@ -65,7 +65,7 @@ async fn all_prior_rows(c: &mut SqliteConnection, tables: &[String]) -> Vec<(Str
     result
 }
 
-fn v18_fixture() -> V18Fixture {
+pub(super) fn v18_fixture() -> V18Fixture {
     let root = tempfile::tempdir().unwrap();
     let fixture = native_v10_fixture(root.path());
     let prior = embedded()[..18].to_vec();
@@ -248,6 +248,7 @@ fn older_profile_apis_refuse_composite_edits_and_reads_but_keep_exact_old_receip
     use std::num::NonZeroU16;
     let (root, _, _, _) = v18_fixture();
     prepare_with(root.path(), family_history()).unwrap();
+    prepare_database(root.path()).unwrap(); // Public consumers require the current manifest.
     let guard = StateAuthority::try_acquire(root.path()).unwrap();
     let lib = block_on(async {
         let mut c = sqlx::sqlite::SqliteConnectOptions::new()
@@ -654,7 +655,7 @@ fn actual_process_kill_recovers_profile_format_before_and_after_coupled_schema_l
                 18
             );
         } else {
-            assert_eq!(prepare_database(root.path()).unwrap().schema_version, 19);
+            assert_eq!(prepare_database(root.path()).unwrap().schema_version, 20);
             assert!(matches!(
                 prepare_with(root.path(), embedded()[..18].to_vec()),
                 Err(DatabaseError::Migration(MigrateError::VersionMissing(19)))
@@ -684,7 +685,7 @@ fn actual_process_kill_recovers_profile_format_before_and_after_coupled_schema_l
             c.close().await.unwrap();
         });
         drop(guard);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 19);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 20);
         for (name, value) in fixture["files"].as_object().unwrap() {
             if name != "state.sqlite3" {
                 assert!(
