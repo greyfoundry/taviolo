@@ -91,7 +91,7 @@ pub enum ProfileStoreError {
     Conflict,
     /// Desired or selected parallelism violates scalar policy.
     Policy(ProfileError),
-    /// A schema2 revision requires the typed inheritance interface.
+    /// This payload kind requires a compatible typed profile interface.
     UnsupportedSchema,
     /// Bounded copied path information; Display omits all profile names.
     Inheritance(ProfileInheritanceDiagnostic),
@@ -120,7 +120,7 @@ impl fmt::Display for ProfileStoreError {
             Self::Conflict => "local profile revision conflicts with stored history",
             Self::Policy(_) => "local profile parallelism policy failed",
             Self::UnsupportedSchema => {
-                "local profile schema requires the behavior profile operation"
+                "local profile schema requires a compatible profile operation"
             }
             Self::Inheritance(diagnostic) => return diagnostic.fmt(f),
             Self::Ownership => "local profile ownership failed",
@@ -363,7 +363,10 @@ pub(super) async fn apply(
             let snapshot = match read(connection, library, &key, revision).await? {
                 Some(snapshot) => snapshot,
                 None => {
-                    if behavior::schema(connection, library, &key, revision).await? == Some(2) {
+                    if matches!(
+                        behavior::schema(connection, library, &key, revision).await?,
+                        Some(2 | 3)
+                    ) {
                         return Err(ProfileStoreError::UnsupportedSchema);
                     }
                     return Err(ProfileStoreError::NotFound);
