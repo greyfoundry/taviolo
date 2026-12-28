@@ -1,6 +1,7 @@
 //! Stable provider identity is distinct from a mutable alias or source address.
 mod bindings;
 pub(super) mod configuration;
+pub(super) mod opds_configuration;
 use super::{
     AcquisitionError, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome, CycleOperation,
     CycleOutcome, Scope,
@@ -12,6 +13,10 @@ pub use bindings::{
 pub use configuration::{
     FeedSourceConfigurationInput, FeedSourceConfigurationRecord, FeedSourceConfigurationRef,
     FeedSourceConfigurationSaved, ResolvedFeedSourceConfiguration,
+};
+pub use opds_configuration::{
+    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
+    Opds2SourceConfigurationSaved, ResolvedOpds2SourceConfiguration,
 };
 use sqlx::SqliteConnection;
 use std::{fmt, num::NonZeroU64};
