@@ -20,6 +20,7 @@ use super::local_profiles::{
     DiscoveryProfileSnapshot, ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome,
     ProfileResolutionContext, ProfileSnapshot, ProfileStoreError,
 };
+use super::recurring_interests::{InterestOperation, InterestOutcome, RecurringInterestError};
 use super::{DatabaseError, sqlite};
 use crate::content::ContentError;
 use crate::credentials::sessions::{SessionError, SessionOperation, SessionOutcome};
@@ -112,6 +113,10 @@ impl<E: fmt::Display> fmt::Display for RequestError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
 
 pub(super) enum Command {
+    Interest(
+        InterestOperation,
+        oneshot::Sender<Result<InterestOutcome, RequestError<RecurringInterestError>>>,
+    ),
     Catalogue(
         CatalogueOperation,
         oneshot::Sender<Result<CatalogueOutcome, RequestError<CatalogueError>>>,
@@ -677,6 +682,15 @@ impl StoreClient {
         result.await.map_err(|_| RequestError::Unavailable)?
     }
 
+    pub(in crate::persistence) async fn interest(
+        &self,
+        operation: InterestOperation,
+    ) -> Result<InterestOutcome, RequestError<RecurringInterestError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Interest(operation, reply))?;
+        result.await.map_err(|_| RequestError::Unavailable)?
+    }
+
     pub(in crate::persistence) async fn catalogue(
         &self,
         operation: CatalogueOperation,
@@ -1006,6 +1020,117 @@ mod catalogue_queue_tests {
                 assert_eq!(retry.item, found.item);
                 assert_eq!(retry.identity, found.identity);
                 assert_eq!(Some(retry.provenance), found.provenance);
+                owner.shutdown().await.unwrap();
+            });
+        assert!(!root.path().join("acquisition.key").exists());
+    }
+}
+
+#[cfg(test)]
+mod interest_queue_tests {
+    use super::*;
+    use crate::persistence::{
+        acquisitions::{DiscoverySourceIdentifier, DiscoverySourceNamespace},
+        local_authority::{ProvisioningKey, provision_local_scope},
+        local_profiles::ProfileParent,
+        recurring_interests::{RecurringInterestInput, RecurringInterestKey},
+    };
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    #[test]
+    fn admitted_interest_revision_survives_a_dropped_reply_and_recovers_the_exact_original_snapshot()
+     {
+        let root = tempfile::tempdir().unwrap();
+        let scope = provision_local_scope(
+            root.path(),
+            &ProvisioningKey::parse("interest-reply").unwrap(),
+        )
+        .unwrap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let c = owner.client();
+                c.grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                    .await
+                    .unwrap();
+                let profile = ProfileParent {
+                    key: ProfileKey::parse("reply-profile").unwrap(),
+                    revision: 1,
+                };
+                c.revise_local_profile(scope.library, &profile.key, 0, 2)
+                    .await
+                    .unwrap();
+                let source = c
+                    .register_discovery_source(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &DiscoverySourceNamespace::parse("reply-account").unwrap(),
+                        &DiscoverySourceIdentifier::parse("reply-source").unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .source
+                    .id;
+                let input = RecurringInterestInput {
+                    source,
+                    profile,
+                    enabled: true,
+                    discovery: Default::default(),
+                };
+                let key = RecurringInterestKey::parse("reply-interest").unwrap();
+                let (entered, entry) = std::sync::mpsc::channel();
+                let (release, resume) = std::sync::mpsc::channel();
+                c.enqueue::<RecurringInterestError>(Command::NativeProbe(NativeProbe {
+                    entered,
+                    release: resume,
+                    mode: ProbeMode::Close,
+                }))
+                .unwrap();
+                let reached = entry.recv_timeout(Duration::from_secs(20));
+                if reached.is_err() {
+                    let _ = release.send(());
+                    panic!("owned interest queue did not reach its gate");
+                }
+                let mut request = Box::pin(c.revise_recurring_interest(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &key,
+                    0,
+                    &input,
+                ));
+                let readiness =
+                    poll_fn(|context| Poll::Ready(request.as_mut().poll(context))).await;
+                drop(request);
+                release.send(()).unwrap();
+                assert!(matches!(readiness, Poll::Pending));
+                let found = c
+                    .find_recurring_interest(scope.principal, scope.library, true, &key)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(found.revision, 1);
+                assert_eq!(found.profile, input.profile);
+                assert_eq!(found.discovery, input.discovery);
+                let replay = c
+                    .revise_recurring_interest(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &key,
+                        0,
+                        &input,
+                    )
+                    .await
+                    .unwrap();
+                assert!(replay.replayed);
+                assert_eq!(replay.snapshot, found);
                 owner.shutdown().await.unwrap();
             });
         assert!(!root.path().join("acquisition.key").exists());
