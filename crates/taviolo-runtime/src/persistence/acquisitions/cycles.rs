@@ -1,5 +1,11 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
+mod intervals;
+pub use intervals::{
+    IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
+    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+};
+
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome,
     AcquisitionRecord, HttpAcquisitionRequest, HttpAdmission, SourceRuntime, admit_owned,
@@ -119,6 +125,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Interval(intervals::IntervalOperation),
     Open {
         scope: Scope,
         key: DiscoveryCycleKey,
@@ -139,6 +146,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Interval(intervals::IntervalOutcome),
     Opened(DiscoveryCycleOpened),
     Record(Option<DiscoveryCycleRecord>),
     Closed(DiscoveryCycleRecord),
@@ -320,6 +328,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Interval(operation) => operation.scope(),
         CycleOperation::Open { scope, .. }
         | CycleOperation::Inspect { scope, .. }
         | CycleOperation::Close { scope, .. }
@@ -327,47 +336,12 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
-        CycleOperation::Open { key, limit, .. } => {
-            let existing:Option<i64>=sqlx::query_scalar("SELECT id FROM discovery_cycles WHERE principal_id=? AND library_id=? AND cycle_key=?").bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(&key.0).fetch_optional(&mut *c).await?;
-            if let Some(id) = existing {
-                let id = DiscoveryCycleId::from_u64(
-                    u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
-                )?;
-                let cycle = read(c, scope, id)
-                    .await?
-                    .ok_or(AcquisitionError::Integrity)?;
-                if cycle.item_limit != limit {
-                    return Err(AcquisitionError::CycleConflict);
-                }
-                return Ok(CycleOutcome::Opened(DiscoveryCycleOpened {
-                    cycle,
-                    replayed: true,
-                }));
-            }
-            let now = time::OffsetDateTime::now_utc().unix_timestamp();
-            if now < 0 {
-                return Err(AcquisitionError::Clock);
-            }
-            let id:Option<i64>=sqlx::query_scalar("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) VALUES(?,?,?,?,?) RETURNING id").bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(&key.0).bind(i64::from(limit.get())).bind(now).fetch_optional(&mut *c).await?;
-            let id = DiscoveryCycleId::from_u64(
-                u64::try_from(id.ok_or(AcquisitionError::Integrity)?)
-                    .map_err(|_| AcquisitionError::Integrity)?,
-            )?;
-            let cycle = read(c, scope, id)
-                .await?
-                .ok_or(AcquisitionError::Integrity)?;
-            if cycle.item_limit != limit
-                || cycle.admitted != 0
-                || cycle.closed
-                || cycle.created_at != now
-            {
-                return Err(AcquisitionError::Integrity);
-            }
-            Ok(CycleOutcome::Opened(DiscoveryCycleOpened {
-                cycle,
-                replayed: false,
-            }))
-        }
+        CycleOperation::Interval(operation) => intervals::apply(c, operation)
+            .await
+            .map(CycleOutcome::Interval),
+        CycleOperation::Open { key, limit, .. } => open_cycle(c, scope, &key, limit)
+            .await
+            .map(CycleOutcome::Opened),
         CycleOperation::Inspect { id, .. } => read(c, scope, id).await.map(CycleOutcome::Record),
         CycleOperation::Close { id, .. } => {
             let mut cycle = read(c, scope, id)
@@ -494,6 +468,56 @@ async fn admit(
         cycle: expected,
         ordinal: receipt.ordinal,
         record: admitted.record,
+        replayed: false,
+    })
+}
+
+async fn open_cycle(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    key: &DiscoveryCycleKey,
+    limit: NonZeroU32,
+) -> Result<DiscoveryCycleOpened, AcquisitionError> {
+    let existing: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM discovery_cycles WHERE principal_id=? AND library_id=? AND cycle_key=?",
+    )
+    .bind(scope.principal.0 as i64)
+    .bind(scope.library.0 as i64)
+    .bind(&key.0)
+    .fetch_optional(&mut *c)
+    .await?;
+    if let Some(id) = existing {
+        let id = DiscoveryCycleId::from_u64(
+            u64::try_from(id).map_err(|_| AcquisitionError::Integrity)?,
+        )?;
+        let cycle = read(c, scope, id)
+            .await?
+            .ok_or(AcquisitionError::Integrity)?;
+        if cycle.item_limit != limit {
+            return Err(AcquisitionError::CycleConflict);
+        }
+        return Ok(DiscoveryCycleOpened {
+            cycle,
+            replayed: true,
+        });
+    }
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    if now < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let id:Option<i64>=sqlx::query_scalar("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) VALUES(?,?,?,?,?) RETURNING id").bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(&key.0).bind(i64::from(limit.get())).bind(now).fetch_optional(&mut *c).await?;
+    let id = DiscoveryCycleId::from_u64(
+        u64::try_from(id.ok_or(AcquisitionError::Integrity)?)
+            .map_err(|_| AcquisitionError::Integrity)?,
+    )?;
+    let cycle = read(c, scope, id)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    if cycle.item_limit != limit || cycle.admitted != 0 || cycle.closed || cycle.created_at != now {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(DiscoveryCycleOpened {
+        cycle,
         replayed: false,
     })
 }

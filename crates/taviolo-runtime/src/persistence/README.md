@@ -48,7 +48,7 @@ Statement failures explicitly roll back. Commit/rollback errors return `OutcomeU
 
 `AuthorityError` contains no paths, key values or raw source chain. No raw SQL, callback, connection, transaction or pool is exposed. Complete history/integrity checks can scan existing state; “bounded” is not a filesystem-latency or total startup-time guarantee.
 
-Database version 14 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
+Database version 15 is separate from bootstrap JSON version 1. Never edit applied SQL/checksums, reset identity allocation, remove retry receipts or delete lock/database/sidecar files to recover. Restoring/cloning databases still needs a future incarnation/restore design; these IDs do not certify restored-state safety. Native password/session authentication is described in the credential module; network/device/API credentials and effect-time authorization remain separate work.
 
 ## Immutable local profile revisions
 
@@ -89,3 +89,7 @@ Migration9 tracks immutable stopped-attempt receipts and conservative retained t
 ## Logical-item discovery cycles
 
 The [acquisition component](acquisitions/README.md#logical-item-discovery-cycles) provides typed StoreClient cycle operations. One immediate transaction, existing owner and ordinary HTTP input path bind a stable scoped logical item to its original job and one pure-core budget charge. Metadata reads require current grants but need no source key. Admission/replay still validates the original source input and current permission. No second scheduler, connection or authority is added.
+
+## Anchored interval occurrences
+
+The [interval SDK](acquisitions/cycles/README.md) stores immutable scoped interval revisions and a last committed position per revision. Each bounded planning call selects one occurrence through the existing pure core and commits its original cycle, immutable receipt and progress together through the acquisition transaction. The receipt retains the exact previous position and observed cutoff for lost-output recovery; current grants remain required. Reads validate the indexed current position against its real occurrence/cycle binding without traversing all history. These operations initialize no source key and start no workers. Explicit new-revision evaluation, source identity/history, calendar rules and unattended dispatch remain distinct concerns.

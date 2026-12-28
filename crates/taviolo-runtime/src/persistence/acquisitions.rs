@@ -9,7 +9,9 @@ mod cooldowns;
 pub(super) mod cycles;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
-    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey,
+    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey, IntervalCatchUp,
+    IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
+    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
 };
 mod key_file;
 mod selection;
@@ -251,6 +253,8 @@ pub enum AcquisitionError {
     CycleConflict,
     CycleClosed,
     CycleBudgetExhausted,
+    IntervalNotFound,
+    IntervalConflict,
 }
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -273,6 +277,8 @@ impl fmt::Display for AcquisitionError {
             Self::SourceCooling => {
                 "source cooldown active; inspect source cooldowns before retrying"
             }
+            Self::IntervalNotFound => "interval schedule not found",
+            Self::IntervalConflict => "interval schedule or planning position conflicts",
             Self::CycleNotFound => "discovery cycle not found",
             Self::CycleConflict => "discovery cycle input conflicts with its original receipt",
             Self::CycleClosed => "discovery cycle is closed",
