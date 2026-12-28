@@ -3,9 +3,16 @@
 //! Use these methods from an owned blocking context. Network configuration is
 //! trusted host policy, not a remotely supplied permission or authentication.
 
+mod authorization;
 #[cfg(test)]
 mod cooldown_tests;
+pub(crate) mod feed;
 mod policy;
+use authorization::{AcquisitionAuthorization, Authorization};
+pub use feed::{
+    FeedRunExecutionError, FeedRunExecutionInput, FeedRunFailure, FeedRunFailureDisposition,
+    reconcile_feed_run,
+};
 mod transport;
 mod trust;
 pub use policy::{NetworkPolicy, PinnedOrigin};
@@ -341,80 +348,6 @@ impl SourceCooldownObservation {
         self.delay
     }
 }
-struct Authorization {
-    client: StoreClient,
-    lease: AcquisitionLease,
-    record: AcquisitionRecord,
-    // Cancellation may abandon the reply, never turn unknown feedback into an
-    // ordinary network failure that would let the coordinator keep dispatching.
-    policy_pending: AtomicBool,
-}
-impl Authorization {
-    async fn source_gate(&self, target: &Target) -> Result<(), HttpError> {
-        let host = SourceHost::from_url(&target.url).map_err(|_| HttpError::InvalidSource)?;
-        match self.client.source_cooldown_gate(self.lease, host).await {
-            Ok(None) => Ok(()),
-            Ok(Some(delay)) => Err(HttpError::SourceCooldown {
-                not_before: delay.not_before(),
-            }),
-            Err(RequestError::Operation(AcquisitionError::Denied)) => {
-                Err(HttpError::PermissionDenied)
-            }
-            Err(RequestError::Operation(AcquisitionError::StaleAttempt)) => {
-                Err(HttpError::StaleAttempt)
-            }
-            Err(_) => Err(HttpError::SourcePolicyUnavailable),
-        }
-    }
-    async fn observe_cooldown(
-        &self,
-        target: &Target,
-        hop: u8,
-        status: u16,
-        received_at: i64,
-        delay: SourceCooldownDelay,
-    ) -> Result<(), HttpError> {
-        let host = SourceHost::from_url(&target.url).map_err(|_| HttpError::InvalidSource)?;
-        self.policy_pending.store(true, Ordering::Release);
-        let result = self
-            .client
-            .record_source_cooldown(SourceCooldownObservation {
-                lease: self.lease,
-                host,
-                hop,
-                status,
-                received_at,
-                delay,
-            })
-            .await
-            .map(|_| ())
-            .map_err(|_| HttpError::SourcePolicyUnavailable);
-        if result.is_ok() {
-            self.policy_pending.store(false, Ordering::Release);
-        }
-        result
-    }
-    async fn check(&self) -> Result<(), HttpError> {
-        let status = self
-            .client
-            .renew_acquisition_lease(
-                self.lease,
-                true,
-                NonZeroU16::new(60).ok_or(HttpError::InvalidLimits)?,
-            )
-            .await
-            .map_err(|error| match error {
-                RequestError::Operation(AcquisitionError::Denied) => HttpError::PermissionDenied,
-                RequestError::Operation(AcquisitionError::StaleAttempt) => HttpError::StaleAttempt,
-                _ => HttpError::AuthorityUnavailable,
-            })?;
-        match status.record.snapshot.state {
-            JobState::Running => Ok(()),
-            JobState::Cancelling | JobState::Cancelled => Err(HttpError::Cancelled),
-            _ => Err(HttpError::StaleAttempt),
-        }
-    }
-}
 struct Command {
     target: Target,
     max_bytes: u64,
@@ -423,6 +356,24 @@ struct Command {
     cancel: oneshot::Receiver<()>,
     authorization: Option<Authorization>,
     _slot: OwnedSemaphorePermit,
+}
+
+struct ReadFailure {
+    error: HttpError,
+    stopped: bool,
+}
+impl ReadFailure {
+    fn not_admitted(error: HttpError) -> Self {
+        Self {
+            error,
+            stopped: true,
+        }
+    }
+}
+impl From<HttpError> for ReadFailure {
+    fn from(error: HttpError) -> Self {
+        Self::not_admitted(error)
+    }
 }
 
 /// One joined network worker, shared by bounded independent blocking readers.
@@ -539,8 +490,17 @@ impl HttpSourceOwner {
         max_bytes: u64,
         authorization: Option<Authorization>,
     ) -> Result<HttpRead<'_>, HttpError> {
+        self.read_in_checked(source, max_bytes, authorization)
+            .map_err(|v| v.error)
+    }
+    fn read_in_checked(
+        &self,
+        source: SourceUri,
+        max_bytes: u64,
+        authorization: Option<Authorization>,
+    ) -> Result<HttpRead<'_>, ReadFailure> {
         if !self.state.accepting.load(Ordering::Acquire) {
-            return Err(HttpError::Unavailable);
+            return Err(ReadFailure::not_admitted(HttpError::Unavailable));
         }
         let target = Target::parse(source.expose_secret())?;
         self.policy.check_target(&target)?;
@@ -583,15 +543,26 @@ impl HttpSourceOwner {
             response_location: None,
             offset: 0,
             result: None,
+            acknowledged: false,
         };
-        match read.event()? {
-            Event::Headers(info, location) => {
+        let first = read.event();
+        match first {
+            Ok(Event::Headers(info, location)) => {
                 read.info = info;
                 read.response_location = Some(location);
                 Ok(read)
             }
-            Event::Error(error) => Err(error),
-            _ => Err(HttpError::Protocol),
+            other => {
+                let error = match other {
+                    Ok(Event::Error(e)) | Err(e) => e,
+                    _ => HttpError::Protocol,
+                };
+                let _ = read.stop_and_wait();
+                Err(ReadFailure {
+                    error,
+                    stopped: read.acknowledged,
+                })
+            }
         }
     }
     /// Copies a current claim to the existing native stage and commits only verified bytes.
@@ -604,12 +575,12 @@ impl HttpSourceOwner {
         claim: AcquisitionClaim,
     ) -> Result<StoredAsset, HttpAcquisitionError> {
         let mut writer = content.begin(claim.lease)?;
-        let authorization = Authorization {
+        let authorization = Authorization::Acquisition(AcquisitionAuthorization {
             client: content.store_client(),
             lease: claim.lease,
             record: claim.record,
             policy_pending: AtomicBool::new(false),
-        };
+        });
         let mut read = self.read_in(claim.source, claim.record.max_bytes, Some(authorization))?;
         let mut offset = 0;
         while let Some(chunk) = read.next_chunk()? {
@@ -669,7 +640,7 @@ fn complete_request_with(
     if command
         .authorization
         .as_ref()
-        .is_some_and(|authorization| authorization.policy_pending.load(Ordering::Acquire))
+        .is_some_and(|authorization| authorization.policy_pending())
     {
         result = Err(HttpError::SourcePolicyUnavailable);
     }
@@ -718,6 +689,7 @@ pub struct HttpRead<'owner> {
     response_location: Option<SourceUri>,
     offset: u64,
     result: Option<Result<HttpCompletion, HttpError>>,
+    acknowledged: bool,
 }
 impl fmt::Debug for HttpRead<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -760,6 +732,7 @@ impl HttpRead<'_> {
             .ok_or(HttpError::Unavailable)?
             .recv()
             .map_err(|_| HttpError::Unavailable)?;
+        self.acknowledged = true;
         self.result = Some(result);
         self.cancel.take();
         result
@@ -931,6 +904,7 @@ mod tests {
             response_location: None,
             offset: 0,
             result: None,
+            acknowledged: false,
         };
         assert_eq!(read.next_chunk().unwrap_err(), HttpError::Incomplete);
         assert_eq!(read.finish(), Err(HttpError::Incomplete));

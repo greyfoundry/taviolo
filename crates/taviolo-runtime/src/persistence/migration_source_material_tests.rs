@@ -224,9 +224,9 @@ fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_f
         23
     );
     assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 25);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 26);
     assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 25);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 26);
     assert_eq!(observe(root.path(), &tables), before);
     assert!(matches!(
         prepare_with(root.path(), prior),

@@ -755,12 +755,12 @@ fn interrupted_feedback_acknowledgement_cannot_be_masked_by_an_ordinary_network_
         HttpError::Unavailable,
     ] {
         let (root, _scope, owner, claim) = setup();
-        let authorization = Authorization {
+        let authorization = Authorization::Acquisition(AcquisitionAuthorization {
             client: owner.client(),
             lease: claim.lease,
             record: claim.record,
             policy_pending: AtomicBool::new(false),
-        };
+        });
         let (entered, waiting) = std::sync::mpsc::channel();
         let (release, proceed) = std::sync::mpsc::channel();
         owner
