@@ -58,4 +58,8 @@ Exact original item/input replay returns the original job/ordinal plus the cycle
 
 The typed client acknowledges its operation; shutdown acknowledges native closure and root release. Abandoning a polled waiter may lose a committed reply, so retry the identical cycle/item/request tuple. Read-only cycle metadata needs no source key; an input replay still needs the original source key to validate exact equality. Database14 appends cycle/item constraints without rewriting SQL1–13 or original data. No automatic history pruning or in-place downgrade is supported.
 
-This is trusted local SDK composition, with ordinary native integration tests and blocking native/CLI consumers. Wire resources, source discovery/aliases/cursors, interval/calendar/catch-up, backfill, richer eligibility/history and exact effective profile snapshots remain integration work. The existing pending queue and executor remain the only work authority. A budget snapshot is no grant or execution permission.
+This is trusted local SDK composition, with ordinary native integration tests and blocking native/CLI consumers. Wire resources, source discovery/aliases/cursors, automatic interval/calendar dispatch, backfill, richer eligibility/history and exact effective profile snapshots remain integration work. The existing pending queue and executor remain the only work authority. A budget snapshot is no grant or execution permission.
+
+## Anchored interval SDK
+
+The [cycle subcomponent](cycles/README.md) adds immutable interval schedule revisions and atomically binds each committed occurrence to an existing discovery cycle. It shares this transaction, current CreateJob/operator checks and core timing/budget policies. It introduces no separate store, scheduler, source identity or execution permission.
