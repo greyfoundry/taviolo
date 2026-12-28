@@ -158,11 +158,23 @@ Run `cargo test -p taviolo-runtime --test interval_occurrences --locked --offlin
 
 The trusted native SDK now separates exact provider identities from mutable lookup names. Use `register_discovery_source`, `find_discovery_source` and `inspect_discovery_source` for stable local records; use `revise_discovery_source_alias`, `resolve_discovery_source_alias` and `inspect_discovery_source_alias` for exact expected-head edits and current/historical observations. Scope includes principal/library and a trusted adapter/account namespace, with fresh CreateJob/operator checks on every operation.
 
-Alias reassignment appends history without changing either source ID. An explicit unbinding is distinct from an unknown name and must not be inferred from temporary upstream failure. Identical expected revision/target/UTC observation retries recover the original revision after later edits; changed bodies conflict. Future page/history composition must pin the stable source and any alias revision provenance rather than re-resolve a mutable name at effect time.
+The offline CLI also provides `register-discovery-source`, `find-discovery-source` and `inspect-discovery-source` through the same native owner and SDK:
+
+```sh
+cargo run --locked -p taviolo -- register-discovery-source --config operator.json --principal 1 --library 1 < source-identity.json
+cargo run --locked -p taviolo -- find-discovery-source --config operator.json --principal 1 --library 1 < source-identity.json
+cargo run --locked -p taviolo -- inspect-discovery-source --config operator.json --principal 1 --library 1 --source 1
+```
+
+Use actual authorized local handles. Register/find read one strict piped UTF-8 JSON object, such as `{"namespace":"example-account","identifier":"provider-source-123"}`, bounded to 8192 raw bytes. Only those two fields are accepted, using the existing exact SDK bounds; terminal input is refused. Inspection reads no stdin. Lookup never creates an absent source, and unknown/foreign inspection returns a fixed unavailable error. Success output follows acknowledged native closure and includes safe handles/scope and registration replay state, without identity values or paths. Keep private identity values in an operator-controlled input stream. Repeat the exact registration tuple after lost output; every operation still requires the current download grant and already prepared schema18, without source-key access or network effects. This is a local operator format, not a stable wire API.
+
+Run `cargo test -p taviolo --test discovery_source_commands --locked --offline` and the native source-input/CLI unit tests. They cover exact replay/restart, open stdin, unequal shared scope, current grants, strict input bounds, private errors and partial-output recovery.
+
+Alias reassignment appends history without changing either source ID. An explicit unbinding is distinct from an unknown name and must not be inferred from temporary upstream failure. Identical expected revision/target/UTC observation retries recover the original revision after later edits; changed bodies conflict. Page/history composition pins the stable source and any exact alias provenance through the immutable cycle-source binding, rather than re-resolving a mutable name at effect time.
 
 Namespace keys use the existing bounded ASCII grammar. Stable IDs and alias keys retain exact bounded UTF-8 bytes without case folding or Unicode normalization. Trusted adapters supply canonical noncredential metadata; the parser checks shape, not whether text is a credential. Debug output is redacted and the API has no address/authentication fields. Source metadata needs no acquisition key.
 
-Run `cargo test -p taviolo-runtime --test discovery_source_identities --locked --offline` and the migration unit suite. Fixtures cover concurrent edits, grant changes, ignored/failed/deferred writes, lost replies, native constraints and owned process recovery. Genuine15-to16 upgrade checks retain all prior rows, files, ledgers, sequences and committed interval history. Provider adapters, discovery pages/cursors, backfill, source wire/CLI resources and automatic dispatch remain integration work. See the [source identity contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/cycles/README.md#stable-sources-and-mutable-aliases).
+Run `cargo test -p taviolo-runtime --test discovery_source_identities --locked --offline` and the migration unit suite. Fixtures cover concurrent edits, grant changes, ignored/failed/deferred writes, lost replies, native constraints and owned process recovery. Genuine15-to16 upgrade checks retain all prior rows, files, ledgers, sequences and committed interval history. Provider adapters/continuation, backfill, source wire resources, alias/cycle-source/page operator consumers and automatic dispatch remain integration work. See the [source identity contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-runtime/src/persistence/acquisitions/cycles/README.md#stable-sources-and-mutable-aliases).
 
 ### Immutable cycle source provenance
 

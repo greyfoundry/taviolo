@@ -126,6 +126,30 @@ A four-item cycle admits four distinct items from six. Repeat the original cycle
 
 Canonical argument/range validation precedes configuration/state/source reads. IDs and bytes must fit positive signed local handles. Attempts accept 1..65535; item and pending limits accept positive 32-bit values. Success output follows acknowledged native store closure. The commands queue intents only; execution/recovery remain explicit through the existing native operations. The runtime also exposes exact interval revisions and occurrence-to-cycle commits through its SDK; these offline cycle commands do not create schedules or run a timer. The SDK also records bounded page observations against pinned source provenance and joins current original charges; there are no page CLI commands or provider continuation fields. Discovery adapters/cursors, backfill, automatic interval/calendar dispatch, wire resources and effective profile-plan composition remain integration work.
 
+## Stable discovery-source commands
+
+These local operator commands consume the existing scoped source-identity SDK:
+
+```sh
+taviolo register-discovery-source --config operator.json --principal 1 --library 1 < source-identity.json
+taviolo find-discovery-source --config operator.json --principal 1 --library 1 < source-identity.json
+taviolo inspect-discovery-source --config operator.json --principal 1 --library 1 --source 1
+```
+
+Use actual authorized local scope/handle values. An example `source-identity.json` contains one UTF-8 JSON document:
+
+```json
+{"namespace":"example-account","identifier":"provider-source-123"}
+```
+
+Register/find require piped input reaching EOF and refuse terminal input. The complete document is bounded to 8192 raw bytes; duplicate, unknown, missing and wrongly typed fields are refused. Namespace uses the existing 1..64-byte ASCII key grammar. Identifier retains 1..1024 UTF-8 bytes, without controls or surrounding whitespace, case folding or Unicode normalization. Trusted adapters/operators supply stable noncredential provider identity, rather than inferring identity from a mutable alias or source address. Keep identity values in an operator-controlled input stream, out of arguments and logs. This is a local operator format, not a stable wire contract.
+
+Registration repeats the exact principal/library/namespace/identifier tuple to recover its original local source ID; different scopes or namespaces remain distinct. Lookup reports `found false` without creating a record. Inspection of an unknown/foreign handle returns the fixed unavailable error and never reads stdin, including an open pipe. All calls recheck the current download grant, respect exclusive store ownership, require already prepared schema18 and return metadata only after acknowledged native closure. They need no acquisition key and start no source or job.
+
+Output shows safe local source/scope IDs and, for registration, replay status; identity values and paths are omitted. A partial/failed output can follow commit: discard it and repeat the identical registration input, rather than inventing another identity. Syntax and scalar-range checks precede configuration and input reads; document validation precedes configuration/store access. Alias history, immutable cycle-source binding and page observations remain available through their native SDK operations; their operator consumers and automatic provider discovery remain subsequent work.
+
+Run `cargo test -p taviolo --test discovery_source_commands --locked --offline` and the source-input/native command unit tests. Owned fixtures cover restart/exact retry, held stdin, shared scopes, current grant changes, input bounds/private failures and recovery after partial output.
+
 ## Local password administration
 
 After explicit `prepare-state` and provisioning, use the returned local principal ID:
