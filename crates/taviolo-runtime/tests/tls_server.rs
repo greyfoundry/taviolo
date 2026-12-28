@@ -3,6 +3,7 @@ use rustls_pki_types::ServerName;
 use std::{
     error::Error,
     fs,
+    future::Future,
     num::{NonZeroU16, NonZeroU32},
     sync::Arc,
     time::Duration,
@@ -18,7 +19,7 @@ use taviolo_runtime::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
-    sync::oneshot,
+    sync::{Mutex, oneshot},
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
@@ -83,6 +84,10 @@ fn identity_loading_is_bounded_matching_and_redacted() {
     );
 }
 
+// Prevent parallel fixtures from allocating a replacement listener while a test
+// observes that its original listener has closed. Request handling stays parallel.
+static LISTENER_OBSERVATION: Mutex<()> = Mutex::const_new(());
+
 struct Fixture {
     _files: tempfile::TempDir,
     identity: TlsIdentity,
@@ -118,6 +123,7 @@ impl Fixture {
         }
     }
     async fn bind(&self, limit: u16) -> BrowserServer {
+        let _allocation = LISTENER_OBSERVATION.lock().await;
         BrowserServer::bind(
             "127.0.0.1:0".parse().unwrap(),
             self.identity.clone(),
@@ -127,6 +133,28 @@ impl Fixture {
         .unwrap()
     }
 }
+#[test]
+fn fixture_binding_waits_until_a_retired_listener_observation_finishes() {
+    let fixture = Fixture::new();
+    runtime().block_on(async {
+        let retired = fixture.bind(1).await;
+        let observation = LISTENER_OBSERVATION.lock().await;
+        drop(retired);
+        let mut binding = std::pin::pin!(fixture.bind(1));
+        let first_poll =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(binding.as_mut().poll(cx))).await;
+        assert!(
+            first_poll.is_pending(),
+            "fixture rebound during observation"
+        );
+        drop(observation);
+        let server = timeout(Duration::from_secs(1), binding)
+            .await
+            .expect("fixture binding did not resume after observation");
+        assert_ne!(server.local_addr().unwrap().port(), 0);
+    });
+}
+
 fn auth(owner: &StoreOwner, port: u16) -> (CredentialService, BrowserAuth) {
     let credentials = CredentialService::new(owner.client(), NonZeroU16::new(2).unwrap()).unwrap();
     let sessions = SessionService::new(credentials.clone(), Duration::from_secs(3600)).unwrap();
@@ -433,6 +461,9 @@ fn connection_capacity_recovers_and_cancelled_serving_closes_owned_sockets() {
             .connect(ServerName::try_from("taviolo.test").unwrap(), pending)
             .await
             .unwrap();
+        let observation = timeout(Duration::from_secs(1), LISTENER_OBSERVATION.lock())
+            .await
+            .expect("listener observation could not acquire fixture allocation");
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         let mut buffer = [0; 8];
@@ -448,6 +479,7 @@ fn connection_capacity_recovers_and_cancelled_serving_closes_owned_sockets() {
                 .await
                 .is_err()
         );
+        drop(observation);
         owner.shutdown().await.unwrap();
     });
 }
@@ -480,6 +512,9 @@ fn shutdown_stops_accepting_before_draining_an_existing_tls_request() {
             .await
             .unwrap();
         tls.flush().await.unwrap();
+        let allocation = timeout(Duration::from_secs(1), LISTENER_OBSERVATION.lock())
+            .await
+            .expect("listener observation could not acquire fixture allocation");
         stop.send(()).unwrap();
         timeout(Duration::from_secs(1), observation)
             .await
@@ -495,6 +530,7 @@ fn shutdown_stops_accepting_before_draining_an_existing_tls_request() {
             new_connection.is_err(),
             "listener remained bound during drain"
         );
+        drop(allocation);
         tls.write_all(b"Connection: close\r\n\r\n").await.unwrap();
         tls.flush().await.unwrap();
         let mut bytes = Vec::new();
