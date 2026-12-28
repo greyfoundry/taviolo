@@ -1,9 +1,13 @@
 //! Stable provider identity is distinct from a mutable alias or source address.
+mod bindings;
 use super::{
     AcquisitionError, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome, CycleOperation,
     CycleOutcome, Scope,
 };
 use crate::persistence::store::{RequestError, StoreClient};
+pub use bindings::{
+    DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord, DiscoveryCycleSourceSaved,
+};
 use sqlx::SqliteConnection;
 use std::{fmt, num::NonZeroU64};
 use taviolo_core::security::{LibraryId, PrincipalId};
@@ -158,6 +162,14 @@ pub struct DiscoverySourceAliasSaved {
 }
 
 pub(in crate::persistence) enum SourceOperation {
+    BindCycle {
+        scope: Scope,
+        input: DiscoveryCycleSourceInput,
+    },
+    CycleBinding {
+        scope: Scope,
+        cycle: super::DiscoveryCycleId,
+    },
     Register {
         scope: Scope,
         namespace: DiscoverySourceNamespace,
@@ -189,7 +201,9 @@ pub(in crate::persistence) enum SourceOperation {
 impl SourceOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
-            Self::Register { scope, .. }
+            Self::BindCycle { scope, .. }
+            | Self::CycleBinding { scope, .. }
+            | Self::Register { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Find { scope, .. }
             | Self::Revise { scope, .. }
@@ -199,6 +213,8 @@ impl SourceOperation {
     }
 }
 pub(in crate::persistence) enum SourceOutcome {
+    CycleBound(DiscoveryCycleSourceSaved),
+    CycleBinding(Option<DiscoveryCycleSourceRecord>),
     Registered(DiscoverySourceRegistered),
     Record(Option<DiscoverySourceRecord>),
     Revised(DiscoverySourceAliasSaved),
@@ -474,6 +490,12 @@ pub(super) async fn apply(
     operation: SourceOperation,
 ) -> Result<SourceOutcome, AcquisitionError> {
     match operation {
+        SourceOperation::BindCycle { scope, input } => bindings::bind(c, scope, input)
+            .await
+            .map(SourceOutcome::CycleBound),
+        SourceOperation::CycleBinding { scope, cycle } => bindings::read(c, scope, cycle)
+            .await
+            .map(SourceOutcome::CycleBinding),
         SourceOperation::Register {
             scope,
             namespace,

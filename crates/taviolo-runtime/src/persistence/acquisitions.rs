@@ -9,6 +9,7 @@ mod cooldowns;
 pub(super) mod cycles;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
+    DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord, DiscoveryCycleSourceSaved,
     DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey, DiscoverySourceAliasId,
     DiscoverySourceAliasInput, DiscoverySourceAliasKey, DiscoverySourceAliasRecord,
     DiscoverySourceAliasRef, DiscoverySourceAliasSaved, DiscoverySourceId,
