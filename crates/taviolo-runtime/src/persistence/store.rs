@@ -10,6 +10,7 @@ use super::acquisitions::{
     AcquisitionOperation, AcquisitionOutcome, AcquisitionQueuePage, AcquisitionRecord,
     HttpAcquisitionRequest,
 };
+use super::catalogue::{CatalogueError, CatalogueOperation, CatalogueOutcome};
 use super::local_authority::{
     AuthorityError, AuthorityOperation, AuthorityOutcome, ProvisionedScope, ProvisioningKey,
 };
@@ -111,6 +112,10 @@ impl<E: fmt::Display> fmt::Display for RequestError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for RequestError<E> {}
 
 pub(super) enum Command {
+    Catalogue(
+        CatalogueOperation,
+        oneshot::Sender<Result<CatalogueOutcome, RequestError<CatalogueError>>>,
+    ),
     Content(
         ContentOperation,
         std::sync::mpsc::SyncSender<Result<ContentOutcome, RequestError<ContentError>>>,
@@ -672,6 +677,15 @@ impl StoreClient {
         result.await.map_err(|_| RequestError::Unavailable)?
     }
 
+    pub(in crate::persistence) async fn catalogue(
+        &self,
+        operation: CatalogueOperation,
+    ) -> Result<CatalogueOutcome, RequestError<CatalogueError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Catalogue(operation, reply))?;
+        result.await.map_err(|_| RequestError::Unavailable)?
+    }
+
     async fn profile(
         &self,
         operation: ProfileOperation,
@@ -908,3 +922,92 @@ pub(super) enum ProbeMode {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod catalogue_queue_tests {
+    use super::*;
+    use crate::persistence::{
+        acquisitions::{DiscoverySourceIdentifier, DiscoverySourceNamespace},
+        catalogue::SourceItemIdentifier,
+        local_authority::{ProvisioningKey, provision_local_scope},
+    };
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    #[test]
+    fn admitted_catalogue_registration_survives_a_dropped_reply_and_exact_retry_recovers_it() {
+        let root = tempfile::tempdir().unwrap();
+        let scope = provision_local_scope(
+            root.path(),
+            &ProvisioningKey::parse("catalogue-reply").unwrap(),
+        )
+        .unwrap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let c = owner.client();
+                c.grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                    .await
+                    .unwrap();
+                let source = c
+                    .register_discovery_source(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &DiscoverySourceNamespace::parse("reply-account").unwrap(),
+                        &DiscoverySourceIdentifier::parse("reply-source").unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .source
+                    .id;
+                let native = SourceItemIdentifier::parse("reply-native-item").unwrap();
+                let (entered, entry) = std::sync::mpsc::channel();
+                let (release, resume) = std::sync::mpsc::channel();
+                c.enqueue::<CatalogueError>(Command::NativeProbe(NativeProbe {
+                    entered,
+                    release: resume,
+                    mode: ProbeMode::Close,
+                }))
+                .unwrap();
+                let reached = entry.recv_timeout(Duration::from_secs(20));
+                if reached.is_err() {
+                    let _ = release.send(());
+                    panic!("owned queue fixture did not reach its gate");
+                }
+                let mut request = Box::pin(c.register_source_item(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    source,
+                    &native,
+                ));
+                let readiness =
+                    poll_fn(|context| Poll::Ready(request.as_mut().poll(context))).await;
+                drop(request);
+                release.send(()).unwrap();
+                assert!(matches!(readiness, Poll::Pending));
+                // The subsequent FIFO query runs after the admitted message whose reply was dropped.
+                let found = c
+                    .find_source_item(scope.principal, scope.library, true, source, &native)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(found.provenance.is_some());
+                let retry = c
+                    .register_source_item(scope.principal, scope.library, true, source, &native)
+                    .await
+                    .unwrap();
+                assert!(retry.replayed);
+                assert_eq!(retry.item, found.item);
+                assert_eq!(retry.identity, found.identity);
+                assert_eq!(Some(retry.provenance), found.provenance);
+                owner.shutdown().await.unwrap();
+            });
+        assert!(!root.path().join("acquisition.key").exists());
+    }
+}

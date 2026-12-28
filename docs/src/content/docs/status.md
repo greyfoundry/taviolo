@@ -48,6 +48,8 @@ Preparation returns copied observations, not a live connection or pool. Unconfir
 
 - Native TLS hosting through `BrowserServer` and `TlsIdentity`: bounded explicit certificate/key loading, maintained Rustls safe defaults, numeric binding and owned bounded HTTP/1.1 connections with handshake/header/request/drain deadlines. Actual TCP tests use normal trust/hostname verification and native session routes; shutdown closes networking before separate native-store cleanup. Server CLI/configuration, certificate renewal/deployment profiles and real-browser qualification remain open.
 
+- Canonical catalogue metadata through the existing native StoreClient: exact scoped provider-native identities from matching channel/playlist sources share one logical item and mapping, with separate immutable source provenance. Database20 preserves earlier native/profile/source/page/charge history. Exact retries, atomic rollback, dropped replies and owned process recovery retain original IDs. Registration times are metadata, not publication, custody or completion; recurring-interest/pending-item admission remains integration work.
+
 ## Design direction, not working features
 
 The Rust modular monolith, native/managed/external providers, durable execution, a live SQLite execution kernel, library management, self-hosted delivery and device synchronisation are architectural direction.
