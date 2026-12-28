@@ -15,7 +15,7 @@ use taviolo_core::{
     security::{LibraryId, PrincipalId},
 };
 // Frozen format22 schema1 body, deliberately independent of the current writer.
-const V22_BODY:&[u8]=br#"{"version":1,"context":{"parallelism":[2,null,null,8],"default_discovery":[300,0,8,0,null,null,0],"group":[null,null,null,null,null,null,null],"operation":[null,null,null,null,null,null,null],"bounds":[30,16,4,64]},"explanation":{"profile":{"schema":1,"revision":1,"parallelism":[2],"parent":[],"discovery":[null,null,null,null,null,null,null]},"parallelism":{"value":2,"ceiling":8,"origin":{"kind":1,"profile":[{"key":"pending-upgrade-policy","revision":1}]}},"policy":[300,0,3,0,null,null,0],"bounds":[30,16,4,64],"origins":[{"kind":0,"profile":[]},{"kind":3,"profile":[]},{"kind":0,"profile":[]},{"kind":0,"profile":[]}],"lineage":[{"key":"pending-upgrade-policy","revision":1}]}}"#;
+pub(super) const V22_BODY:&[u8]=br#"{"version":1,"context":{"parallelism":[2,null,null,8],"default_discovery":[300,0,8,0,null,null,0],"group":[null,null,null,null,null,null,null],"operation":[null,null,null,null,null,null,null],"bounds":[30,16,4,64]},"explanation":{"profile":{"schema":1,"revision":1,"parallelism":[2],"parent":[],"discovery":[null,null,null,null,null,null,null]},"parallelism":{"value":2,"ceiling":8,"origin":{"kind":1,"profile":[{"key":"pending-upgrade-policy","revision":1}]}},"policy":[300,0,3,0,null,null,0],"bounds":[30,16,4,64],"origins":[{"kind":0,"profile":[]},{"kind":3,"profile":[]},{"kind":0,"profile":[]},{"kind":0,"profile":[]}],"lineage":[{"key":"pending-upgrade-policy","revision":1}]}}"#;
 type Rows = Vec<(String, Vec<String>)>;
 async fn prior_rows(c: &mut SqliteConnection, tables: &[String], cycle: i64) -> Rows {
     let mut result = Vec::new();
@@ -182,9 +182,9 @@ fn v22_pending_upgrade_preserves_native_catalogue_interest_original_policy_sourc
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 23);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 24);
     assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 23);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 24);
     assert_eq!(observe(), before);
     assert!(matches!(
         prepare_with(root.path(), prior),

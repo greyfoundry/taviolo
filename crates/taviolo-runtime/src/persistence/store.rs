@@ -1486,3 +1486,7 @@ mod compound_pending_queue_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "store_source_material_tests.rs"]
+mod source_material_queue_tests;
