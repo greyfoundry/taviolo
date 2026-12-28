@@ -6,7 +6,7 @@ use std::fmt;
 use zeroize::Zeroizing;
 
 /// Validated caller-supplied ceilings; no implicit production defaults.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeedLimits {
     bytes: usize,
     entries: usize,
@@ -15,6 +15,31 @@ pub struct FeedLimits {
     representations: usize,
 }
 impl FeedLimits {
+    /// Maximum supplied document bytes; a finite input ceiling, not a completion size.
+    #[must_use]
+    pub fn max_bytes(self) -> u32 {
+        self.bytes as u32
+    }
+    /// Maximum entries in one complete supplied document.
+    #[must_use]
+    pub fn max_entries(self) -> u16 {
+        self.entries as u16
+    }
+    /// Maximum nested element depth.
+    #[must_use]
+    pub fn max_depth(self) -> u8 {
+        self.depth as u8
+    }
+    /// Maximum decoded text or attribute bytes.
+    #[must_use]
+    pub fn max_text_bytes(self) -> u32 {
+        self.text as u32
+    }
+    /// Maximum declared representations per entry.
+    #[must_use]
+    pub fn max_representations(self) -> u8 {
+        self.representations as u8
+    }
     /// # Errors
     /// All values must be positive: bytes<=4MiB, entries<=256, depth<=64,
     /// text/attribute bytes<=64KiB, enclosure representations per entry<=16.

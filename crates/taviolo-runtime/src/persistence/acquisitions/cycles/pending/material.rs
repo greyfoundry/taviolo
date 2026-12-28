@@ -419,3 +419,78 @@ pub(super) async fn check_charge(
 
 #[cfg(test)]
 mod transaction_tests;
+
+#[cfg(test)]
+pub(in crate::persistence) async fn source_material_24_fixture_on_connection(
+    c: &mut SqliteConnection,
+    root: &std::path::Path,
+    principal: PrincipalId,
+    library: LibraryId,
+    cycle: DiscoveryCycleId,
+) -> Result<(RecurringSourcePageSaved, RecurringSourceItemAdmission), AcquisitionError> {
+    use crate::persistence::acquisitions::SourceUri;
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    crate::persistence::acquisitions::authorize(c, principal, library, true).await?;
+    let mut runtime = SourceRuntime::new(root);
+    let saved = pages::record(
+        c,
+        &mut runtime,
+        scope,
+        RecurringSourcePageInput {
+            page: RecurringPageInput {
+                cycle,
+                key: DiscoveryPageKey::parse("genuine24-owned-source-page")?,
+                expected_previous: 0,
+                observed_at: 124,
+                end: DiscoveryPageEnd::Exhausted,
+                items: vec![RecurringPageItemInput {
+                    identifier: SourceItemIdentifier::parse("genuine24-owned-source-item")
+                        .map_err(|_| AcquisitionError::Integrity)?,
+                    eligibility: DiscoveryEligibility::Eligible,
+                    published_at: None,
+                }],
+            },
+            adapter: SourceAdapterTag::parse("owned-source24/v1")?,
+            document: SourceUri::from_owned("https://owned.example.test/genuine24-feed".into())?,
+            continuation: None,
+            items: vec![SourceItemMaterialInput {
+                publication: SourcePublicationInput {
+                    raw: None,
+                    unix_seconds: None,
+                },
+                representations: vec![SourceRepresentationInput {
+                    source: SourceUri::from_owned(
+                        "https://owned.example.test/genuine24-media".into(),
+                    )?,
+                    media_type: None,
+                    declared_length: Some(7),
+                }],
+            }],
+        },
+    )
+    .await?;
+    let admitted = admission::admit(
+        c,
+        &mut runtime,
+        scope,
+        RecurringSourceHttpItem {
+            cycle,
+            representation: saved.record.items[0].representations[0],
+            request_key: AcquisitionKey::parse("genuine24-owned-source-job")?,
+            max_bytes: 100,
+            max_attempts: 2,
+        },
+        RecurringAdmissionLimits {
+            max_pending: NonZeroU32::new(64).ok_or(AcquisitionError::Integrity)?,
+            discovery_bounds: DiscoveryBounds {
+                minimum_interval_seconds: NonZeroU32::new(30).ok_or(AcquisitionError::Integrity)?,
+                max_recurring_items: 16,
+                max_backfill_admissions: 4,
+                max_recent_selection: 64,
+            },
+            parallelism_ceiling: NonZeroU16::new(8).ok_or(AcquisitionError::Integrity)?,
+        },
+    )
+    .await?;
+    Ok((saved, admitted))
+}

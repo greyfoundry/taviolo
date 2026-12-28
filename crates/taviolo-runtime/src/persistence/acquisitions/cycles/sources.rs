@@ -1,5 +1,6 @@
 //! Stable provider identity is distinct from a mutable alias or source address.
 mod bindings;
+pub(super) mod configuration;
 use super::{
     AcquisitionError, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome, CycleOperation,
     CycleOutcome, Scope,
@@ -7,6 +8,10 @@ use super::{
 use crate::persistence::store::{RequestError, StoreClient};
 pub use bindings::{
     DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord, DiscoveryCycleSourceSaved,
+};
+pub use configuration::{
+    FeedSourceConfigurationInput, FeedSourceConfigurationRecord, FeedSourceConfigurationRef,
+    FeedSourceConfigurationSaved, ResolvedFeedSourceConfiguration,
 };
 use sqlx::SqliteConnection;
 use std::{fmt, num::NonZeroU64};
