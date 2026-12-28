@@ -1,0 +1,7 @@
+# Native pending feed work
+
+Owns typed pending claims and the native admission lifecycle on the existing acquisition connection. The immutable run mode separates saved-item work from HTTP document observation. Claims share the original source-run attempt journal and capacity count, without resolving the initial feed address or opening its key.
+
+The execution module freezes the canonical selection window at single dispatch. Every admission reuses the original protected representation, canonical charge and existing HTTP-job transaction. Fresh grants, enablement, lease and supplied ceilings still apply. Temporary queue pressure leaves ownership and unused budget intact; successful completion requires a drained fixed window or its original exhausted budget. Its retained native receipt never asserts provider exhaustion or media completion. Completed native evidence permits only an existing exact full-intent replay through managed admission, never a fresh item or reopened budget.
+
+The blocking owner borrows the store until accepted commands return and the negative or derived successful boundary is acknowledged. Current dispatched work cannot be reconciled by expiry. Prior-owner recovery uses the original exact lease and explicit failure/retry intent through the existing reconciliation policy. These are finite native operations, without another scheduler, queue, runtime or per-interest thread.

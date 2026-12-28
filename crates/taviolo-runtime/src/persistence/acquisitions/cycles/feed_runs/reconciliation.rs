@@ -33,7 +33,22 @@ pub(super) async fn apply(
     lease: FeedRunLease,
     disposition: FeedRunFailureDisposition,
 ) -> Result<FeedRunStoppedRecord, AcquisitionError> {
+    apply_mode(c, runtime, scope, lease, disposition, FeedRunMode::Observe).await
+}
+pub(super) async fn apply_mode(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: FeedRunLease,
+    disposition: FeedRunFailureDisposition,
+    expected: FeedRunMode,
+) -> Result<FeedRunStoppedRecord, AcquisitionError> {
     let id = lease.attempt.run;
+    let mode: Option<i64> = sqlx::query_scalar("SELECT r.mode FROM recurring_feed_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.id=? AND d.principal_id=? AND d.library_id=?")
+        .bind(id.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
+    if FeedRunMode::load(mode.ok_or(AcquisitionError::StaleAttempt)?)? != expected {
+        return Err(AcquisitionError::FeedRunModeMismatch);
+    }
     let (failure, retry) = policy(disposition)?;
     type Original = (
         Option<Vec<u8>>,

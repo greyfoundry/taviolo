@@ -89,3 +89,73 @@ pub(in crate::persistence) fn feed_run_26_fixture()
     });
     (f.root, f.scope, input)
 }
+
+/// Seeds a real format26 run through the retained interval/policy operations and published26 SQL.
+/// The caller holds a genuine first26 manifest database; no current schema or ledger is downgraded.
+pub(in crate::persistence) async fn feed_run_26_upgrade_fixture_on_connection(
+    c: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    existing_cycle: DiscoveryCycleId,
+    configuration: FeedSourceConfigurationRef,
+) -> Result<RecurringFeedRunId, AcquisitionError> {
+    use super::super::{intervals, recurring_policy};
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    let policy = recurring_policy::read(c, scope, existing_cycle)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    let desired = policy.explanation.policy;
+    let schedule = match intervals::apply(
+        c,
+        intervals::IntervalOperation::Revise {
+            scope,
+            key: IntervalScheduleKey::parse("genuine26-original-run")?,
+            expected: 0,
+            policy: IntervalPolicy::new(
+                100,
+                desired.cadence.interval_seconds,
+                desired.cadence.catch_up,
+                desired.recurring_item_limit,
+            )?,
+        },
+    )
+    .await?
+    {
+        intervals::IntervalOutcome::Saved(v) => v.schedule,
+        _ => return Err(AcquisitionError::Integrity),
+    };
+    planning::bind(
+        c,
+        scope,
+        policy.interest.interest.id,
+        schedule.reference.schedule,
+    )
+    .await?;
+    let trigger = intervals::next_for_feed(c, scope, schedule.reference, None, 100)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    recurring_policy::apply(
+        c,
+        recurring_policy::RecurringOperation::Bind {
+            scope,
+            input: Box::new(RecurringCyclePolicyInput {
+                cycle: trigger.cycle.id,
+                interest: policy.interest.interest.id,
+                revision: policy.interest.revision,
+                purpose: RecurringCyclePurpose::Recurring,
+                alias: None,
+                context: policy.context,
+            }),
+        },
+    )
+    .await?;
+    let id:i64=sqlx::query_scalar("INSERT INTO recurring_feed_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at) VALUES(?,?,?,-1,100,?,?,1,2,100,100) RETURNING id")
+        .bind(trigger.cycle.id.get() as i64).bind(schedule.reference.schedule.get() as i64).bind(schedule.reference.revision.get() as i64).bind(configuration.source.get() as i64).bind(configuration.revision.get() as i64).fetch_one(&mut *c).await?;
+    sqlx::query("UPDATE recurring_feed_runs SET phase=1,attempts=1,active_generation=1 WHERE id=?")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    sqlx::query("INSERT INTO recurring_feed_attempts(run_id,generation,owner,incarnation,claimed_at,observed_at,lease_until) SELECT ?,1,?,execution_incarnation,100,100,200 FROM acquisition_state WHERE id=1")
+        .bind(id).bind([41u8;16].as_slice()).execute(c).await?;
+    RecurringFeedRunId::from_u64(id as u64)
+}

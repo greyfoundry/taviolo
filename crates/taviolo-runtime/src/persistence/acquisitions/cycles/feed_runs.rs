@@ -1,4 +1,12 @@
 //! Configured feed runs bind exact due occurrences through the existing owner.
+mod admission;
+mod pending;
+pub(in crate::persistence) use admission::ManagedFeedCycle;
+pub use pending::{
+    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
+    PendingFeedLease,
+};
+pub(crate) use pending::{PendingFeedCommand, PendingFeedReply};
 mod cooldown;
 mod host_cooldown;
 pub(in crate::persistence) use host_cooldown::restriction as feed_host_restriction;
@@ -16,6 +24,8 @@ use super::*;
 use crate::persistence::recurring_interests::{RecurringInterestContext, RecurringInterestId};
 #[cfg(test)]
 pub(in crate::persistence) use fixtures::feed_run_26_fixture;
+#[cfg(test)]
+pub(in crate::persistence) use fixtures::feed_run_26_upgrade_fixture_on_connection;
 pub(crate) use leases::FeedRunDispatch;
 pub use leases::{
     FeedRunAttempt, FeedRunClaim, FeedRunClaimDecision, FeedRunClaimLimits, FeedRunDeferReason,
@@ -24,6 +34,28 @@ pub use leases::{
 pub use observation::{FeedRunObserved, FeedRunStoppedRecord};
 use std::num::NonZeroU64;
 use taviolo_core::jobs::JobState;
+
+/// Explicit native work kind, separate from adapter selection and HTTP completion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedRunMode {
+    Observe,
+    PendingDrain,
+}
+impl FeedRunMode {
+    fn stored(self) -> i64 {
+        match self {
+            Self::Observe => 0,
+            Self::PendingDrain => 1,
+        }
+    }
+    fn load(value: i64) -> Result<Self, AcquisitionError> {
+        match value {
+            0 => Ok(Self::Observe),
+            1 => Ok(Self::PendingDrain),
+            _ => Err(AcquisitionError::Integrity),
+        }
+    }
+}
 
 /// Actual compiled adapter contract selected for a run, separate from desired input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +123,7 @@ pub struct RecurringFeedRunInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecurringFeedRunRecord {
     pub id: RecurringFeedRunId,
+    pub mode: FeedRunMode,
     pub trigger: IntervalCycleReceipt,
     pub policy: RecurringCyclePolicySnapshot,
     pub configuration: FeedSourceConfigurationRecord,
@@ -119,6 +152,10 @@ pub(in crate::persistence) enum FeedRunOperation {
         scope: Scope,
         input: Box<RecurringFeedRunInput>,
     },
+    PlanPending {
+        scope: Scope,
+        input: Box<RecurringFeedRunInput>,
+    },
     Inspect {
         scope: Scope,
         id: RecurringFeedRunId,
@@ -127,6 +164,19 @@ pub(in crate::persistence) enum FeedRunOperation {
         scope: Scope,
         id: RecurringFeedRunId,
         limits: FeedRunClaimLimits,
+    },
+    Pending {
+        scope: Scope,
+        command: Box<PendingFeedCommand>,
+    },
+    PendingResult {
+        scope: Scope,
+        id: RecurringFeedRunId,
+    },
+    ClaimPending {
+        scope: Scope,
+        id: RecurringFeedRunId,
+        limits: PendingFeedClaimLimits,
     },
     Renew {
         scope: Scope,
@@ -200,6 +250,12 @@ pub(in crate::persistence) enum FeedRunOperation {
         id: FeedHostCooldownId,
         expected: NonZeroU64,
     },
+    AdmitItem {
+        scope: Scope,
+        run: RecurringFeedRunId,
+        input: Box<RecurringSourceHttpItem>,
+        limits: RecurringAdmissionLimits,
+    },
 }
 impl FeedRunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
@@ -207,8 +263,12 @@ impl FeedRunOperation {
             Self::Bind { scope, .. }
             | Self::Binding { scope, .. }
             | Self::Plan { scope, .. }
+            | Self::PlanPending { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Claim { scope, .. }
+            | Self::ClaimPending { scope, .. }
+            | Self::Pending { scope, .. }
+            | Self::PendingResult { scope, .. }
             | Self::Renew { scope, .. }
             | Self::Cancel { scope, .. }
             | Self::Uncertain { scope, .. }
@@ -223,6 +283,7 @@ impl FeedRunOperation {
             | Self::Reconcile { scope, .. }
             | Self::HostInspect { scope, .. }
             | Self::HostList { scope, .. }
+            | Self::AdmitItem { scope, .. }
             | Self::HostClear { scope, .. } => *scope,
             Self::Stopped(proof) => Scope {
                 principal: proof.input().principal,
@@ -241,6 +302,7 @@ impl FeedRunOperation {
     }
     pub(super) fn stopped_receipt(&self) -> bool {
         matches!(self, Self::Stopped(_) | Self::Feedback(_))
+            || matches!(self, Self::Pending { command, .. } if matches!(**command, PendingFeedCommand::Stopped(_)))
     }
 }
 pub(in crate::persistence) enum FeedRunOutcome {
@@ -249,6 +311,9 @@ pub(in crate::persistence) enum FeedRunOutcome {
     Planned(Option<Box<RecurringFeedRunPlanned>>),
     Record(Option<Box<RecurringFeedRunRecord>>),
     Claimed(FeedRunClaimDecision),
+    PendingClaimed(PendingFeedClaimDecision),
+    Pending(PendingFeedReply),
+    PendingResult(Option<Box<PendingFeedDrained>>),
     Lease(Option<Box<FeedRunLeaseStatus>>),
     Recovered(Vec<RecurringFeedRunRecord>),
     Stopped(FeedRunStoppedRecord),
@@ -260,6 +325,7 @@ pub(in crate::persistence) enum FeedRunOutcome {
     Host(Option<FeedHostCooldownMetadata>),
     HostPage(FeedHostCooldownPage),
     HostCleared(FeedHostCooldownCleared),
+    Admitted(RecurringSourceItemAdmission),
 }
 impl StoreClient {
     async fn feed_run(
@@ -332,6 +398,30 @@ impl StoreClient {
         validate(input).map_err(RequestError::Operation)?;
         match self
             .feed_run(FeedRunOperation::Plan {
+                scope,
+                input: Box::new(input),
+            })
+            .await?
+        {
+            FeedRunOutcome::Planned(v) => Ok(v.map(|v| *v)),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+    /// Pins one anchored pending-only occurrence without resolving or fetching its feed address.
+    /// Mode is part of the original adoption; retries cannot reinterpret an observe run.
+    /// # Errors
+    /// Requires current scoped enabled intent and the same bounded policy/configuration context.
+    pub async fn plan_next_recurring_feed_pending_drain(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        input: RecurringFeedRunInput,
+    ) -> Result<Option<RecurringFeedRunPlanned>, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        validate(input).map_err(RequestError::Operation)?;
+        match self
+            .feed_run(FeedRunOperation::PlanPending {
                 scope,
                 input: Box::new(input),
             })
@@ -422,6 +512,24 @@ pub(in crate::persistence) async fn apply(
         FeedRunOperation::Plan { scope, input } => planning::plan(c, runtime, scope, *input)
             .await
             .map(|v| FeedRunOutcome::Planned(v.map(Box::new))),
+        FeedRunOperation::PlanPending { scope, input } => {
+            planning::plan_mode(c, runtime, scope, *input, FeedRunMode::PendingDrain)
+                .await
+                .map(|v| FeedRunOutcome::Planned(v.map(Box::new)))
+        }
+        FeedRunOperation::Pending { scope, command } => pending::apply(c, runtime, scope, *command)
+            .await
+            .map(FeedRunOutcome::Pending),
+        FeedRunOperation::PendingResult { scope, id } => {
+            pending::read_result(c, runtime, scope, id)
+                .await
+                .map(|v| FeedRunOutcome::PendingResult(v.map(Box::new)))
+        }
+        FeedRunOperation::ClaimPending { scope, id, limits } => {
+            pending::claim(c, runtime, scope, id, limits)
+                .await
+                .map(FeedRunOutcome::PendingClaimed)
+        }
         FeedRunOperation::Inspect { scope, id } => planning::read(c, runtime, scope, id)
             .await
             .map(|v| FeedRunOutcome::Record(v.map(Box::new))),
@@ -429,6 +537,14 @@ pub(in crate::persistence) async fn apply(
         FeedRunOperation::Observation { scope, id } => observation::read(c, runtime, scope, id)
             .await
             .map(|v| FeedRunOutcome::Observed(v.map(Box::new))),
+        FeedRunOperation::AdmitItem {
+            scope,
+            run,
+            input,
+            limits,
+        } => admission::admit(c, runtime, scope, run, *input, limits)
+            .await
+            .map(FeedRunOutcome::Admitted),
         op @ (FeedRunOperation::Feedback(_)
         | FeedRunOperation::SourceGate { .. }
         | FeedRunOperation::Cooldown { .. }

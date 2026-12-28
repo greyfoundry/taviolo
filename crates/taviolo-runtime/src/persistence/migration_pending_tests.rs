@@ -182,9 +182,9 @@ fn v22_pending_upgrade_preserves_native_catalogue_interest_original_policy_sourc
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 26);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 27);
     assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 26);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 27);
     assert_eq!(observe(), before);
     assert!(matches!(
         prepare_with(root.path(), prior),

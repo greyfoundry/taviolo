@@ -86,6 +86,17 @@ pub(super) async fn admit(
     input: RecurringSourceHttpItem,
     limits: RecurringAdmissionLimits,
 ) -> Result<RecurringSourceItemAdmission, AcquisitionError> {
+    admit_with_window(c, runtime, scope, input, limits, false, false).await
+}
+pub(super) async fn admit_with_window(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: RecurringSourceHttpItem,
+    limits: RecurringAdmissionLimits,
+    native_pending_window: bool,
+    replay_only: bool,
+) -> Result<RecurringSourceItemAdmission, AcquisitionError> {
     validate_admission(&input)?;
     let snapshot = policy(c, scope, input.cycle).await?;
     let Some(source) = pages::metadata(c, scope, input.representation.observation.page).await?
@@ -110,6 +121,9 @@ pub(super) async fn admit(
             return Err(AcquisitionError::CycleConflict);
         }
     } else {
+        if replay_only {
+            return Err(AcquisitionError::RecurringCandidateUnavailable);
+        }
         let current: Option<i64> = sqlx::query_scalar("SELECT observation_id FROM recurring_identity_heads WHERE interest_id=? AND identity_id=? AND item_id=?")
             .bind(snapshot.interest.interest.id.get() as i64).bind(row.identity.get() as i64)
             .bind(row.item.get() as i64).fetch_optional(&mut *c).await?;
@@ -120,14 +134,21 @@ pub(super) async fn admit(
             return Err(AcquisitionError::SourceRepresentationStale);
         }
         if let Some(tag) = pages::adapter(c, scope, input.cycle).await? {
-            if tag != source.adapter {
+            let compatible_native = native_pending_window
+                && tag.expose_tag() == "rss-atom/v1"
+                && matches!(source.adapter.expose_tag(), "rss2/v1" | "atom1/v1");
+            if tag != source.adapter && !compatible_native {
                 return Err(AcquisitionError::SourceMaterialInterface);
             }
         } else {
             let legacy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM discovery_pages WHERE cycle_id=?) OR EXISTS(SELECT 1 FROM recurring_selections WHERE cycle_id=?) OR EXISTS(SELECT 1 FROM discovery_cycle_items WHERE cycle_id=?)")
                 .bind(input.cycle.get() as i64).bind(input.cycle.get() as i64).bind(input.cycle.get() as i64).fetch_one(&mut *c).await?;
             if legacy {
-                return Err(AcquisitionError::SourceMaterialInterface);
+                let incompatible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM discovery_pages WHERE cycle_id=?) OR EXISTS(SELECT 1 FROM discovery_cycle_items WHERE cycle_id=?)")
+                    .bind(input.cycle.get() as i64).bind(input.cycle.get() as i64).fetch_one(&mut *c).await?;
+                if !native_pending_window || incompatible {
+                    return Err(AcquisitionError::SourceMaterialInterface);
+                }
             }
             let now = time::OffsetDateTime::now_utc().unix_timestamp();
             if now < 0 {
@@ -137,7 +158,11 @@ pub(super) async fn admit(
                 "INSERT INTO recurring_source_modes(cycle_id,adapter_tag,created_at) VALUES(?,?,?)",
             )
             .bind(input.cycle.get() as i64)
-            .bind(source.adapter.expose_tag())
+            .bind(if native_pending_window {
+                "rss-atom/v1"
+            } else {
+                source.adapter.expose_tag()
+            })
             .bind(now)
             .execute(&mut *c)
             .await?;
