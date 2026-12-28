@@ -58,8 +58,12 @@ Exact original item/input replay returns the original job/ordinal plus the cycle
 
 The typed client acknowledges its operation; shutdown acknowledges native closure and root release. Abandoning a polled waiter may lose a committed reply, so retry the identical cycle/item/request tuple. Read-only cycle metadata needs no source key; an input replay still needs the original source key to validate exact equality. Database14 appends cycle/item constraints without rewriting SQL1–13 or original data. No automatic history pruning or in-place downgrade is supported.
 
-This is trusted local SDK composition, with ordinary native integration tests and blocking native/CLI consumers. Wire resources, source discovery/aliases/cursors, automatic interval/calendar dispatch, backfill, richer eligibility/history and exact effective profile snapshots remain integration work. The existing pending queue and executor remain the only work authority. A budget snapshot is no grant or execution permission.
+This is trusted local SDK composition, with ordinary native integration tests and blocking native/CLI consumers. Wire resources, source discovery/cursors, automatic interval/calendar dispatch, backfill, richer eligibility/history and exact effective profile snapshots remain integration work. The existing pending queue and executor remain the only work authority. A budget snapshot is no grant or execution permission.
 
 ## Anchored interval SDK
 
 The [cycle subcomponent](cycles/README.md) adds immutable interval schedule revisions and atomically binds each committed occurrence to an existing discovery cycle. It shares this transaction, current CreateJob/operator checks and core timing/budget policies. It introduces no separate store, scheduler, source identity or execution permission.
+
+## Source identity SDK
+
+The same [cycle subcomponent](cycles/README.md#stable-sources-and-mutable-aliases) now registers exact stable provider identities and separately revisions mutable aliases. Scope includes principal, library and trusted adapter/account namespace. Alias reassignment/unbinding preserves earlier stable IDs and immutable observations; exact historical retry and fresh permission checks share the existing transaction. Database16 appends this metadata without changing SQL1–15. Actual discovery, source-to-cycle binding, cursor/history composition and automatic dispatch remain separate integration work.

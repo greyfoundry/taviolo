@@ -9,9 +9,13 @@ mod cooldowns;
 pub(super) mod cycles;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
-    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey, IntervalCatchUp,
-    IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
-    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+    DiscoveryHttpItem, DiscoveryItemAdmission, DiscoveryItemKey, DiscoverySourceAliasId,
+    DiscoverySourceAliasInput, DiscoverySourceAliasKey, DiscoverySourceAliasRecord,
+    DiscoverySourceAliasRef, DiscoverySourceAliasSaved, DiscoverySourceId,
+    DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
+    DiscoverySourceRegistered, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
+    IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
+    IntervalScheduleRef, IntervalScheduleSaved,
 };
 mod key_file;
 mod selection;
@@ -253,6 +257,8 @@ pub enum AcquisitionError {
     CycleConflict,
     CycleClosed,
     CycleBudgetExhausted,
+    InvalidDiscoveryIdentifier,
+    SourceConflict,
     IntervalNotFound,
     IntervalConflict,
 }
@@ -277,6 +283,8 @@ impl fmt::Display for AcquisitionError {
             Self::SourceCooling => {
                 "source cooldown active; inspect source cooldowns before retrying"
             }
+            Self::InvalidDiscoveryIdentifier => "invalid discovery identifier",
+            Self::SourceConflict => "discovery source or alias revision conflicts",
             Self::IntervalNotFound => "interval schedule not found",
             Self::IntervalConflict => "interval schedule or planning position conflicts",
             Self::CycleNotFound => "discovery cycle not found",
