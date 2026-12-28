@@ -1,9 +1,16 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod intervals;
+mod sources;
 pub use intervals::{
     IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+};
+pub use sources::{
+    DiscoverySourceAliasId, DiscoverySourceAliasInput, DiscoverySourceAliasKey,
+    DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
+    DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
+    DiscoverySourceRegistered,
 };
 
 use super::{
@@ -125,6 +132,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Source(sources::SourceOperation),
     Interval(intervals::IntervalOperation),
     Open {
         scope: Scope,
@@ -146,6 +154,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Source(sources::SourceOutcome),
     Interval(intervals::IntervalOutcome),
     Opened(DiscoveryCycleOpened),
     Record(Option<DiscoveryCycleRecord>),
@@ -328,6 +337,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Source(operation) => operation.scope(),
         CycleOperation::Interval(operation) => operation.scope(),
         CycleOperation::Open { scope, .. }
         | CycleOperation::Inspect { scope, .. }
@@ -336,6 +346,9 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
+        CycleOperation::Source(operation) => {
+            sources::apply(c, operation).await.map(CycleOutcome::Source)
+        }
         CycleOperation::Interval(operation) => intervals::apply(c, operation)
             .await
             .map(CycleOutcome::Interval),
