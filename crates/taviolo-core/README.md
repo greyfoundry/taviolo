@@ -7,6 +7,7 @@ The first implementation is a dependency-free library:
 - `security`: matches one principal/library/action grant and an operator decision, denying otherwise.
 - `policy`: selects an explicit or inherited parallelism value and rejects zero or above-ceiling values without clamping.
 - `policy::profiles`: resolves bounded single-parent ancestry using exact immutable revisions, explains scalar precedence and rejects cycles, missing/duplicate revisions and excess depth before applying the current ceiling.
+- `policy::discovery`: resolves typed cadence, recurring limit, atomic initial-backfill intent and observation-order preferences through that same bounded ancestry, with distinct group/subscription/operation provenance and fresh independent operator bounds.
 - `jobs`: validates fixed-size job state, fences attempt observations by job/incarnation/generation, bounds retries and retains cancellation/uncertainty until a definitive outcome.
 - `subscriptions`: validates a fixed-size logical-item cycle budget, preserves consumed counts and closure on restoration, and checks original charge membership without charging replay again.
 - `subscriptions::intervals`: plans exact anchored interval occurrences in finite bounded pages, with explicit all-missed/latest catch-up, current revision checks and clock-rollback preservation.
@@ -23,5 +24,7 @@ cargo test -p taviolo-core --all-targets --locked --offline
 cargo test -p taviolo-core --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
+
+Discovery policy resolution observes configuration only. Family persistence/adoption, pending-candidate selection and current effect enforcement remain runtime work; a result does not establish first-window evidence or publication-time ordering.
 
 No SQLx, Axum, Tokio, HTTP DTOs or client-framework dependencies belong here. Other domain directories remain ownership placeholders.

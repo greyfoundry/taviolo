@@ -140,6 +140,18 @@ taviolo explain-behavior-profile --config operator.json --library 1 --profile-ke
 
 Use actual provisioned IDs and an existing exact parent. Profile schema2, database format18 and bootstrap JSON schema1 are independent. Prepare explicitly before using the current binary; older manifests refuse the upgraded database. No in-place downgrade, generic restore or untrusted-host enforcement is certified by these tests.
 
+### Typed discovery preferences
+
+The dependency-free core now provides `policy::discovery::resolve_discovery_policy`. It shares bounded exact ancestry with the existing parallelism resolver and resolves cadence, recurring logical-item limit, initial-backfill intent and durable candidate-observation order independently. Complete caller-supplied defaults, nearest exact named template, group, subscription and operation replacements apply in that order. Omission inherits, while explicit disabled backfill replaces the whole initial choice. Results explain per-field origins, the exact selected chain and fresh operator bounds.
+
+Desired values are positive typed numbers. Current minimum interval, recurring-admission ceiling, initial-admission ceiling and recent-selection ceiling are supplied independently; zero item ceilings refuse positive requests without clamping. A valid recent-selection window can be larger than its admission budget. All selected ancestry must resolve even when later layers provide complete preferences. Existing parallelism API, stored payloads and CLI precedence remain unchanged. Both families retain 16 selected revisions, 64 relevant revisions per packet, exact parents, bounded error paths and deliberate structured explanation data.
+
+```sh
+cargo test -p taviolo-core --test discovery_policy --test profile_inheritance --test profiles --locked --offline
+```
+
+These are pure configuration observations. They do not persist a discovery profile, choose/admit pending items, establish publication time or a source creation frontier, activate backfill/recurring effects, or replace current grants/resource reservations. Runtime discovery-family adoption, exact policy/layer snapshots, source identity/interest history, publication-aware ordering, provider continuation and full effective execution-plan enforcement remain integration work. See the [policy contract](https://github.com/greyfoundry/taviolo/blob/main/crates/taviolo-core/src/policy/README.md).
+
 ### Logical-item cycle SDK and CLI
 
 The trusted local StoreClient can open/replay an immutable scoped cycle limit, inspect/close that cycle and atomically admit one logical item with its ordinary HTTP intent/input and one charge. Six new items with limit4 admit four. Exact original item/input replay remains recoverable after capacity, closure or owner restart; current grants still apply. Closing, cancellation, failure and unknown execution do not refund a charge. Reused manual/other-cycle job keys cannot manufacture a new item receipt.

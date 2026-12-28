@@ -4,6 +4,7 @@
 
 use std::num::NonZeroU16;
 
+pub mod discovery;
 pub mod profiles;
 
 /// Why a selected parallelism value cannot be used.
