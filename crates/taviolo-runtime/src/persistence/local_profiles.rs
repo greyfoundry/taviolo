@@ -12,10 +12,16 @@ use taviolo_core::policy::{ProfileError, resolve_parallelism};
 pub use taviolo_core::security::LibraryId;
 
 mod behavior;
+pub(in crate::persistence) mod discovery;
 pub use behavior::{
     BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot,
     BehaviorProfileValueSource, ProfileInheritanceDiagnostic, ProfileInheritanceIssue,
     ProfileParent, ProfileResolutionContext, explain_behavior_profile, revise_behavior_profile,
+};
+pub use discovery::{
+    DiscoveryParallelismExplanation, DiscoveryProfileContext, DiscoveryProfileExplanation,
+    DiscoveryProfileInput, DiscoveryProfileOrigins, DiscoveryProfileSnapshot,
+    DiscoveryProfileValueSource, explain_discovery_profile, revise_discovery_profile,
 };
 
 /// A case-sensitive local name, never a credential or executable expression.
@@ -91,6 +97,8 @@ pub enum ProfileStoreError {
     Conflict,
     /// Desired or selected parallelism violates scalar policy.
     Policy(ProfileError),
+    /// Resolved discovery preferences exceed fresh caller-supplied bounds.
+    DiscoveryPolicy(taviolo_core::policy::discovery::DiscoveryPolicyError),
     /// This payload kind requires a compatible typed profile interface.
     UnsupportedSchema,
     /// Bounded copied path information; Display omits all profile names.
@@ -119,6 +127,7 @@ impl fmt::Display for ProfileStoreError {
             Self::NotFound => "local profile library or revision was not found",
             Self::Conflict => "local profile revision conflicts with stored history",
             Self::Policy(_) => "local profile parallelism policy failed",
+            Self::DiscoveryPolicy(_) => "local profile discovery policy failed",
             Self::UnsupportedSchema => {
                 "local profile schema requires a compatible profile operation"
             }
@@ -255,6 +264,18 @@ pub(super) enum ProfileOperation {
         revision: i64,
         context: ProfileResolutionContext,
     },
+    ReviseDiscovery {
+        library: i64,
+        key: ProfileKey,
+        target: i64,
+        input: Box<DiscoveryProfileInput>,
+    },
+    ExplainDiscovery {
+        library: i64,
+        key: ProfileKey,
+        revision: i64,
+        context: Box<DiscoveryProfileContext>,
+    },
 }
 
 pub(super) enum ProfileOutcome {
@@ -262,6 +283,8 @@ pub(super) enum ProfileOutcome {
     Explained(ProfileExplanation),
     BehaviorRevised(BehaviorProfileSnapshot),
     BehaviorExplained(BehaviorProfileExplanation),
+    DiscoveryRevised(DiscoveryProfileSnapshot),
+    DiscoveryExplained(Box<DiscoveryProfileExplanation>),
 }
 
 impl ProfileOperation {
@@ -431,6 +454,22 @@ pub(super) async fn apply(
         } => behavior::explain_owned(connection, library, &key, revision, context)
             .await
             .map(ProfileOutcome::BehaviorExplained),
+        ProfileOperation::ReviseDiscovery {
+            library,
+            key,
+            target,
+            input,
+        } => discovery::revise_owned(connection, library, &key, target, &input)
+            .await
+            .map(ProfileOutcome::DiscoveryRevised),
+        ProfileOperation::ExplainDiscovery {
+            library,
+            key,
+            revision,
+            context,
+        } => discovery::explain_owned(connection, library, &key, revision, *context)
+            .await
+            .map(|e| ProfileOutcome::DiscoveryExplained(Box::new(e))),
     }
 }
 

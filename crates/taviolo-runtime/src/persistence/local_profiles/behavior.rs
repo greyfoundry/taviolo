@@ -101,7 +101,7 @@ impl fmt::Display for ProfileInheritanceDiagnostic {
     }
 }
 
-fn revision(value: u64) -> Result<i64, ProfileStoreError> {
+pub(super) fn revision(value: u64) -> Result<i64, ProfileStoreError> {
     i64::try_from(value)
         .ok()
         .filter(|n| *n > 0)
@@ -206,14 +206,14 @@ pub(super) async fn schema(
     .transpose()
 }
 
-fn scalar(raw: i64) -> Result<NonZeroU16, ProfileStoreError> {
+pub(super) fn scalar(raw: i64) -> Result<NonZeroU16, ProfileStoreError> {
     u16::try_from(raw)
         .ok()
         .and_then(NonZeroU16::new)
         .ok_or(ProfileStoreError::Integrity)
 }
 
-async fn read(
+pub(super) async fn read(
     c: &mut SqliteConnection,
     library: i64,
     key: &ProfileKey,
@@ -254,9 +254,9 @@ async fn read(
     }))
 }
 
-struct Loaded {
-    key: ProfileKey,
-    snapshot: BehaviorProfileSnapshot,
+pub(super) struct Loaded {
+    pub(super) key: ProfileKey,
+    pub(super) snapshot: BehaviorProfileSnapshot,
 }
 
 async fn ancestry(
@@ -265,45 +265,23 @@ async fn ancestry(
     key: &ProfileKey,
     snapshot: BehaviorProfileSnapshot,
 ) -> Result<Vec<Loaded>, ProfileStoreError> {
-    let mut next = snapshot.parent.clone();
-    let mut loaded = vec![Loaded {
-        key: key.clone(),
-        snapshot,
-    }];
-    while let Some(parent) = next {
-        if loaded.len() == profiles::MAX_PROFILE_DEPTH
-            || loaded
-                .iter()
-                .any(|n| n.key == parent.key && n.snapshot.revision == parent.revision)
-        {
-            break;
-        }
-        let Some(snapshot) = read(c, library, &parent.key, revision(parent.revision)?).await?
-        else {
-            break;
-        };
-        next = snapshot.parent.clone();
-        loaded.push(Loaded {
-            key: parent.key,
-            snapshot,
-        });
-    }
-    Ok(loaded)
+    let loaded = super::discovery::ancestry(c, library, key, snapshot.into()).await?;
+    super::discovery::legacy_projection(loaded)
 }
 
-fn core_reference(parent: &ProfileParent) -> ProfileRevisionRef<&str> {
+pub(super) fn core_reference(parent: &ProfileParent) -> ProfileRevisionRef<&str> {
     ProfileRevisionRef {
         profile: &parent.key.0,
         revision: NonZeroU64::new(parent.revision).expect("validated profile revision"),
     }
 }
-fn owned_reference(reference: ProfileRevisionRef<&str>) -> ProfileParent {
+pub(super) fn owned_reference(reference: ProfileRevisionRef<&str>) -> ProfileParent {
     ProfileParent {
         key: ProfileKey(reference.profile.to_owned()),
         revision: reference.revision.get(),
     }
 }
-fn resolution_error(error: ProfileResolutionError<&str>) -> ProfileStoreError {
+pub(super) fn resolution_error(error: ProfileResolutionError<&str>) -> ProfileStoreError {
     use ProfileInheritanceIssue as Issue;
     let (issue, path, next) = match error {
         ProfileResolutionError::Policy(error) => return ProfileStoreError::Policy(error),
@@ -326,7 +304,7 @@ fn resolution_error(error: ProfileResolutionError<&str>) -> ProfileStoreError {
     })
 }
 
-fn explain(
+pub(super) fn explain(
     loaded: &[Loaded],
     context: ProfileResolutionContext,
 ) -> Result<BehaviorProfileExplanation, ProfileStoreError> {
@@ -369,7 +347,7 @@ fn explain(
     })
 }
 
-async fn finish<T>(
+pub(super) async fn finish<T>(
     transaction: Transaction<'_, Sqlite>,
     outcome: Result<T, ProfileStoreError>,
 ) -> Result<T, ProfileStoreError> {
