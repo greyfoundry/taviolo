@@ -1302,3 +1302,187 @@ mod cycle_policy_queue_tests {
         assert!(!root.path().join("acquisition.key").exists());
     }
 }
+
+#[cfg(test)]
+mod compound_pending_queue_tests {
+    use super::*;
+    use crate::persistence::acquisitions::{
+        self, HttpAcquisitionRequest, RecurringAdmissionLimits, RecurringHttpItem,
+        RecurringPendingFixture, SourceUri,
+    };
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    #[test]
+    fn admitted_compound_page_and_admission_survive_dropped_replies_and_recover_complete_original_receipts()
+     {
+        for admit in [false, true] {
+            let RecurringPendingFixture {
+                root,
+                scope,
+                policy,
+                page,
+            } = acquisitions::recurring_pending_fixture();
+            let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let c = owner.client();
+                    let recorded = if admit {
+                        Some(
+                            c.record_recurring_discovery_page(
+                                scope.principal,
+                                scope.library,
+                                true,
+                                page.clone(),
+                            )
+                            .await
+                            .unwrap()
+                            .page,
+                        )
+                    } else {
+                        None
+                    };
+                    let limits = RecurringAdmissionLimits {
+                        max_pending: NonZeroU32::new(16).unwrap(),
+                        discovery_bounds: policy.context.discovery_bounds,
+                        parallelism_ceiling: NonZeroU16::new(8).unwrap(),
+                    };
+                    let request = || {
+                        let observed = &recorded.as_ref().unwrap().observations[0];
+                        RecurringHttpItem {
+                            cycle: policy.cycle,
+                            item: observed.item,
+                            identity: observed.identity,
+                            request_key: acquisitions::AcquisitionKey::parse(
+                                "dropped-compound-admission",
+                            )
+                            .unwrap(),
+                            request: HttpAcquisitionRequest::new(
+                                SourceUri::from_owned(
+                                    "https://fixture.invalid/dropped-pending".into(),
+                                )
+                                .unwrap(),
+                                100,
+                                2,
+                            )
+                            .unwrap(),
+                        }
+                    };
+                    let (entered, entry) = std::sync::mpsc::channel();
+                    let (release, resume) = std::sync::mpsc::channel();
+                    c.enqueue::<AcquisitionError>(Command::NativeProbe(NativeProbe {
+                        entered,
+                        release: resume,
+                        mode: ProbeMode::Close,
+                    }))
+                    .unwrap();
+                    let reached = entry.recv_timeout(Duration::from_secs(20));
+                    if reached.is_err() {
+                        let _ = release.send(());
+                        panic!("owned compound request did not reach its queue gate")
+                    }
+                    let readiness = if admit {
+                        let mut pending = Box::pin(c.admit_recurring_http_item(
+                            scope.principal,
+                            scope.library,
+                            true,
+                            request(),
+                            limits,
+                        ));
+                        let polled = poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;
+                        drop(pending);
+                        matches!(polled, Poll::Pending)
+                    } else {
+                        let mut pending = Box::pin(c.record_recurring_discovery_page(
+                            scope.principal,
+                            scope.library,
+                            true,
+                            page.clone(),
+                        ));
+                        let polled = poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;
+                        drop(pending);
+                        matches!(polled, Poll::Pending)
+                    };
+                    release.send(()).unwrap();
+                    assert!(readiness);
+                    let found = c
+                        .inspect_recurring_discovery_page_head(
+                            scope.principal,
+                            scope.library,
+                            true,
+                            policy.cycle,
+                        )
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(found.observations.len(), 2);
+                    assert_eq!(found.candidates.len(), 2);
+                    assert_eq!(found.policy.context, policy.context);
+                    if admit {
+                        let charge = found.candidates[0].cycle_admission.unwrap();
+                        assert_eq!(charge.ordinal.get(), 1);
+                        let replay = c
+                            .admit_recurring_http_item(
+                                scope.principal,
+                                scope.library,
+                                true,
+                                request(),
+                                limits,
+                            )
+                            .await
+                            .unwrap();
+                        assert!(replay.replayed);
+                        assert_eq!(replay.charge, charge);
+                        assert_eq!(
+                            c.inspect_recurring_pending(
+                                scope.principal,
+                                scope.library,
+                                true,
+                                policy.interest,
+                                None,
+                                NonZeroU16::new(16).unwrap()
+                            )
+                            .await
+                            .unwrap()
+                            .items
+                            .len(),
+                            1
+                        );
+                    } else {
+                        let replay = c
+                            .record_recurring_discovery_page(
+                                scope.principal,
+                                scope.library,
+                                true,
+                                page,
+                            )
+                            .await
+                            .unwrap();
+                        assert!(replay.replayed);
+                        assert_eq!(replay.page, found);
+                        assert_eq!(
+                            c.inspect_recurring_pending(
+                                scope.principal,
+                                scope.library,
+                                true,
+                                policy.interest,
+                                None,
+                                NonZeroU16::new(16).unwrap()
+                            )
+                            .await
+                            .unwrap()
+                            .items
+                            .len(),
+                            2
+                        );
+                    }
+                    owner.shutdown().await.unwrap();
+                });
+            assert_eq!(root.path().join("acquisition.key").exists(), admit);
+        }
+    }
+}

@@ -163,7 +163,7 @@ impl StoreClient {
         }
     }
 }
-fn interest_error(error: RecurringInterestError) -> AcquisitionError {
+pub(super) fn interest_error(error: RecurringInterestError) -> AcquisitionError {
     match error {
         RecurringInterestError::Denied => AcquisitionError::Denied,
         RecurringInterestError::NotFound => AcquisitionError::RecurringPolicyNotFound,
@@ -182,7 +182,7 @@ async fn interest_operation(
         .map_err(interest_error)
 }
 type Stored = (i64, i64, i64, i64, i64, i64, Option<Vec<u8>>);
-async fn read(
+pub(super) async fn read(
     c: &mut SqliteConnection,
     scope: Scope,
     cycle: DiscoveryCycleId,

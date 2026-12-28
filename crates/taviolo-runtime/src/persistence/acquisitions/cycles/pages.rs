@@ -17,6 +17,9 @@ use taviolo_core::security::{LibraryId, PrincipalId};
 #[derive(Clone, PartialEq, Eq)]
 pub struct DiscoveryPageKey(String);
 impl DiscoveryPageKey {
+    pub(super) fn storage_key(&self) -> &str {
+        &self.0
+    }
     /// # Errors
     /// Requires 1..64 case-sensitive ASCII letters/digits/dot/underscore/hyphen.
     pub fn parse(value: &str) -> Result<Self, AcquisitionError> {
@@ -36,14 +39,14 @@ pub enum DiscoveryEligibility {
     Ineligible,
 }
 impl DiscoveryEligibility {
-    fn stored(self) -> i64 {
+    pub(super) fn stored(self) -> i64 {
         match self {
             Self::Undetermined => 0,
             Self::Eligible => 1,
             Self::Ineligible => 2,
         }
     }
-    fn load(value: i64) -> Result<Self, AcquisitionError> {
+    pub(super) fn load(value: i64) -> Result<Self, AcquisitionError> {
         match value {
             0 => Ok(Self::Undetermined),
             1 => Ok(Self::Eligible),
@@ -59,13 +62,13 @@ pub enum DiscoveryPageEnd {
     Exhausted,
 }
 impl DiscoveryPageEnd {
-    fn stored(self) -> i64 {
+    pub(super) fn stored(self) -> i64 {
         match self {
             Self::More => 0,
             Self::Exhausted => 1,
         }
     }
-    fn load(value: i64) -> Result<Self, AcquisitionError> {
+    pub(super) fn load(value: i64) -> Result<Self, AcquisitionError> {
         match value {
             0 => Ok(Self::More),
             1 => Ok(Self::Exhausted),
@@ -235,7 +238,10 @@ fn sequence(value: u64) -> Result<i64, AcquisitionError> {
         .filter(|v| *v > 0)
         .ok_or(AcquisitionError::InvalidId)
 }
-fn reference(cycle: DiscoveryCycleId, value: i64) -> Result<DiscoveryPageRef, AcquisitionError> {
+pub(super) fn reference(
+    cycle: DiscoveryCycleId,
+    value: i64,
+) -> Result<DiscoveryPageRef, AcquisitionError> {
     let sequence = u64::try_from(value)
         .ok()
         .and_then(NonZeroU64::new)
@@ -261,7 +267,7 @@ fn validate_input(input: &DiscoveryPageInput) -> Result<(), AcquisitionError> {
     Ok(())
 }
 
-async fn head_position(
+pub(super) async fn head_position(
     c: &mut SqliteConnection,
     scope: Scope,
     cycle: DiscoveryCycleId,
@@ -276,7 +282,7 @@ async fn head_position(
 }
 type StoredPage = (String, i64, i64, i64);
 type StoredEntry = (i64, String, i64, Option<i64>, Option<i64>);
-async fn read(
+pub(super) async fn read(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: DiscoveryPageRef,
@@ -368,7 +374,7 @@ fn same_body(page: &DiscoveryPageRecord, input: &DiscoveryPageInput) -> bool {
             .zip(&input.items)
             .all(|(a, b)| a.item == b.item && a.eligibility == b.eligibility)
 }
-async fn record(
+pub(super) async fn record(
     c: &mut SqliteConnection,
     scope: Scope,
     input: DiscoveryPageInput,
@@ -421,7 +427,17 @@ async fn record(
     if reused {
         return Err(AcquisitionError::DiscoveryPageConflict);
     }
-    if head.is_none() {
+    append(c, scope, input, next, head.is_none()).await
+}
+/// Internal complete body append; callers own the transaction and prior phase checks.
+pub(super) async fn append(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    input: DiscoveryPageInput,
+    next: i64,
+    initialize_head: bool,
+) -> Result<DiscoveryPageSaved, AcquisitionError> {
+    if initialize_head {
         let id: Option<i64> = sqlx::query_scalar(
             "INSERT INTO discovery_page_heads(cycle_id) VALUES(?) RETURNING cycle_id",
         )
