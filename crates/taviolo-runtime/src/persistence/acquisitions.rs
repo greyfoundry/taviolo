@@ -16,15 +16,17 @@ pub use cycles::{
     DiscoveryPageSaved, DiscoverySourceAliasId, DiscoverySourceAliasInput, DiscoverySourceAliasKey,
     DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
-    DiscoverySourceRegistered, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
-    IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
-    IntervalScheduleRef, IntervalScheduleSaved, RecurringAdmissionLimits, RecurringCandidateRecord,
-    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
-    RecurringCyclePurpose, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
-    RecurringObservationRef, RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput,
-    RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
-    RecurringPendingPage, RecurringSourceHttpItem, RecurringSourceItemAdmission,
-    RecurringSourcePageInput, RecurringSourcePageRecord, RecurringSourcePageSaved,
+    DiscoverySourceRegistered, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
+    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, IntervalCatchUp,
+    IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
+    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+    RecurringAdmissionLimits, RecurringCandidateRecord, RecurringCyclePolicyInput,
+    RecurringCyclePolicySaved, RecurringCyclePolicySnapshot, RecurringCyclePurpose,
+    RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
+    RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,
+    RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage,
+    RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
+    RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedFeedSourceConfiguration,
     ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
     SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
     SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
@@ -48,6 +50,9 @@ pub use selection::{
     AcquisitionScanCursor, AcquisitionSelection, AcquisitionSelectionFailure, HttpClaimWindow,
     SelectionPressure, SourceHost,
 };
+
+#[cfg(test)]
+pub(super) use cycles::source_material_24_fixture_on_connection;
 
 use super::local_authority::{self, AuthorityOperation, AuthorityOutcome};
 use key_file::KeyFile;
@@ -249,6 +254,8 @@ pub struct AcquisitionQueuePage {
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
+    InvalidSourceConfiguration,
+    SourceConfigurationConflict,
     InvalidSourceMaterial,
     SourceMaterialInterface,
     SourceRepresentationStale,
@@ -289,6 +296,10 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidSourceConfiguration => "invalid bounded feed source configuration",
+            Self::SourceConfigurationConflict => {
+                "feed source configuration conflicts with stored revision"
+            }
             Self::InvalidSourceMaterial => "invalid bounded source material",
             Self::SourceRepresentationStale => "source representation is no longer current",
             Self::SourceMaterialInterface => "cycle requires complete source-material interface",

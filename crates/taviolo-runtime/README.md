@@ -91,3 +91,7 @@ The compiled [RSS2/Atom1 adapter](src/adapters/sources/feeds/README.md) accepts 
 ## Private HTTP retrieval locations
 
 The existing owned HTTP reader now transfers its final accepted response target once through `take_response_location` as a redacted private `SourceUri`. The supplied feed adapter can resolve relative enclosures/navigation against that actual final URI after redirects, including another explicitly allowed origin. Response/completion metadata remains URI-free and Copy; body, EOF, cancellation, stop/join and native acquisition authority retain their existing contracts. This adds no request loop, scheduler, checkpoint or automatic recurring service.
+
+## Declared feed source inputs
+
+The [native source configuration SDK](src/persistence/README.md#declared-feed-source-configuration) now retains a private initial feed address and the existing finite adapter bounds as immutable revisions on a stable source. Exact retries recover original input through later edits/reopen; metadata needs no source key. Database25 preserves published migrations1–24. Configuration, mutable aliases, observed pages and effect permission remain separate. Durable source runs/triggers and owned automatic feed orchestration remain subsequent integration work.

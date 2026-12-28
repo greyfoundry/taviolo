@@ -9,6 +9,9 @@ pub use material::{
     SourceRepresentationInput, SourceRepresentationRef,
 };
 mod pages;
+#[cfg(test)]
+pub(in crate::persistence) use material::source_material_24_fixture_on_connection;
+
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome,
     AcquisitionRecord, CycleOperation, CycleOutcome, DiscoveryCycleId, DiscoveryCycleRecord,

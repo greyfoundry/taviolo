@@ -33,7 +33,8 @@ pub use sources::{
     DiscoverySourceAliasId, DiscoverySourceAliasInput, DiscoverySourceAliasKey,
     DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
-    DiscoverySourceRegistered,
+    DiscoverySourceRegistered, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
+    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, ResolvedFeedSourceConfiguration,
 };
 
 use super::{
@@ -155,6 +156,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    FeedConfiguration(sources::configuration::FeedOperation),
     Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
@@ -180,6 +182,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    FeedConfiguration(sources::configuration::FeedOutcome),
     Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
@@ -366,6 +369,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::FeedConfiguration(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
@@ -378,6 +382,9 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
+        CycleOperation::FeedConfiguration(op) => sources::configuration::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::FeedConfiguration),
         CycleOperation::Pending(operation) => pending::apply(c, runtime, operation)
             .await
             .map(CycleOutcome::Pending),
@@ -587,3 +594,6 @@ async fn open_cycle(
         replayed: false,
     })
 }
+
+#[cfg(test)]
+pub(in crate::persistence) use pending::source_material_24_fixture_on_connection;

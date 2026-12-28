@@ -74,9 +74,16 @@ fn observe(root: &std::path::Path, tables: &[String]) -> Rows {
     })
 }
 
-#[test]
-fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_files_ledger_and_sequences()
- {
+pub(super) struct V23Fixture {
+    pub(super) root: tempfile::TempDir,
+    pub(super) files: serde_json::Value,
+    pub(super) scope: (i64, i64),
+    pub(super) cycle: i64,
+    pub(super) item: i64,
+    pub(super) job: i64,
+    pub(super) tables: Vec<String>,
+}
+pub(super) fn v23_fixture() -> V23Fixture {
     let (root, files, scope, _, _, canonical, _) = super::interest_upgrade::v20_fixture();
     let prior = embedded()[..23].to_vec();
     assert_eq!(
@@ -169,6 +176,31 @@ fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_f
         (cycle, item, job, tables)
     });
     drop(guard);
+    V23Fixture {
+        root,
+        files,
+        scope,
+        cycle,
+        item,
+        job,
+        tables,
+    }
+}
+#[test]
+fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_files_ledger_and_sequences()
+ {
+    let V23Fixture {
+        root,
+        files,
+        scope,
+        cycle,
+        item,
+        job,
+        tables,
+    } = v23_fixture();
+    let prior = embedded()[..23].to_vec();
+    let principal = PrincipalId(scope.0 as u128);
+    let library = LibraryId(scope.1 as u128);
     let before = observe(root.path(), &tables);
     let mut failing = prior.clone();
     failing.push(migration(
@@ -192,9 +224,9 @@ fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_f
         23
     );
     assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 24);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 25);
     assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 24);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 25);
     assert_eq!(observe(root.path(), &tables), before);
     assert!(matches!(
         prepare_with(root.path(), prior),

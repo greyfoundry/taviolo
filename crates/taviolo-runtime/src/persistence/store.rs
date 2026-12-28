@@ -1490,3 +1490,7 @@ mod compound_pending_queue_tests {
 #[cfg(test)]
 #[path = "store_source_material_tests.rs"]
 mod source_material_queue_tests;
+
+#[cfg(test)]
+#[path = "store_feed_configuration_tests.rs"]
+mod feed_configuration_queue_tests;
