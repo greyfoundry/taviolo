@@ -174,7 +174,7 @@ fn host_tag(key: &auth::SecretKey, host: &SourceHost) -> Result<[u8; 32], Acquis
     bytes.try_into().map_err(|_| AcquisitionError::Integrity)
 }
 
-/// At most one job and one exact-host row, both using existing unique keys.
+/// At most one job, one acquisition-host and one feed-host row, each using unique keys.
 pub(super) async fn eligibility(
     c: &mut SqliteConnection,
     runtime: &mut SourceRuntime<'_>,
@@ -191,12 +191,66 @@ pub(super) async fn eligibility(
         .bind(record.principal.0 as i64)
         .bind(record.library.0 as i64)
         .bind(tag.as_ref().map(|v| v.as_slice()))
-        .fetch_all(c)
+        .fetch_all(&mut *c)
         .await?;
-    restriction(rows, now)
+    let existing = restriction(rows, now)?;
+    let feed = super::cycles::feed_host_restriction(
+        c,
+        record.principal,
+        record.library,
+        tag.as_ref(),
+        now,
+    )
+    .await?;
+    Ok(combine(existing, feed))
 }
 
-fn restriction(
+/// Reuses the existing exact-host policy for configured discovery subjects.
+pub(super) async fn host_eligibility(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    principal: taviolo_core::security::PrincipalId,
+    library: taviolo_core::security::LibraryId,
+    host: &SourceHost,
+    now: i64,
+) -> Result<Option<SourceCooldownDelay>, AcquisitionError> {
+    let Some(key) = policy_key(c, runtime, false).await? else {
+        return Ok(None);
+    };
+    let tag = host_tag(&key, host)?;
+    let rows:Vec<(Option<i64>,i64)>=sqlx::query_as("SELECT not_before,observed_at FROM source_cooldowns WHERE principal_id=? AND library_id=? AND host_tag=?").bind(principal.0 as i64).bind(library.0 as i64).bind(tag.as_slice()).fetch_all(&mut *c).await?;
+    let existing = restriction(rows, now)?;
+    let feed = super::cycles::feed_host_restriction(c, principal, library, Some(&tag), now).await?;
+    Ok(combine(existing, feed))
+}
+
+pub(super) async fn feedback_host_tag(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    host: &SourceHost,
+) -> Result<[u8; 32], AcquisitionError> {
+    let key = policy_key(c, runtime, true)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    host_tag(&key, host)
+}
+fn combine(
+    a: Option<SourceCooldownDelay>,
+    b: Option<SourceCooldownDelay>,
+) -> Option<SourceCooldownDelay> {
+    match (a, b) {
+        (Some(SourceCooldownDelay::Paused), _) | (_, Some(SourceCooldownDelay::Paused)) => {
+            Some(SourceCooldownDelay::Paused)
+        }
+        (Some(SourceCooldownDelay::Until(a)), Some(SourceCooldownDelay::Until(b))) => {
+            Some(SourceCooldownDelay::Until(a.max(b)))
+        }
+        (Some(v), None) | (None, Some(v)) => Some(v),
+        (None, None) => None,
+    }
+}
+
+pub(super) fn restriction(
     rows: Vec<(Option<i64>, i64)>,
     now: i64,
 ) -> Result<Option<SourceCooldownDelay>, AcquisitionError> {

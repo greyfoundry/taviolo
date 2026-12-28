@@ -1,6 +1,6 @@
 //! Compound source observations and logical pending/admission through one owner.
 mod admission;
-mod material;
+pub(super) mod material;
 pub use material::{
     RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
     RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedSourceDocument,
@@ -479,6 +479,7 @@ pub(super) async fn apply(
             .await
             .map(PendingOutcome::Source),
         PendingOperation::Record { scope, input } => {
+            super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
             material::require_plain(c, scope, input.cycle).await?;
             pages::record(c, scope, input)
                 .await
@@ -513,6 +514,7 @@ pub(super) async fn apply(
             input,
             limits,
         } => {
+            super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
             material::require_plain(c, scope, input.cycle).await?;
             admission::admit(c, runtime, scope, *input, limits)
                 .await

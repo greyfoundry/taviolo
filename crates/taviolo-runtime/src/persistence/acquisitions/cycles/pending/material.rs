@@ -1,7 +1,7 @@
 //! Compound source-private document/representation material behind the existing owner.
 mod admission;
 mod codec;
-mod pages;
+pub(in crate::persistence) mod pages;
 use super::*;
 use std::{fmt, num::NonZeroU8};
 
@@ -289,7 +289,7 @@ impl StoreClient {
         }
     }
 }
-fn validate(input: &RecurringSourcePageInput) -> Result<(), AcquisitionError> {
+pub(crate) fn validate(input: &RecurringSourcePageInput) -> Result<(), AcquisitionError> {
     super::pages::validate(&input.page)?;
     if input.items.len() != input.page.items.len() {
         return Err(AcquisitionError::InvalidSourceMaterial);
@@ -346,12 +346,18 @@ pub(super) async fn apply(
             scope,
             input,
             limits,
-        } => admission::admit(c, runtime, scope, *input, limits)
-            .await
-            .map(SourceOutcome::Admitted),
-        SourceOperation::Record { scope, input } => pages::record(c, runtime, scope, *input)
-            .await
-            .map(|v| SourceOutcome::Saved(Box::new(v))),
+        } => {
+            super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+            admission::admit(c, runtime, scope, *input, limits)
+                .await
+                .map(SourceOutcome::Admitted)
+        }
+        SourceOperation::Record { scope, input } => {
+            super::super::feed_runs::require_unowned_cycle(c, scope, input.page.cycle).await?;
+            pages::record(c, runtime, scope, *input)
+                .await
+                .map(|v| SourceOutcome::Saved(Box::new(v)))
+        }
         SourceOperation::Inspect { scope, reference } => pages::metadata(c, scope, reference)
             .await
             .map(|v| SourceOutcome::Page(v.map(Box::new))),

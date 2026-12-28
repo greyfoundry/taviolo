@@ -261,6 +261,16 @@ impl Drop for StoreOwner {
 }
 
 impl StoreClient {
+    pub(in crate::persistence) fn acquisition_blocking(
+        &self,
+        operation: AcquisitionOperation,
+    ) -> Result<AcquisitionOutcome, RequestError<AcquisitionError>> {
+        let (reply, result) = oneshot::channel();
+        self.enqueue(Command::Acquisition(operation, reply))?;
+        result
+            .blocking_recv()
+            .map_err(|_| RequestError::Unavailable)?
+    }
     pub(crate) async fn current_http_claim(
         &self,
         lease: super::acquisitions::AcquisitionLease,
@@ -1494,3 +1504,7 @@ mod source_material_queue_tests;
 #[cfg(test)]
 #[path = "store_feed_configuration_tests.rs"]
 mod feed_configuration_queue_tests;
+
+#[cfg(test)]
+#[path = "store_feed_run_tests.rs"]
+mod feed_run_queue_tests;

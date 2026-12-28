@@ -1,6 +1,18 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
+mod feed_runs;
+pub(in crate::persistence) use feed_runs::feed_host_restriction;
+#[cfg(test)]
+pub(in crate::persistence) use feed_runs::feed_run_26_fixture;
 mod intervals;
+pub use feed_runs::{
+    FeedHostCooldownCleared, FeedHostCooldownId, FeedHostCooldownMetadata, FeedHostCooldownPage,
+    FeedRunAdapter, FeedRunAttempt, FeedRunClaim, FeedRunClaimDecision, FeedRunClaimLimits,
+    FeedRunCooldown, FeedRunCooldownCleared, FeedRunDeferReason, FeedRunLease, FeedRunLeaseStatus,
+    FeedRunObserved, FeedRunStoppedRecord, RecurringFeedRunId, RecurringFeedRunInput,
+    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
+    RecurringFeedScheduleBound,
+};
 mod pending;
 pub use pending::{
     RecurringAdmissionLimits, RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission,
@@ -156,6 +168,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
     Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
@@ -182,6 +195,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
     Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
@@ -369,6 +383,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
@@ -380,8 +395,13 @@ pub(super) async fn apply(
         | CycleOperation::Close { scope, .. }
         | CycleOperation::Admit { scope, .. } => *scope,
     };
-    authorize(c, scope.principal, scope.library, scope.permits).await?;
+    if !matches!(&operation,CycleOperation::FeedRun(op) if op.stopped_receipt()) {
+        authorize(c, scope.principal, scope.library, scope.permits).await?;
+    }
     match operation {
+        CycleOperation::FeedRun(op) => feed_runs::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::FeedRun),
         CycleOperation::FeedConfiguration(op) => sources::configuration::apply(c, runtime, op)
             .await
             .map(CycleOutcome::FeedConfiguration),
@@ -403,6 +423,7 @@ pub(super) async fn apply(
             .map(CycleOutcome::Opened),
         CycleOperation::Inspect { id, .. } => read(c, scope, id).await.map(CycleOutcome::Record),
         CycleOperation::Close { id, .. } => {
+            feed_runs::require_unowned_cycle(c, scope, id).await?;
             let mut cycle = read(c, scope, id)
                 .await?
                 .ok_or(AcquisitionError::CycleNotFound)?;
@@ -597,3 +618,48 @@ async fn open_cycle(
 
 #[cfg(test)]
 pub(in crate::persistence) use pending::source_material_24_fixture_on_connection;
+
+#[cfg(test)]
+pub(in crate::persistence) async fn feed_configuration_25_fixture_on_connection(
+    c: &mut SqliteConnection,
+    root: &std::path::Path,
+    principal: PrincipalId,
+    library: LibraryId,
+    source: DiscoverySourceId,
+) -> Result<[FeedSourceConfigurationRef; 2], AcquisitionError> {
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    let mut runtime = SourceRuntime::new(root);
+    let mut references = Vec::new();
+    for (expected, name) in [(0, "genuine25-original-feed"), (1, "genuine25-future-feed")] {
+        let outcome = apply(
+            c,
+            &mut runtime,
+            CycleOperation::FeedConfiguration(sources::configuration::FeedOperation::Revise {
+                scope,
+                source,
+                expected,
+                input: Box::new(FeedSourceConfigurationInput {
+                    document: super::SourceUri::from_owned(format!(
+                        "https://owned.example.test/{name}"
+                    ))?,
+                    limits: crate::adapters::sources::feeds::FeedLimits::new(
+                        65536, 64, 16, 4096, 4,
+                    )
+                    .map_err(|_| AcquisitionError::Integrity)?,
+                }),
+            }),
+        )
+        .await?;
+        match outcome {
+            CycleOutcome::FeedConfiguration(sources::configuration::FeedOutcome::Saved(v)) => {
+                references.push(v.configuration.reference)
+            }
+            _ => return Err(AcquisitionError::Integrity),
+        }
+    }
+    references
+        .try_into()
+        .map_err(|_| AcquisitionError::Integrity)
+}
+
+pub(crate) use pending::material::validate as validate_recurring_source_page_input;

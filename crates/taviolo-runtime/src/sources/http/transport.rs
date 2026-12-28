@@ -83,26 +83,7 @@ impl Network {
     ) -> Result<HttpCompletion, HttpError> {
         let work = async {
             if let Some(authorization) = authorization {
-                let current = authorization
-                    .client
-                    .current_http_claim(authorization.lease)
-                    .await
-                    .map_err(|error| match error {
-                        crate::persistence::store::RequestError::Operation(
-                            crate::persistence::acquisitions::AcquisitionError::Denied,
-                        ) => HttpError::PermissionDenied,
-                        crate::persistence::store::RequestError::Operation(
-                            crate::persistence::acquisitions::AcquisitionError::StaleAttempt,
-                        ) => HttpError::StaleAttempt,
-                        _ => HttpError::AuthorityUnavailable,
-                    })?;
-                let original = Target::parse(current.source.expose_secret())?;
-                if current.record != authorization.record
-                    || current.record.max_bytes != max
-                    || original.url != target.url
-                {
-                    return Err(HttpError::ClaimMismatch);
-                }
+                authorization.validate(target, max).await?;
             }
             let completion = self.follow(target, max, output, authorization).await?;
             output.send(Event::End).await?;
@@ -113,7 +94,7 @@ impl Network {
             Some(authorization) => {
                 let heartbeat = async {
                     loop {
-                        tokio::time::sleep(Duration::from_secs(20).min(self.limits.phase)).await;
+                        tokio::time::sleep(authorization.heartbeat(self.limits.phase)).await;
                         if let Err(error) = authorization.check().await {
                             break error;
                         }

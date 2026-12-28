@@ -5,8 +5,11 @@
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
 mod attempts;
+#[cfg(test)]
+pub(super) use cycles::feed_run_26_fixture;
 mod cooldowns;
 pub(super) mod cycles;
+pub(crate) use cycles::validate_recurring_source_page_input;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
     DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord, DiscoveryCycleSourceSaved,
@@ -16,12 +19,17 @@ pub use cycles::{
     DiscoveryPageSaved, DiscoverySourceAliasId, DiscoverySourceAliasInput, DiscoverySourceAliasKey,
     DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
-    DiscoverySourceRegistered, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
-    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, IntervalCatchUp,
-    IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
-    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
-    RecurringAdmissionLimits, RecurringCandidateRecord, RecurringCyclePolicyInput,
-    RecurringCyclePolicySaved, RecurringCyclePolicySnapshot, RecurringCyclePurpose,
+    DiscoverySourceRegistered, FeedHostCooldownCleared, FeedHostCooldownId,
+    FeedHostCooldownMetadata, FeedHostCooldownPage, FeedRunAdapter, FeedRunAttempt, FeedRunClaim,
+    FeedRunClaimDecision, FeedRunClaimLimits, FeedRunCooldown, FeedRunCooldownCleared,
+    FeedRunDeferReason, FeedRunLease, FeedRunLeaseStatus, FeedRunObserved, FeedRunStoppedRecord,
+    FeedSourceConfigurationInput, FeedSourceConfigurationRecord, FeedSourceConfigurationRef,
+    FeedSourceConfigurationSaved, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
+    IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
+    IntervalScheduleRef, IntervalScheduleSaved, RecurringAdmissionLimits, RecurringCandidateRecord,
+    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
+    RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
     RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
     RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,
     RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage,
@@ -51,6 +59,8 @@ pub use selection::{
     SelectionPressure, SourceHost,
 };
 
+#[cfg(test)]
+pub(super) use cycles::feed_configuration_25_fixture_on_connection;
 #[cfg(test)]
 pub(super) use cycles::source_material_24_fixture_on_connection;
 
@@ -254,6 +264,10 @@ pub struct AcquisitionQueuePage {
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
+    InvalidFeedRun,
+    FeedRunConflict,
+    FeedRunInterface,
+    FeedRunNotFound,
     InvalidSourceConfiguration,
     SourceConfigurationConflict,
     InvalidSourceMaterial,
@@ -296,6 +310,10 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidFeedRun => "invalid bounded recurring feed run",
+            Self::FeedRunConflict => "recurring feed run conflicts with original binding",
+            Self::FeedRunInterface => "schedule requires configured feed run interface",
+            Self::FeedRunNotFound => "recurring feed run binding is unavailable",
             Self::InvalidSourceConfiguration => "invalid bounded feed source configuration",
             Self::SourceConfigurationConflict => {
                 "feed source configuration conflicts with stored revision"

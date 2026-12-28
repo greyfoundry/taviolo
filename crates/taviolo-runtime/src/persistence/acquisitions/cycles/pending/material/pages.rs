@@ -52,7 +52,7 @@ fn load(value: i64) -> Result<SourcePublicationStatus, AcquisitionError> {
         _ => Err(AcquisitionError::Integrity),
     }
 }
-pub(super) async fn metadata(
+pub(in crate::persistence) async fn metadata(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: DiscoveryPageRef,
@@ -235,7 +235,7 @@ async fn same_material(
     }
     Ok(true)
 }
-pub(super) async fn record(
+pub(in crate::persistence) async fn record(
     c: &mut SqliteConnection,
     runtime: &mut SourceRuntime<'_>,
     scope: Scope,

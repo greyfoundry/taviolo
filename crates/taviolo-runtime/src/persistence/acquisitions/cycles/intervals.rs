@@ -287,7 +287,7 @@ impl StoreClient {
 }
 type StoredIntervalRevision = (i64, i64, i64, i64, i64, Option<i64>, bool);
 
-async fn read(
+pub(super) async fn read(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: IntervalScheduleRef,
@@ -392,9 +392,14 @@ pub(super) async fn apply(
             reference,
             previous,
             observed_at,
-        } => next(c, scope, reference, previous, observed_at)
-            .await
-            .map(IntervalOutcome::Next),
+        } => {
+            if super::feed_runs::bound_schedule(c, reference.schedule).await? {
+                return Err(AcquisitionError::FeedRunInterface);
+            }
+            next(c, scope, reference, previous, observed_at)
+                .await
+                .map(IntervalOutcome::Next)
+        }
     }
 }
 async fn revise(
@@ -459,7 +464,7 @@ fn cycle_key(
         tick
     ))
 }
-async fn receipt(
+pub(super) async fn receipt(
     c: &mut SqliteConnection,
     scope: Scope,
     schedule: IntervalScheduleRecord,
@@ -572,4 +577,14 @@ async fn next(
     }
     result.replayed = false;
     Ok(Some(result))
+}
+
+pub(super) async fn next_for_feed(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    reference: IntervalScheduleRef,
+    previous: Option<IntervalSchedulePosition>,
+    observed_at: i64,
+) -> Result<Option<IntervalCycleReceipt>, AcquisitionError> {
+    next(c, scope, reference, previous, observed_at).await
 }

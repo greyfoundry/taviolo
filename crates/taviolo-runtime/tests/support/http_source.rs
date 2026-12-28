@@ -16,6 +16,20 @@ use tokio::{
     time::timeout,
 };
 
+fn peer_stopped(result: std::io::Result<usize>) {
+    match result {
+        Ok(0) => {}
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::UnexpectedEof
+            ) => {}
+        other => panic!("expected stopped peer, observed {other:?}"),
+    }
+}
+
 pub enum Reply {
     Raw(Vec<u8>),
     Stall,
@@ -118,7 +132,7 @@ impl Fixture {
                                 if !delay.is_zero(){tokio::time::sleep(delay).await;}
                                 match handler(&request) {
                                     Reply::Raw(bytes)=>{let _=timeout(Duration::from_secs(5),stream.write_all(&bytes)).await;},
-                                    Reply::Stall=>{let mut eof=[0]; assert_eq!(timeout(Duration::from_secs(10),stream.read(&mut eof)).await.unwrap().unwrap(),0);},
+                                    Reply::Stall=>{let mut eof=[0]; peer_stopped(timeout(Duration::from_secs(10),stream.read(&mut eof)).await.unwrap());},
                                     Reply::Hold{prefix,suffix,mut gate}=>{
                                         if !matches!(timeout(Duration::from_secs(5),stream.write_all(&prefix)).await,Ok(Ok(()))){return;}
                                         let mut eof=[0];
@@ -126,7 +140,7 @@ impl Fixture {
                                             if *gate.borrow(){break;}
                                             tokio::select! {
                                                 changed=gate.changed()=>if changed.is_err(){return;},
-                                                read=stream.read(&mut eof)=>{assert_eq!(read.unwrap(),0);return;},
+                                                read=stream.read(&mut eof)=>{peer_stopped(read);return;},
                                             }
                                         }
                                         let _=timeout(Duration::from_secs(5),stream.write_all(&suffix)).await;
