@@ -145,6 +145,13 @@ pub(super) fn embedded() -> Vec<Migration> {
             )),
             false,
         ),
+        Migration::new(
+            18,
+            "discovery page observations".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(include_str!("../../migrations/0018_discovery_pages.sql")),
+            false,
+        ),
     ]
 }
 
@@ -543,7 +550,7 @@ mod tests {
                 rows
             })
         };
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         {
             let authority = StateAuthority::try_acquire(root.path()).unwrap();
             block_on(async {
@@ -561,7 +568,7 @@ mod tests {
                         .fetch_all(&mut c)
                         .await
                         .unwrap();
-                assert_eq!(versions, (1..=17).collect::<Vec<_>>());
+                assert_eq!(versions, (1..=18).collect::<Vec<_>>());
                 c.close().await.unwrap();
             });
         }
@@ -651,7 +658,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let identity = embedded()[0].clone();
         prepare_with(root.path(), vec![identity.clone()]).unwrap();
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -680,7 +687,7 @@ mod tests {
             prepare_with(root.path(), vec![identity]),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
     }
 
     #[test]
@@ -693,7 +700,7 @@ mod tests {
                 .schema_version,
             2
         );
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(matches!(
             prepare_with(root.path(), old_history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(3)))
@@ -728,7 +735,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -765,7 +772,7 @@ mod tests {
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 17);
+        assert_eq!(history.len(), 18);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
@@ -783,6 +790,7 @@ mod tests {
         assert_eq!(history[14].version, 15);
         assert_eq!(history[15].version, 16);
         assert_eq!(history[16].version, 17);
+        assert_eq!(history[17].version, 18);
         assert!(
             history
                 .iter()
@@ -825,7 +833,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -951,7 +959,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1186,7 +1194,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1275,7 +1283,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(!root.path().join("acquisition.key").exists());
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -1429,7 +1437,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1546,7 +1554,7 @@ mod tests {
         drop(guard);
         let key =
             zeroize::Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1791,7 +1799,7 @@ mod tests {
             }
         }
         // Public consumers require the current manifest after the historical13 proof.
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         let child = profiles::ProfileKey::parse("child").unwrap();
         let input = profiles::BehaviorProfileInput {
             parallelism: None,
@@ -1953,9 +1961,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -2149,7 +2157,7 @@ mod tests {
             prepare_with(root.path(), changed),
             Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
     }
 
     #[test]
@@ -2157,7 +2165,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut history = embedded();
         history.push(migration(
-            18,
+            19,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
         ));
         prepare_with(root.path(), history.clone()).unwrap();
@@ -2194,7 +2202,9 @@ mod tests {
                     .unwrap();
             assert_eq!(
                 versions,
-                [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+                [
+                    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+                ]
             );
             connection.close().await.unwrap();
         });
@@ -2205,7 +2215,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut failing = embedded();
         failing.push(migration(
-            18,
+            19,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
              INSERT INTO fixture VALUES (1);
              INSERT INTO absent_fixture VALUES (1);",
@@ -2214,7 +2224,7 @@ mod tests {
             prepare_with(root.path(), failing),
             Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
                 _,
-                18
+                19
             )))
         ));
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
@@ -2226,12 +2236,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 17);
+            assert_eq!(rows, 18);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
@@ -2243,16 +2253,16 @@ mod tests {
         drop(authority);
         let mut corrected = embedded();
         corrected.push(migration(
-            18,
+            19,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
         ));
         assert_eq!(
             prepare_with(root.path(), corrected).unwrap().schema_version,
-            18
+            19
         );
         assert!(matches!(
             prepare_database(root.path()),
-            Err(DatabaseError::Migration(MigrateError::VersionMissing(18)))
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(19)))
         ));
         let _next = StateAuthority::try_acquire(root.path()).unwrap();
     }
@@ -2384,9 +2394,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -2651,9 +2661,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -2934,9 +2944,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 17);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -3117,6 +3127,409 @@ mod tests {
                 .join("||'|'||");
             let filter = if table == "_sqlx_migrations" {
                 "WHERE version<=16"
+            } else {
+                ""
+            };
+            let query = format!(
+                "SELECT {values} FROM \"{}\" {filter} ORDER BY 1",
+                table.replace('"', "\"\"")
+            );
+            let rows: Vec<String> = sqlx::QueryBuilder::<sqlx::Sqlite>::new(query)
+                .build_query_scalar()
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+            assert!(rows.len() < 256);
+            result.push((table.clone(), rows));
+        }
+        let sequences: Vec<(String, i64)> =
+            sqlx::query_as("SELECT name,seq FROM sqlite_sequence ORDER BY name")
+                .fetch_all(c)
+                .await
+                .unwrap();
+        result.push((
+            "prior-sequences".to_owned(),
+            sequences
+                .into_iter()
+                .map(|(name, seq)| format!("{name}:{seq}"))
+                .collect(),
+        ));
+        result
+    }
+    #[test]
+    fn v17_page_upgrade_preserves_all_prior_native_rows_files_sequences_and_pinned_source_history()
+    {
+        use crate::persistence::acquisitions::{
+            DiscoveryCycleSourceInput, DiscoveryEligibility, DiscoveryItemKey, DiscoveryPageEnd,
+            DiscoveryPageInput, DiscoveryPageItemInput, DiscoveryPageKey, DiscoverySourceAliasId,
+            DiscoverySourceAliasInput, DiscoverySourceAliasKey, DiscoverySourceAliasRef,
+            DiscoverySourceIdentifier, DiscoverySourceNamespace, IntervalScheduleId,
+            IntervalScheduleRef,
+        };
+        use crate::persistence::store::StoreOwner;
+        use crate::persistence::{local_authority as authority, local_profiles as profiles};
+        use std::num::{NonZeroU16, NonZeroU64};
+        use taviolo_core::security::{Action, LibraryId, PrincipalId};
+        let root = tempfile::tempdir().unwrap();
+        let fixture = native_v10_fixture(root.path());
+        let prior = embedded()[..17].to_vec();
+        assert_eq!(
+            prepare_with(root.path(), prior.clone())
+                .unwrap()
+                .schema_version,
+            17
+        );
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        let (scope, interval_scope, tables, before) = block_on(async {
+            let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(guard.root().join("state.sqlite3"))
+                .foreign_keys(true)
+                .pragma("trusted_schema", "OFF")
+                .connect()
+                .await
+                .unwrap();
+            let authority::AuthorityOutcome::Provisioned(scope) = authority::apply(
+                &mut c,
+                authority::AuthorityOperation::Provision(
+                    authority::ProvisioningKey::parse("source-upgrade").unwrap(),
+                ),
+            )
+            .await
+            .unwrap() else {
+                panic!("owned source scope fixture")
+            };
+            let parent = profiles::ProfileKey::parse("source-parent").unwrap();
+            let child = profiles::ProfileKey::parse("source-child").unwrap();
+            profiles::apply(
+                &mut c,
+                profiles::ProfileOperation::revise(scope.library, &parent, 0, 5).unwrap(),
+            )
+            .await
+            .unwrap();
+            profiles::apply(
+                &mut c,
+                profiles::ProfileOperation::revise_behavior(
+                    scope.library,
+                    &child,
+                    0,
+                    &profiles::BehaviorProfileInput {
+                        parallelism: None,
+                        parent: Some(profiles::ProfileParent {
+                            key: parent,
+                            revision: 1,
+                        }),
+                    },
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+            sqlx::raw_sql("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) SELECT principal_id,library_id,'prior-source-cycle',4,100 FROM acquisition_jobs WHERE id=1; INSERT INTO discovery_cycle_items(cycle_id,item_key,ordinal,job_id) SELECT id,'prior-source-item',1,1 FROM discovery_cycles WHERE cycle_key='prior-source-cycle'; UPDATE discovery_cycles SET closed=1 WHERE cycle_key='prior-source-cycle'; INSERT INTO interval_schedules(principal_id,library_id,schedule_key) SELECT principal_id,library_id,'prior-source-interval' FROM acquisition_jobs WHERE id=1; INSERT INTO interval_schedule_revisions(schedule_id,revision,anchor,seconds,catch_up,item_limit) SELECT id,1,100,10,0,4 FROM interval_schedules WHERE schedule_key='prior-source-interval'; INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) SELECT principal_id,library_id,'sc.'||id||'.1.0',4,100 FROM interval_schedules WHERE schedule_key='prior-source-interval'; INSERT INTO interval_occurrences(schedule_id,revision,tick,previous_tick,observed_at,scheduled_for,skipped_due,cycle_id) SELECT h.id,1,0,-1,135,100,0,c.id FROM interval_schedules h JOIN discovery_cycles c ON c.cycle_key='sc.'||h.id||'.1.0' AND c.principal_id=h.principal_id AND c.library_id=h.library_id WHERE h.schedule_key='prior-source-interval';")
+                .execute(&mut c).await.unwrap();
+            let interval_scope:(i64,i64,i64)=sqlx::query_as("SELECT principal_id,library_id,id FROM interval_schedules WHERE schedule_key='prior-source-interval'").fetch_one(&mut c).await.unwrap();
+            let last: i64 = sqlx::query_scalar(
+                "SELECT last_tick FROM interval_positions WHERE schedule_id=? AND revision=1",
+            )
+            .bind(interval_scope.2)
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+            assert_eq!(last, 0);
+            sqlx::raw_sql("INSERT INTO discovery_sources(principal_id,library_id,namespace_key,identifier,created_at) SELECT principal_id,library_id,'prior-account','prior-A',100 FROM interval_schedules WHERE schedule_key='prior-source-interval'; INSERT INTO discovery_sources(principal_id,library_id,namespace_key,identifier,created_at) SELECT principal_id,library_id,'prior-account','prior-B',100 FROM interval_schedules WHERE schedule_key='prior-source-interval'; INSERT INTO discovery_source_aliases(principal_id,library_id,namespace_key,alias_key) SELECT principal_id,library_id,'prior-account','@prior-creator' FROM interval_schedules WHERE schedule_key='prior-source-interval'; INSERT INTO discovery_source_alias_revisions(alias_id,revision,target_source_id,observed_at) VALUES(1,1,1,100); INSERT INTO discovery_source_alias_revisions(alias_id,revision,target_source_id,observed_at) VALUES(1,2,2,200); INSERT INTO discovery_source_alias_revisions(alias_id,revision,target_source_id,observed_at) VALUES(1,3,NULL,300);")
+                .execute(&mut c).await.unwrap();
+            sqlx::raw_sql("INSERT INTO discovery_cycle_sources(cycle_id,source_id,alias_id,alias_revision,bound_at) SELECT c.id,1,1,1,160 FROM interval_schedules h JOIN discovery_cycles c ON c.cycle_key='sc.'||h.id||'.1.0' AND c.principal_id=h.principal_id AND c.library_id=h.library_id WHERE h.schedule_key='prior-source-interval';")
+                .execute(&mut c).await.unwrap();
+            let bindings: i64 = sqlx::query_scalar("SELECT count(*) FROM discovery_cycle_sources")
+                .fetch_one(&mut c)
+                .await
+                .unwrap();
+            assert_eq!(bindings, 1);
+            let tables:Vec<String>=sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name").fetch_all(&mut c).await.unwrap();
+            assert!(tables.len() < 64);
+            let before = prior_page_upgrade_rows(&mut c, &tables).await;
+            c.close().await.unwrap();
+            (scope, interval_scope, tables, before)
+        });
+        drop(guard);
+        let observe = || {
+            let guard = StateAuthority::try_acquire(root.path()).unwrap();
+            block_on(async {
+                let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(guard.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                let rows = prior_page_upgrade_rows(&mut c, &tables).await;
+                c.close().await.unwrap();
+                rows
+            })
+        };
+        let mut failing = prior.clone();
+        failing.push(migration(
+            18,
+            concat!(
+                include_str!("../../migrations/0018_discovery_pages.sql"),
+                "\nINSERT INTO absent_page_upgrade_fixture VALUES(1);"
+            ),
+        ));
+        assert!(matches!(
+            prepare_with(root.path(), failing),
+            Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
+                _,
+                18
+            )))
+        ));
+        assert_eq!(
+            prepare_with(root.path(), prior.clone())
+                .unwrap()
+                .schema_version,
+            17
+        );
+        assert_eq!(observe(), before);
+        {
+            let guard = StateAuthority::try_acquire(root.path()).unwrap();
+            block_on(async {
+                let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(guard.root().join("state.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                let objects: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM sqlite_schema WHERE name GLOB 'discovery_page*'",
+                )
+                .fetch_one(&mut c)
+                .await
+                .unwrap();
+                assert_eq!(objects, 0);
+                c.close().await.unwrap();
+            });
+        }
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
+        assert_eq!(observe(), before);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 18);
+        assert_eq!(observe(), before);
+        assert!(matches!(
+            prepare_with(root.path(), prior),
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(18)))
+        ));
+        let explained = profiles::explain_behavior_profile(
+            root.path(),
+            scope.library,
+            &profiles::ProfileKey::parse("source-child").unwrap(),
+            1,
+            profiles::ProfileResolutionContext {
+                default_parallelism: 1,
+                group_parallelism: None,
+                operation_parallelism: None,
+                operator_ceiling: 8,
+            },
+        )
+        .unwrap();
+        assert_eq!(explained.effective_parallelism.get(), 5);
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+        block_on(async {
+            let c = owner.client();
+            c.grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                .await
+                .unwrap();
+            let p = PrincipalId(interval_scope.0 as u128);
+            let l = LibraryId(interval_scope.1 as u128);
+            c.grant_local_action(p, l, Action::CreateJob).await.unwrap();
+            let reference = IntervalScheduleRef {
+                schedule: IntervalScheduleId::from_u64(interval_scope.2 as u64).unwrap(),
+                revision: NonZeroU64::MIN,
+            };
+            let original = c
+                .plan_next_interval_cycle(p, l, true, reference, None, 135)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(original.replayed);
+            assert_eq!(
+                (original.occurrence.tick, original.occurrence.scheduled_for),
+                (0, 100)
+            );
+            let prior_namespace = DiscoverySourceNamespace::parse("prior-account").unwrap();
+            let stable = c
+                .find_discovery_source(
+                    p,
+                    l,
+                    true,
+                    &prior_namespace,
+                    &DiscoverySourceIdentifier::parse("prior-A").unwrap(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stable.id.get(), 1);
+            let old_alias = DiscoverySourceAliasRef {
+                alias: DiscoverySourceAliasId::from_u64(1).unwrap(),
+                revision: NonZeroU64::MIN,
+            };
+            let historical = c
+                .inspect_discovery_source_alias(p, l, true, old_alias)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(historical.target, Some(stable.id));
+            assert!(!historical.current);
+            let current = c
+                .resolve_discovery_source_alias(
+                    p,
+                    l,
+                    true,
+                    &prior_namespace,
+                    &DiscoverySourceAliasKey::parse("@prior-creator").unwrap(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(current.target, None);
+            assert_eq!(current.reference.revision.get(), 3);
+            let input = DiscoveryCycleSourceInput {
+                cycle: original.cycle.id,
+                source: stable.id,
+                alias: Some(old_alias),
+            };
+            let bound = c
+                .bind_discovery_cycle_source(p, l, true, input)
+                .await
+                .unwrap();
+            assert!(bound.replayed);
+            assert_eq!(bound.binding.bound_at, 160);
+            assert_eq!(
+                c.inspect_discovery_cycle_source(p, l, true, input.cycle)
+                    .await
+                    .unwrap(),
+                Some(bound.binding)
+            );
+            let replay = c
+                .bind_discovery_cycle_source(p, l, true, input)
+                .await
+                .unwrap();
+            assert!(replay.replayed);
+            assert_eq!(replay.binding, bound.binding);
+            let interval = c
+                .plan_next_interval_cycle(p, l, true, reference, None, 135)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(interval.cycle, original.cycle);
+            assert_eq!(interval.occurrence, original.occurrence);
+            let page_input = DiscoveryPageInput {
+                cycle: original.cycle.id,
+                key: DiscoveryPageKey::parse("upgraded-page").unwrap(),
+                expected_previous: 0,
+                observed_at: 400,
+                end: DiscoveryPageEnd::Exhausted,
+                items: vec![
+                    DiscoveryPageItemInput {
+                        item: DiscoveryItemKey::parse("prior-source-item").unwrap(),
+                        eligibility: DiscoveryEligibility::Eligible,
+                    },
+                    DiscoveryPageItemInput {
+                        item: DiscoveryItemKey::parse("new-observation").unwrap(),
+                        eligibility: DiscoveryEligibility::Undetermined,
+                    },
+                ],
+            };
+            let page = c
+                .record_discovery_page(p, l, true, page_input.clone())
+                .await
+                .unwrap();
+            assert!(!page.replayed);
+            assert_eq!(page.page.binding, bound.binding);
+            assert_eq!(page.page.reference.sequence.get(), 1);
+            assert_eq!(page.page.cycle, original.cycle);
+            assert_eq!(page.page.items.len(), 2);
+            // The same key in a different old cycle cannot manufacture a charge.
+            assert!(page.page.items.iter().all(|v| v.admission.is_none()));
+            let page_replay = c
+                .record_discovery_page(p, l, true, page_input)
+                .await
+                .unwrap();
+            assert!(page_replay.replayed);
+            assert_eq!(page_replay.page, page.page);
+            assert_eq!(
+                c.inspect_discovery_page_head(p, l, true, original.cycle.id)
+                    .await
+                    .unwrap(),
+                Some(page.page)
+            );
+            let namespace = DiscoverySourceNamespace::parse("upgraded-account").unwrap();
+            let source = c
+                .register_discovery_source(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &namespace,
+                    &DiscoverySourceIdentifier::parse("creator-42").unwrap(),
+                )
+                .await
+                .unwrap()
+                .source;
+            let alias = DiscoverySourceAliasKey::parse("@upgraded-creator").unwrap();
+            let saved = c
+                .revise_discovery_source_alias(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    DiscoverySourceAliasInput {
+                        namespace: namespace.clone(),
+                        alias: alias.clone(),
+                        expected_revision: 0,
+                        target: Some(source.id),
+                        observed_at: 200,
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(saved.alias.target, Some(source.id));
+            assert_eq!(
+                c.resolve_discovery_source_alias(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    &namespace,
+                    &alias
+                )
+                .await
+                .unwrap(),
+                Some(saved.alias)
+            );
+            owner.shutdown().await.unwrap();
+        });
+        for (name, value) in fixture["files"].as_object().unwrap() {
+            if name != "state.sqlite3" {
+                assert!(
+                    std::fs::read(root.path().join(name)).unwrap()
+                        == fixture_bytes(value.as_str().unwrap())
+                );
+            }
+        }
+    }
+    async fn prior_page_upgrade_rows(
+        c: &mut SqliteConnection,
+        tables: &[String],
+    ) -> Vec<(String, Vec<String>)> {
+        let mut result = Vec::new();
+        for table in tables {
+            let columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
+                    .bind(table)
+                    .fetch_all(&mut *c)
+                    .await
+                    .unwrap();
+            assert!(!columns.is_empty());
+            let values = columns
+                .iter()
+                .map(|n| format!("quote(\"{}\")", n.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join("||'|'||");
+            let filter = if table == "_sqlx_migrations" {
+                "WHERE version<=17"
             } else {
                 ""
             };

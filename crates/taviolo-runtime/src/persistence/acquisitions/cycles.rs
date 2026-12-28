@@ -1,6 +1,12 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod intervals;
+mod pages;
+pub use pages::{
+    DiscoveryEligibility, DiscoveryPageAdmission, DiscoveryPageEnd, DiscoveryPageInput,
+    DiscoveryPageItemInput, DiscoveryPageItemRecord, DiscoveryPageKey, DiscoveryPageRecord,
+    DiscoveryPageRef, DiscoveryPageSaved,
+};
 mod sources;
 pub use intervals::{
     IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
@@ -46,7 +52,7 @@ impl fmt::Debug for DiscoveryCycleKey {
     }
 }
 /// Adapter-established logical-item identity within one cycle, not a URL.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DiscoveryItemKey(String);
 impl DiscoveryItemKey {
     /// # Errors
@@ -133,6 +139,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Page(pages::PageOperation),
     Source(sources::SourceOperation),
     Interval(intervals::IntervalOperation),
     Open {
@@ -155,6 +162,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Page(pages::PageOutcome),
     Source(sources::SourceOutcome),
     Interval(intervals::IntervalOutcome),
     Opened(DiscoveryCycleOpened),
@@ -338,6 +346,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Page(operation) => operation.scope(),
         CycleOperation::Source(operation) => operation.scope(),
         CycleOperation::Interval(operation) => operation.scope(),
         CycleOperation::Open { scope, .. }
@@ -347,6 +356,7 @@ pub(super) async fn apply(
     };
     authorize(c, scope.principal, scope.library, scope.permits).await?;
     match operation {
+        CycleOperation::Page(operation) => pages::apply(c, operation).await.map(CycleOutcome::Page),
         CycleOperation::Source(operation) => {
             sources::apply(c, operation).await.map(CycleOutcome::Source)
         }
