@@ -1,5 +1,7 @@
 use super::fixture::{Fixture, Reply, response};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 use std::time::{Duration, Instant};
 use taviolo_core::security::Action;
@@ -10,6 +12,7 @@ use taviolo_runtime::{
         HttpExecutionReport, run_http,
     },
     persistence::{
+        StateAuthority,
         acquisitions::{
             AcquisitionCapacity, AcquisitionId, AcquisitionKey, HttpAcquisitionRequest, SourceUri,
         },
@@ -191,8 +194,9 @@ pub fn run_case(case: Case) -> Result<serde_json::Value, &'static str> {
     let execution_seconds = execution_started.elapsed().as_secs_f64();
     let requests = fixture.requests().len();
     fixture.close();
-    let verification_started = Instant::now();
+    let native_verification_started = Instant::now();
     let mut verified_bytes = 0u64;
+    let mut native_verified = BTreeSet::new();
     for (&job, &asset) in &assets {
         let Some(&(index, _)) = jobs.get(&job) else {
             continue;
@@ -230,6 +234,53 @@ pub fn run_case(case: Case) -> Result<serde_json::Value, &'static str> {
                 .then_some(())
         })();
         if proof.is_some() {
+            native_verified.insert(job);
+        } else {
+            violations.insert("native integrity verification failed");
+        }
+    }
+    let native_verification_ms = native_verification_started.elapsed().as_secs_f64() * 1000.0;
+    drop(content);
+    let store_closed = block_on(owner.shutdown()).is_ok();
+    if !store_closed {
+        violations.insert("store closure was not acknowledged");
+    }
+    // Re-acquiring the same native authority proves the execution/store owners
+    // released this fixture root. Keep it held throughout the offline proof.
+    let verification_authority = if store_closed {
+        StateAuthority::try_acquire(root.path()).ok()
+    } else {
+        None
+    };
+    if verification_authority.is_none() {
+        violations.insert("offline verification authority was not acquired");
+    }
+    let verification_started = Instant::now();
+    for (&job, &asset) in &assets {
+        let proof = (|| {
+            if verification_authority.is_none() || !native_verified.contains(&job) {
+                return None;
+            }
+            let &(index, _) = jobs.get(&job)?;
+            let digest = asset
+                .sha256
+                .iter()
+                .map(|value| format!("{value:02x}"))
+                .collect::<String>();
+            // This is the existing fresh owned synthetic store, never an input
+            // pathname or a replacement production content API.
+            let file =
+                std::fs::File::open(root.path().join("content-v1/objects").join(digest)).ok()?;
+            let mut bytes = Vec::with_capacity(PAYLOAD_BYTES + 1);
+            file.take(PAYLOAD_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            (bytes == vec![index; PAYLOAD_BYTES]
+                && asset.byte_length == PAYLOAD_BYTES as u64
+                && Sha256::digest(&bytes).as_slice() == asset.sha256)
+                .then_some(())
+        })();
+        if proof.is_some() {
             seen.verified(job);
             verified_bytes += asset.byte_length;
         } else {
@@ -237,11 +288,6 @@ pub fn run_case(case: Case) -> Result<serde_json::Value, &'static str> {
         }
     }
     let verification_ms = verification_started.elapsed().as_secs_f64() * 1000.0;
-    drop(content);
-    let store_closed = block_on(owner.shutdown()).is_ok();
-    if !store_closed {
-        violations.insert("store closure was not acknowledged");
-    }
     if requests != usize::from(case.jobs) {
         violations.insert("unexpected request count");
     }
@@ -262,12 +308,15 @@ pub fn run_case(case: Case) -> Result<serde_json::Value, &'static str> {
         "valid": violations.is_empty(), "violations": violations,
         "useful": useful, "offline_verified_bytes": verified_bytes,
         "network_requests": requests, "source_stopped_before_verification": true, "store_closed": store_closed,
+        "store_closed_before_offline_verification": store_closed,
+        "verification_exclusive_authority": verification_authority.is_some(),
         "execution": {"workers_started": report.workers_started, "claimed": report.claimed,
             "stored": report.stored, "failed": report.failed, "scans": report.scans, "examined": report.examined,
             "deferred_hosts": report.deferred_hosts, "deferred_cooldowns": report.deferred_cooldowns,
             "deferred_bytes": report.deferred_bytes, "uncertain": report.uncertain.len(),
             "undelivered": report.undelivered.len(), "fault": report.fault.is_some()},
         "setup_and_admission_ms": admission_ms, "execution_seconds": execution_seconds,
+        "native_verification_ms": native_verification_ms,
         "offline_verification_ms": verification_ms, "total_seconds": elapsed_seconds,
         "verified_work_per_execution_second": (violations.is_empty()).then_some(useful as f64 / execution_seconds),
         "verified_work_per_total_second": (violations.is_empty()).then_some(useful as f64 / elapsed_seconds),

@@ -52,6 +52,8 @@ fn measured_work_requires_real_joined_transfers_and_source_offline_verification(
     assert_eq!(result["offline_verified_bytes"], 65536);
     assert_eq!(result["source_stopped_before_verification"], true);
     assert_eq!(result["store_closed"], true);
+    assert_eq!(result["store_closed_before_offline_verification"], true);
+    assert_eq!(result["verification_exclusive_authority"], true);
     assert!(result["successful_admission_to_finished_ms"].is_array());
     assert!(result["eligible_wait_ms"].is_null());
 }
