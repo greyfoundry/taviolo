@@ -284,3 +284,144 @@ fn actual_stopped_feed_observation_survives_an_abandoned_native_reply_without_re
         owner.shutdown().await.unwrap();
     });
 }
+
+#[test]
+fn accepted_pending_finish_survives_abandoned_native_reply_and_reopen_without_a_feed_observation() {
+    use crate::{
+        execution::recurring::{PendingFeedExecutionInput, PendingFeedRun},
+        persistence::acquisitions::{
+            PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedCommand,
+        },
+        sources::http::FeedRunFailureDisposition,
+    };
+    let (root, scope, input) = acquisitions::feed_run_26_fixture();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let claim = rt.block_on(async {
+        let c = owner.client();
+        let run = c
+            .plan_next_recurring_feed_pending_drain(scope.principal, scope.library, true, input)
+            .await
+            .unwrap()
+            .unwrap()
+            .record;
+        let PendingFeedClaimDecision::Claimed(claim) = c
+            .claim_recurring_feed_pending_drain(
+                scope.principal,
+                scope.library,
+                true,
+                run.id,
+                PendingFeedClaimLimits {
+                    max_active: NonZeroU16::MIN,
+                    lease_seconds: NonZeroU16::new(600).unwrap(),
+                },
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("pending claim unavailable")
+        };
+        claim
+    });
+    let work = PendingFeedRun::begin(
+        &owner,
+        PendingFeedExecutionInput {
+            principal: scope.principal,
+            library: scope.library,
+            lease: claim.lease,
+            on_failure: FeedRunFailureDisposition::Fail,
+        },
+    )
+    .unwrap();
+    let receipt = rt.block_on(async {
+        let c = owner.client();
+        let release = gate(&c);
+        let mut pending = Box::pin(c.pending_feed_for_test(
+            scope.principal,
+            scope.library,
+            PendingFeedCommand::Finish { lease: claim.lease },
+        ));
+        let readiness = poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;
+        drop(pending);
+        assert!(matches!(readiness, Poll::Pending));
+        assert!(crate::persistence::StateAuthority::try_acquire(root.path()).is_err());
+        release.send(()).unwrap();
+        let receipt = c
+            .inspect_recurring_feed_pending_result(
+                scope.principal,
+                scope.library,
+                true,
+                claim.record.id,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(receipt.run.state, JobState::Completed);
+        assert_eq!(receipt.generation.get(), 1);
+        assert!(receipt.run.trigger.cycle.closed);
+        assert!(
+            c.inspect_recurring_feed_run_observation(
+                scope.principal,
+                scope.library,
+                true,
+                claim.record.id
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            c.inspect_recurring_feed_pending_lease(
+                scope.principal,
+                scope.library,
+                true,
+                claim.record.id
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        receipt
+    });
+    drop(work);
+    rt.block_on(owner.shutdown()).unwrap();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    rt.block_on(async {
+        let c = owner.client();
+        assert_eq!(
+            c.inspect_recurring_feed_pending_result(
+                scope.principal,
+                scope.library,
+                true,
+                claim.record.id
+            )
+            .await
+            .unwrap(),
+            Some(receipt)
+        );
+        assert!(
+            c.list_http_acquisitions(
+                scope.principal,
+                scope.library,
+                true,
+                None,
+                NonZeroU8::new(8).unwrap()
+            )
+            .await
+            .unwrap()
+            .entries
+            .is_empty()
+        );
+        let replay = c
+            .plan_next_recurring_feed_pending_drain(scope.principal, scope.library, true, input)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.record.id, claim.record.id);
+        assert_eq!(replay.record.attempts, 1);
+        owner.shutdown().await.unwrap();
+    });
+}

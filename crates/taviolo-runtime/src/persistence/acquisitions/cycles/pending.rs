@@ -1,5 +1,8 @@
 //! Compound source observations and logical pending/admission through one owner.
 mod admission;
+pub(in crate::persistence) use admission::{
+    drained as native_window_drained, window as native_window,
+};
 pub(super) mod material;
 pub use material::{
     RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,

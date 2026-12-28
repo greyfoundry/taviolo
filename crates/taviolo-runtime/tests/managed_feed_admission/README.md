@@ -1,0 +1,5 @@
+# Managed feed admission fixtures
+
+Owned loopback documents and native stores distinguish a complete source observation from a media job or verified asset. Fixtures preserve original canonical charges, anchored cycle budgets, source provenance, current enablement and hard ceilings. Pending-only execution must use its own explicit native contract rather than an empty document or another feed request.
+
+The managed six/four/two case performs four native transfers, closes the store, reopens cold and drains the saved two with the feed already stopped. All six payloads and digests are checked after both sources stop and the store closes, under reacquired native authority. Other fixtures cover immutable modes, keyless metadata, global run capacity, queue pressure, original retry charges, mixed compiled formats, fixed windows, fresh grants and negative/cancelled stop. A bounded normal parent starts, kills and reaps its explicitly ignored owned child after one acknowledged native admission, then proves exact recovery and generation-two replay. This is functional/process evidence, without hardware durability or platform certification claims.

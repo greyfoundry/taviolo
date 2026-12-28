@@ -4,14 +4,18 @@ mod feed_runs;
 pub(in crate::persistence) use feed_runs::feed_host_restriction;
 #[cfg(test)]
 pub(in crate::persistence) use feed_runs::feed_run_26_fixture;
+#[cfg(test)]
+pub(in crate::persistence) use feed_runs::feed_run_26_upgrade_fixture_on_connection;
+pub(crate) use feed_runs::{PendingFeedCommand, PendingFeedReply};
 mod intervals;
 pub use feed_runs::{
     FeedHostCooldownCleared, FeedHostCooldownId, FeedHostCooldownMetadata, FeedHostCooldownPage,
     FeedRunAdapter, FeedRunAttempt, FeedRunClaim, FeedRunClaimDecision, FeedRunClaimLimits,
     FeedRunCooldown, FeedRunCooldownCleared, FeedRunDeferReason, FeedRunLease, FeedRunLeaseStatus,
-    FeedRunObserved, FeedRunStoppedRecord, RecurringFeedRunId, RecurringFeedRunInput,
-    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
-    RecurringFeedScheduleBound,
+    FeedRunMode, FeedRunObserved, FeedRunStoppedRecord, PendingFeedClaim, PendingFeedClaimDecision,
+    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringFeedRunId,
+    RecurringFeedRunInput, RecurringFeedRunPlanned, RecurringFeedRunRecord,
+    RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
 };
 mod pending;
 pub use pending::{

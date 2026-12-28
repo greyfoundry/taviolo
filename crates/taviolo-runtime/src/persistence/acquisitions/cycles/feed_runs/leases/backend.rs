@@ -152,6 +152,48 @@ async fn persist(
     }
     Ok(())
 }
+pub(in crate::persistence) async fn commit_claim(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    mut record: RecurringFeedRunRecord,
+    now: i64,
+    until: i64,
+) -> Result<FeedRunLeaseStatus, AcquisitionError> {
+    let id = record.id;
+    let mut policy = job(&record, incarnation(c).await?)?;
+    let attempt = policy.claim(now).map_err(|_| AcquisitionError::Integrity)?;
+    let owner = runtime.run()?;
+    let changed=sqlx::query("UPDATE recurring_feed_runs SET phase=1,attempts=?,active_generation=? WHERE id=? AND phase=0 AND attempts=?")
+                .bind(attempt.generation.get()).bind(attempt.generation.get()).bind(id.0).bind(record.attempts).execute(&mut *c).await?;
+    if changed.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    let inserted=sqlx::query("INSERT INTO recurring_feed_attempts(run_id,generation,owner,incarnation,claimed_at,observed_at,lease_until) VALUES(?,?,?,?,?,?,?)")
+                .bind(id.0).bind(attempt.generation.get()).bind(owner.get().to_be_bytes().as_slice()).bind(attempt.incarnation.get().to_be_bytes().as_slice()).bind(now).bind(now).bind(until).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    record.attempts = policy.snapshot().attempts;
+    record.state = policy.snapshot().state;
+    let lease = FeedRunLease {
+        attempt: FeedRunAttempt {
+            run: id,
+            incarnation: attempt.incarnation,
+            generation: attempt.generation,
+        },
+        owner,
+    };
+    let stored = status(c, runtime, scope, id)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?
+        .0;
+    if stored.record != record || stored.lease != lease || stored.lease_until != until {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(stored)
+}
+
 pub(in crate::persistence) async fn apply(
     c: &mut SqliteConnection,
     runtime: &mut SourceRuntime<'_>,
@@ -187,6 +229,9 @@ async fn apply_at(
             };
             let begin = disposition.is_some();
             let (status, observed) = exact(c, runtime, scope, lease).await?;
+            if status.record.mode != FeedRunMode::Observe {
+                return Err(AcquisitionError::FeedRunModeMismatch);
+            }
             if status.record.state != JobState::Running
                 || now < observed
                 || now >= status.lease_until
@@ -286,10 +331,12 @@ async fn apply_at(
             Ok(FeedRunOutcome::Recovered(records))
         }
         FeedRunOperation::Claim { scope, id, limits } => {
-            let mut record = planning::read(c, runtime, scope, id)
+            let record = planning::read(c, runtime, scope, id)
                 .await?
                 .ok_or(AcquisitionError::FeedRunNotFound)?;
-            let mut policy = job(&record, incarnation(c).await?)?;
+            if record.mode != FeedRunMode::Observe {
+                return Err(AcquisitionError::FeedRunModeMismatch);
+            }
             let deferred = match record.state {
                 JobState::Ready { not_before } if now < not_before => {
                     Some(FeedRunDeferReason::NotDue)
@@ -364,40 +411,12 @@ async fn apply_at(
                     },
                 )));
             }
-            let attempt = policy.claim(now).map_err(|_| AcquisitionError::Integrity)?;
-            let owner = runtime.run()?;
-            let changed=sqlx::query("UPDATE recurring_feed_runs SET phase=1,attempts=?,active_generation=? WHERE id=? AND phase=0 AND attempts=?")
-                .bind(attempt.generation.get()).bind(attempt.generation.get()).bind(id.0).bind(record.attempts).execute(&mut *c).await?;
-            if changed.rows_affected() != 1 {
-                return Err(AcquisitionError::Integrity);
-            }
-            let inserted=sqlx::query("INSERT INTO recurring_feed_attempts(run_id,generation,owner,incarnation,claimed_at,observed_at,lease_until) VALUES(?,?,?,?,?,?,?)")
-                .bind(id.0).bind(attempt.generation.get()).bind(owner.get().to_be_bytes().as_slice()).bind(attempt.incarnation.get().to_be_bytes().as_slice()).bind(now).bind(now).bind(until).execute(&mut *c).await?;
-            if inserted.rows_affected() != 1 {
-                return Err(AcquisitionError::Integrity);
-            }
-            record.attempts = policy.snapshot().attempts;
-            record.state = policy.snapshot().state;
-            let lease = FeedRunLease {
-                attempt: FeedRunAttempt {
-                    run: id,
-                    incarnation: attempt.incarnation,
-                    generation: attempt.generation,
-                },
-                owner,
-            };
-            let stored = status(c, runtime, scope, id)
-                .await?
-                .ok_or(AcquisitionError::Integrity)?
-                .0;
-            if stored.record != record || stored.lease != lease || stored.lease_until != until {
-                return Err(AcquisitionError::Integrity);
-            }
+            let stored = commit_claim(c, runtime, scope, record, now, until).await?;
             Ok(FeedRunOutcome::Claimed(FeedRunClaimDecision::Claimed(
                 Box::new(FeedRunClaim {
-                    record,
-                    lease,
-                    lease_until: until,
+                    record: stored.record,
+                    lease: stored.lease,
+                    lease_until: stored.lease_until,
                     configuration,
                 }),
             )))

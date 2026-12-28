@@ -61,7 +61,7 @@ pub(super) async fn insert(
     }
     Ok(())
 }
-async fn window(
+pub(in crate::persistence) async fn window(
     c: &mut SqliteConnection,
     policy: &super::super::RecurringCyclePolicySnapshot,
 ) -> Result<(i64, i64), AcquisitionError> {
@@ -239,4 +239,15 @@ pub(super) async fn admit_with_source(
         record: saved.record,
         replayed: false,
     })
+}
+
+/// Native pending completion is derived from the same immutable candidate window as admission.
+pub(in crate::persistence) async fn drained(
+    c: &mut SqliteConnection,
+    policy: &super::super::RecurringCyclePolicySnapshot,
+) -> Result<bool, AcquisitionError> {
+    let (lower, upper) = window(c, policy).await?;
+    let remaining: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recurring_candidates k WHERE k.interest_id=? AND k.eligibility=1 AND k.id>=? AND k.id<=? AND NOT EXISTS(SELECT 1 FROM recurring_item_charges a WHERE a.interest_id=k.interest_id AND a.item_id=k.item_id))")
+        .bind(policy.interest.interest.id.get() as i64).bind(lower).bind(upper).fetch_one(c).await?;
+    Ok(!remaining)
 }

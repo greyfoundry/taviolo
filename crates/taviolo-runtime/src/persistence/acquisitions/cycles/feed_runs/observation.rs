@@ -78,6 +78,9 @@ pub(super) async fn read(
     let Some(run) = planning::read(c, runtime, scope, id).await? else {
         return Ok(None);
     };
+    if run.mode != FeedRunMode::Observe {
+        return Ok(None);
+    }
     type Row = (i64, i64, i64, i64, i64, i64, i64);
     let row:Option<Row>=sqlx::query_as("SELECT o.generation,o.cycle_id,o.byte_length,o.status,o.redirects,o.recorded_at,a.result_phase FROM recurring_feed_observations o JOIN recurring_feed_attempts a ON a.run_id=o.run_id AND a.generation=o.generation WHERE o.run_id=? AND a.stopped_at IS NOT NULL").bind(id.0).fetch_optional(&mut *c).await?;
     let Some((generation, cycle, bytes, status, redirects, recorded_at, result)) = row else {

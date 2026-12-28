@@ -336,6 +336,35 @@ pub(crate) fn validate(input: &RecurringSourcePageInput) -> Result<(), Acquisiti
     codec::prepare(input, &codec::Binding::maximum())?;
     Ok(())
 }
+pub(in crate::persistence) async fn admit_from_feed(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    context: super::super::feed_runs::ManagedFeedCycle,
+    input: RecurringSourceHttpItem,
+    limits: RecurringAdmissionLimits,
+) -> Result<RecurringSourceItemAdmission, AcquisitionError> {
+    if input.cycle != context.cycle() {
+        return Err(AcquisitionError::CycleConflict);
+    }
+    let source = pages::metadata(c, scope, input.representation.observation.page)
+        .await?
+        .ok_or(AcquisitionError::RecurringCandidateUnavailable)?;
+    if !matches!(source.adapter.expose_tag(), "rss2/v1" | "atom1/v1") {
+        return Err(AcquisitionError::SourceMaterialInterface);
+    }
+    admission::admit_with_window(
+        c,
+        runtime,
+        scope,
+        input,
+        limits,
+        context.pending(),
+        context.replay_only(),
+    )
+    .await
+}
+
 pub(super) async fn apply(
     c: &mut SqliteConnection,
     runtime: &mut SourceRuntime<'_>,
@@ -397,7 +426,9 @@ fn validate_reference(reference: SourceRepresentationRef) -> Result<(), Acquisit
     }
     Ok(())
 }
-fn validate_admission(input: &RecurringSourceHttpItem) -> Result<(), AcquisitionError> {
+pub(in crate::persistence) fn validate_admission(
+    input: &RecurringSourceHttpItem,
+) -> Result<(), AcquisitionError> {
     validate_reference(input.representation)?;
     if input.max_bytes == 0
         || input.max_bytes > i64::MAX as u64

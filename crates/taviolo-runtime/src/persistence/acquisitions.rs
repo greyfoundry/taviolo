@@ -7,6 +7,8 @@
 mod attempts;
 #[cfg(test)]
 pub(super) use cycles::feed_run_26_fixture;
+#[cfg(test)]
+pub(super) use cycles::feed_run_26_upgrade_fixture_on_connection;
 mod cooldowns;
 pub(super) mod cycles;
 pub(crate) use cycles::validate_recurring_source_page_input;
@@ -22,11 +24,13 @@ pub use cycles::{
     DiscoverySourceRegistered, FeedHostCooldownCleared, FeedHostCooldownId,
     FeedHostCooldownMetadata, FeedHostCooldownPage, FeedRunAdapter, FeedRunAttempt, FeedRunClaim,
     FeedRunClaimDecision, FeedRunClaimLimits, FeedRunCooldown, FeedRunCooldownCleared,
-    FeedRunDeferReason, FeedRunLease, FeedRunLeaseStatus, FeedRunObserved, FeedRunStoppedRecord,
-    FeedSourceConfigurationInput, FeedSourceConfigurationRecord, FeedSourceConfigurationRef,
-    FeedSourceConfigurationSaved, IntervalCatchUp, IntervalCycleReceipt, IntervalPolicy,
-    IntervalScheduleId, IntervalScheduleKey, IntervalSchedulePosition, IntervalScheduleRecord,
-    IntervalScheduleRef, IntervalScheduleSaved, RecurringAdmissionLimits, RecurringCandidateRecord,
+    FeedRunDeferReason, FeedRunLease, FeedRunLeaseStatus, FeedRunMode, FeedRunObserved,
+    FeedRunStoppedRecord, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
+    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, IntervalCatchUp,
+    IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
+    IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
+    PendingFeedLease, RecurringAdmissionLimits, RecurringCandidateRecord,
     RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
     RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
     RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
@@ -39,6 +43,7 @@ pub use cycles::{
     SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
     SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
+pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
 mod key_file;
 mod selection;
 pub(crate) mod storage;
@@ -268,6 +273,8 @@ pub enum AcquisitionError {
     FeedRunConflict,
     FeedRunInterface,
     FeedRunNotFound,
+    FeedRunObservationRequired,
+    FeedRunModeMismatch,
     InvalidSourceConfiguration,
     SourceConfigurationConflict,
     InvalidSourceMaterial,
@@ -314,6 +321,12 @@ impl fmt::Display for AcquisitionError {
             Self::FeedRunConflict => "recurring feed run conflicts with original binding",
             Self::FeedRunInterface => "schedule requires configured feed run interface",
             Self::FeedRunNotFound => "recurring feed run binding is unavailable",
+            Self::FeedRunObservationRequired => {
+                "recurring feed run requires a complete stopped observation"
+            }
+            Self::FeedRunModeMismatch => {
+                "recurring feed run mode does not match the requested operation"
+            }
             Self::InvalidSourceConfiguration => "invalid bounded feed source configuration",
             Self::SourceConfigurationConflict => {
                 "feed source configuration conflicts with stored revision"
