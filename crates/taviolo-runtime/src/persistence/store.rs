@@ -1136,3 +1136,169 @@ mod interest_queue_tests {
         assert!(!root.path().join("acquisition.key").exists());
     }
 }
+
+#[cfg(test)]
+mod cycle_policy_queue_tests {
+    use super::*;
+    use crate::persistence::{
+        acquisitions::{
+            DiscoveryCycleKey, DiscoverySourceIdentifier, DiscoverySourceNamespace,
+            RecurringCyclePolicyInput, RecurringCyclePurpose,
+        },
+        local_authority::{ProvisioningKey, provision_local_scope},
+        local_profiles::ProfileParent,
+        recurring_interests::{
+            RecurringInterestContext, RecurringInterestInput, RecurringInterestKey,
+        },
+    };
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    use taviolo_core::{
+        policy::discovery::{
+            CandidateOrder, DiscoveryBounds, DiscoveryCadence, DiscoveryPatch, DiscoveryPolicy,
+            InitialBackfill,
+        },
+        subscriptions::intervals::IntervalCatchUp,
+    };
+    #[test]
+    fn admitted_policy_binding_survives_a_dropped_reply_and_recovers_one_original_source_and_context()
+     {
+        let root = tempfile::tempdir().unwrap();
+        let scope = provision_local_scope(
+            root.path(),
+            &ProvisioningKey::parse("policy-reply").unwrap(),
+        )
+        .unwrap();
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let c = owner.client();
+                c.grant_local_action(scope.principal, scope.library, Action::CreateJob)
+                    .await
+                    .unwrap();
+                let profile = ProfileParent {
+                    key: ProfileKey::parse("reply-policy-profile").unwrap(),
+                    revision: 1,
+                };
+                c.revise_local_profile(scope.library, &profile.key, 0, 4)
+                    .await
+                    .unwrap();
+                let source = c
+                    .register_discovery_source(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &DiscoverySourceNamespace::parse("reply-policy-account").unwrap(),
+                        &DiscoverySourceIdentifier::parse("reply-policy-source").unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .source
+                    .id;
+                let interest = c
+                    .revise_recurring_interest(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &RecurringInterestKey::parse("reply-policy-interest").unwrap(),
+                        0,
+                        &RecurringInterestInput {
+                            source,
+                            profile,
+                            enabled: true,
+                            discovery: DiscoveryPatch::default(),
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .snapshot;
+                let cycle = c
+                    .open_discovery_cycle(
+                        scope.principal,
+                        scope.library,
+                        true,
+                        &DiscoveryCycleKey::parse("reply-policy-cycle").unwrap(),
+                        NonZeroU32::new(3).unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .cycle;
+                let input = RecurringCyclePolicyInput {
+                    cycle: cycle.id,
+                    interest: interest.interest.id,
+                    revision: 1,
+                    purpose: RecurringCyclePurpose::Recurring,
+                    alias: None,
+                    context: RecurringInterestContext {
+                        parallelism: ProfileResolutionContext {
+                            default_parallelism: 2,
+                            group_parallelism: None,
+                            operation_parallelism: None,
+                            operator_ceiling: 8,
+                        },
+                        default_discovery: DiscoveryPolicy {
+                            cadence: DiscoveryCadence {
+                                interval_seconds: NonZeroU32::new(300).unwrap(),
+                                catch_up: IntervalCatchUp::All,
+                            },
+                            recurring_item_limit: NonZeroU32::new(3).unwrap(),
+                            initial_backfill: InitialBackfill::Disabled,
+                            order: CandidateOrder::OldestObserved,
+                        },
+                        group_discovery: DiscoveryPatch::default(),
+                        operation_discovery: DiscoveryPatch::default(),
+                        discovery_bounds: DiscoveryBounds {
+                            minimum_interval_seconds: NonZeroU32::new(30).unwrap(),
+                            max_recurring_items: 16,
+                            max_backfill_admissions: 4,
+                            max_recent_selection: 64,
+                        },
+                    },
+                };
+                let (entered, entry) = std::sync::mpsc::channel();
+                let (release, resume) = std::sync::mpsc::channel();
+                c.enqueue::<AcquisitionError>(Command::NativeProbe(NativeProbe {
+                    entered,
+                    release: resume,
+                    mode: ProbeMode::Close,
+                }))
+                .unwrap();
+                let reached = entry.recv_timeout(Duration::from_secs(20));
+                if reached.is_err() {
+                    let _ = release.send(());
+                    panic!("owned policy queue did not reach its gate");
+                }
+                let mut request = Box::pin(c.bind_recurring_cycle_policy(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    input,
+                ));
+                let readiness =
+                    poll_fn(|context| Poll::Ready(request.as_mut().poll(context))).await;
+                drop(request);
+                release.send(()).unwrap();
+                assert!(matches!(readiness, Poll::Pending));
+                let found = c
+                    .inspect_recurring_cycle_policy(scope.principal, scope.library, true, cycle.id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(found.context, input.context);
+                assert_eq!(found.binding.source, source);
+                let recovered = c
+                    .bind_recurring_cycle_policy(scope.principal, scope.library, true, input)
+                    .await
+                    .unwrap();
+                assert!(recovered.replayed);
+                assert_eq!(recovered.snapshot, found);
+                owner.shutdown().await.unwrap();
+            });
+        assert!(!root.path().join("acquisition.key").exists());
+    }
+}

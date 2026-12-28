@@ -48,9 +48,16 @@ async fn prior_rows(c: &mut SqliteConnection, tables: &[String]) -> PriorRows {
     }
     result
 }
-#[test]
-fn v20_interest_upgrade_preserves_all_native_profile_source_page_charge_catalogue_rows_files_and_old_sequences()
- {
+type V20InterestFixture = (
+    tempfile::TempDir,
+    serde_json::Value,
+    (i64, i64),
+    Vec<String>,
+    PriorRows,
+    crate::persistence::catalogue::SourceItemRegistered,
+    profiles::DiscoveryProfileInput,
+);
+pub(super) fn v20_fixture() -> V20InterestFixture {
     let (root, fixture, scope, _, _, desired) = super::catalogue_upgrade::v19_fixture();
     let prior = embedded()[..20].to_vec();
     assert_eq!(
@@ -118,6 +125,20 @@ fn v20_interest_upgrade_preserves_all_native_profile_source_page_charge_catalogu
         (tables, before, a)
     });
     drop(guard);
+    (root, fixture, scope, tables, before, canonical, desired)
+}
+#[test]
+fn v20_interest_upgrade_preserves_all_native_profile_source_page_charge_catalogue_rows_files_and_old_sequences()
+ {
+    let (root, fixture, scope, tables, before, canonical, desired) = v20_fixture();
+    let prior = embedded()[..20].to_vec();
+    let principal = PrincipalId(scope.0 as u128);
+    let library = LibraryId(scope.1 as u128);
+    let identifier = SourceItemIdentifier::parse("upgrade-canonical-item").unwrap();
+    let (source_a, source_b) = (
+        DiscoverySourceId::from_u64(1).unwrap(),
+        DiscoverySourceId::from_u64(2).unwrap(),
+    );
     let observe = || {
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -175,14 +196,25 @@ fn v20_interest_upgrade_preserves_all_native_profile_source_page_charge_catalogu
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 21);
+    assert_eq!(
+        prepare_with(root.path(), embedded()[..21].to_vec())
+            .unwrap()
+            .schema_version,
+        21
+    );
     assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 21);
+    assert_eq!(
+        prepare_with(root.path(), embedded()[..21].to_vec())
+            .unwrap()
+            .schema_version,
+        21
+    );
     assert_eq!(observe(), before);
     assert!(matches!(
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(21)))
     ));
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 22);
     let old = profiles::revise_discovery_profile(
         root.path(),
         library,

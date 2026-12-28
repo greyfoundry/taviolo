@@ -52,6 +52,8 @@ Preparation returns copied observations, not a live connection or pool. Unconfir
 
 - Durable native recurring-interest desired revisions: separate scoped identities can follow one stable source independently, selecting exact named profiles and stored subscription discovery overrides. The existing resolver explains fresh defaults/group/operation layers, field origins and independent bounds. Native database21 preserves earlier history; exact receipts survive later heads, dropped replies and owned process recovery. Administrative enable/disable does not pause or cancel old jobs; pending/admission/dispatch integration remains open.
 
+- Immutable discovery-family cycle policy snapshots through the existing native acquisition transaction: exact interest/profile, complete context, actual fields/origins/lineage and source pin survive later heads, disable and closure. Explicit recurring versus one-time initial-backfill budget must fit an empty cycle. Database22 preserves prior history; reserved cycles reject legacy partial page/admission writes before key access. Actual compound pending/admission and recurring dispatch remain integration work.
+
 ## Design direction, not working features
 
 The Rust modular monolith, native/managed/external providers, durable execution, a live SQLite execution kernel, library management, self-hosted delivery and device synchronisation are architectural direction.

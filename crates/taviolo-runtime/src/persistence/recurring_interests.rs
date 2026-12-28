@@ -168,6 +168,10 @@ pub(super) enum InterestOperation {
         scope: Scope,
         key: RecurringInterestKey,
     },
+    Current {
+        scope: Scope,
+        id: RecurringInterestId,
+    },
     Inspect {
         scope: Scope,
         id: RecurringInterestId,
@@ -209,10 +213,50 @@ impl InterestOperation {
             input: Box::new(input.clone()),
         })
     }
+    pub(in crate::persistence) fn current(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Current {
+            scope: Scope::new(principal, library, permits)?,
+            id,
+        })
+    }
+    pub(in crate::persistence) fn explain(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+        requested: u64,
+        context: RecurringInterestContext,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Explain {
+            scope: Scope::new(principal, library, permits)?,
+            id,
+            revision: revision(requested)?,
+            context: Box::new(context),
+        })
+    }
+    pub(in crate::persistence) fn inspect(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+        requested: u64,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Inspect {
+            scope: Scope::new(principal, library, permits)?,
+            id,
+            revision: revision(requested)?,
+        })
+    }
     fn scope(&self) -> Scope {
         match self {
             Self::Revise { scope, .. }
             | Self::Find { scope, .. }
+            | Self::Current { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Explain { scope, .. } => *scope,
         }
@@ -565,6 +609,19 @@ pub(in crate::persistence) async fn apply_on_connection(
         } => revise(c, scope, &key, target, &input)
             .await
             .map(InterestOutcome::Revised),
+        InterestOperation::Current { scope, id } => {
+            let Some(interest) = by_id(c, scope, id).await? else {
+                return Ok(InterestOutcome::Snapshot(None));
+            };
+            let revision = head(c, interest.id)
+                .await?
+                .ok_or(RecurringInterestError::Integrity)?;
+            Ok(InterestOutcome::Snapshot(Some(
+                read_snapshot(c, interest, revision)
+                    .await?
+                    .ok_or(RecurringInterestError::Integrity)?,
+            )))
+        }
         InterestOperation::Find { scope, key } => {
             let Some(interest) = by_key(c, scope, &key).await? else {
                 return Ok(InterestOutcome::Snapshot(None));

@@ -212,3 +212,15 @@ cargo test -p taviolo-runtime --lib persistence::migrations::interest_upgrade --
 Eight ordinary integration cases cover independent interests on one source, exact complete desired-body conflicts and historical replay, immutable source selection, scope/key/profile separation, stored subscription overrides and current default/group/operation precedence, fresh independent bounds, administrative intent, native constraints, failed/ignored writes and sequence rollback, uncertain commits, and original receipts after an owned process kill and later profile/interest heads. The ignored child is executed by its normal parent with a 20-second deadline, bounded output and kill/reap cleanup.
 
 Five adjacent unit cases cover strict native decoding, explicit disabled versus omitted discovery intent, caller-held transaction and exact profile explanation without implicit commit, an admitted dropped reply, and genuine20 upgrade preservation of native/profile/source/page/charge/catalogue state and original files/sequences. Historical format19/20 assertions remain explicit before current preparation for public consumers. Retained profile, catalogue, ownership, CLI and migration suites still run through their ordinary entry points. No second profile resolver, timer, acquisition or pending-item implementation is certified by these metadata tests.
+
+## Recorded recurring cycle policy
+
+```sh
+cargo test -p taviolo-runtime --test recurring_cycle_policy --locked --offline
+cargo test -p taviolo-runtime --lib recurring_policy --locked --offline
+cargo test -p taviolo-runtime --lib cycle_policy --locked --offline
+```
+
+Nine ordinary integration cases cover exact snapshot/context/origin replay after later heads/disable/closure, current scopes and budgets, one-time initial backfill across resume, no retroactive attribution to observed work, explicit legacy-interface refusal before key access, historical alias provenance, failed/ignored source/snapshot writes, deferred commit uncertainty, actual native constraints/partial-journal guards and original records after an owned process kill. The ignored child runs through its normal parent with a 20-second deadline, bounded stdout/stderr and kill/reap cleanup.
+
+Five adjacent unit/migration cases cover frozen canonical storage bytes, strict malformed/incompatible body refusal, maximum lineage, caller-held rollback of source and snapshot, an admitted dropped reply and genuine21 upgrade preservation of all native/profile/source/page/charge/catalogue/interest rows, original files/ledgers/sequences and old receipts. Earlier historical prefix assertions remain explicit before current preparation for public consumers. These metadata cases certify neither a due-time/trigger policy nor actual pending/admission/recurring effects.

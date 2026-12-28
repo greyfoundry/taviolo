@@ -474,6 +474,14 @@ pub(super) async fn apply(
     c: &mut SqliteConnection,
     operation: PageOperation,
 ) -> Result<PageOutcome, AcquisitionError> {
+    let scope = operation.scope();
+    let cycle = match &operation {
+        PageOperation::Record { input, .. } => input.cycle,
+        PageOperation::Inspect { reference, .. } => reference.cycle,
+        PageOperation::Head { cycle, .. } => *cycle,
+    };
+    super::recurring_policy::require_manual_cycle(c, scope, cycle).await?;
+
     match operation {
         PageOperation::Record { scope, input } => {
             record(c, scope, input).await.map(PageOutcome::Saved)
