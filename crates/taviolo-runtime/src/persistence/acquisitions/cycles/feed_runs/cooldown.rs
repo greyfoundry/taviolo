@@ -246,8 +246,13 @@ pub(super) async fn apply(
                 FeedRunOutcome::Claimed(FeedRunClaimDecision::Claimed(v)) => v,
                 _ => return Err(AcquisitionError::Integrity),
             };
-            if let Some(delay) =
-                gate(c, scope, claim.record.configuration.reference.source, now).await?
+            if let Some(delay) = super::super::source_restrictions::gate(
+                c,
+                scope,
+                claim.record.configuration.reference.source,
+                now,
+            )
+            .await?
             {
                 return Ok(FeedRunOutcome::SourceGate(Some(delay)));
             }

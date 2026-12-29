@@ -78,17 +78,24 @@ impl AcquisitionAuthorization {
 pub(super) enum Authorization {
     Acquisition(AcquisitionAuthorization),
     Feed(feed::FeedAuthorization),
+    Opds2(opds2::Opds2Authorization),
 }
 impl Authorization {
     pub(super) fn policy_pending(&self) -> bool {
         match self {
             Self::Acquisition(v) => v.policy_pending.load(Ordering::Acquire),
             Self::Feed(v) => v.policy_pending.load(Ordering::Acquire),
+            Self::Opds2(v) => v.policy_pending.load(Ordering::Acquire),
         }
     }
     pub(super) fn heartbeat(&self, phase: Duration) -> Duration {
         match self {
             Self::Acquisition(_) => Duration::from_secs(20).min(phase),
+            Self::Opds2(v) => {
+                Duration::from_millis(u64::from(v.input.limits.lease_seconds.get()) * 1000 / 3)
+                    .min(Duration::from_secs(20))
+                    .min(phase)
+            }
             Self::Feed(v) => {
                 Duration::from_millis(u64::from(v.input.limits.lease_seconds.get()) * 1000 / 3)
                     .min(Duration::from_secs(20))
@@ -98,6 +105,22 @@ impl Authorization {
     }
     pub(super) async fn validate(&self, target: &Target, max: u64) -> Result<(), HttpError> {
         match self {
+            Self::Opds2(v) => {
+                let current = v
+                    .client
+                    .current_opds2_run_claim(v.input)
+                    .await
+                    .map_err(authority_error)?;
+                let original = Target::parse(current.configuration.document.expose_secret())?;
+                if u64::from(current.configuration.configuration.limits.max_bytes())
+                    .min(4 * 1024 * 1024)
+                    != max
+                    || original.url != target.url
+                {
+                    return Err(HttpError::ClaimMismatch);
+                }
+                Ok(())
+            }
             Self::Acquisition(v) => {
                 let current = v
                     .client
@@ -133,12 +156,14 @@ impl Authorization {
         match self {
             Self::Acquisition(v) => v.check().await,
             Self::Feed(v) => v.check().await,
+            Self::Opds2(v) => v.check().await,
         }
     }
     pub(super) async fn source_gate(&self, target: &Target) -> Result<(), HttpError> {
         match self {
             Self::Acquisition(v) => v.source_gate(target).await,
             Self::Feed(v) => v.source_gate(target).await,
+            Self::Opds2(v) => v.source_gate(target).await,
         }
     }
     pub(super) async fn observe_cooldown(
@@ -150,6 +175,10 @@ impl Authorization {
         delay: SourceCooldownDelay,
     ) -> Result<(), HttpError> {
         match self {
+            Self::Opds2(v) => {
+                v.observe_cooldown(target, hop, status, received_at, delay)
+                    .await
+            }
             Self::Acquisition(v) => {
                 v.observe_cooldown(target, hop, status, received_at, delay)
                     .await

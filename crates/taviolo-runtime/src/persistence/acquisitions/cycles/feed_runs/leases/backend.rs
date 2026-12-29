@@ -240,7 +240,7 @@ async fn apply_at(
             }
             enabled(c, scope, &status.record).await?;
             if begin
-                && super::super::cooldown::gate(
+                && super::super::super::source_restrictions::gate(
                     c,
                     scope,
                     status.record.configuration.reference.source,
@@ -353,9 +353,13 @@ async fn apply_at(
                 )));
             }
             enabled(c, scope, &record).await?;
-            if let Some(delay) =
-                super::super::cooldown::gate(c, scope, record.configuration.reference.source, now)
-                    .await?
+            if let Some(delay) = super::super::super::source_restrictions::gate(
+                c,
+                scope,
+                record.configuration.reference.source,
+                now,
+            )
+            .await?
             {
                 return Ok(FeedRunOutcome::Claimed(FeedRunClaimDecision::Deferred(
                     FeedRunDeferReason::SourceCooldown {

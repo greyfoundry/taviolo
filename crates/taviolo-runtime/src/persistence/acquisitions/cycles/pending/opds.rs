@@ -306,3 +306,23 @@ pub(super) async fn insert_charge(
 ) -> Result<(), AcquisitionError> {
     admission::insert(c, input, cycle, job).await
 }
+
+pub(in crate::persistence) async fn record_owned(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: Opds2ProjectionInput,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    pages::record_owned(c, runtime, scope, input).await
+}
+
+pub(in crate::persistence) async fn admit_from_pending(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: super::super::opds_runs::PendingOpds2Lease,
+    input: RecurringOpds2HttpItem,
+    limits: RecurringAdmissionLimits,
+) -> Result<RecurringOpds2ItemAdmission, AcquisitionError> {
+    admission::admit_from_pending(c, runtime, scope, lease, input, limits).await
+}

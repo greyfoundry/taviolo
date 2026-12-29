@@ -119,6 +119,7 @@ type Row = (
     i64,
     i64,
     bool,
+    i64,
 );
 pub(super) async fn read(
     c: &mut SqliteConnection,
@@ -126,7 +127,7 @@ pub(super) async fn read(
     scope: Scope,
     id: RecurringOpds2RunId,
 ) -> Result<Option<RecurringOpds2RunRecord>, AcquisitionError> {
-    let row: Option<Row> = sqlx::query_as("SELECT r.cycle_id,r.schedule_id,r.schedule_revision,r.previous_tick,r.observed_at,r.source_id,r.configuration_revision,r.adapter,r.max_attempts,r.attempts,r.not_before,r.recorded_at,r.phase,r.cancel_requested FROM recurring_opds2_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.id=? AND d.principal_id=? AND d.library_id=?")
+    let row: Option<Row> = sqlx::query_as("SELECT r.cycle_id,r.schedule_id,r.schedule_revision,r.previous_tick,r.observed_at,r.source_id,r.configuration_revision,r.adapter,r.max_attempts,r.attempts,r.not_before,r.recorded_at,r.phase,r.cancel_requested,r.mode FROM recurring_opds2_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.id=? AND d.principal_id=? AND d.library_id=?")
         .bind(id.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
     let Some((
         cycle,
@@ -143,6 +144,7 @@ pub(super) async fn read(
         recorded_at,
         phase,
         cancel_requested,
+        mode,
     )) = row
     else {
         return Ok(None);
@@ -195,6 +197,7 @@ pub(super) async fn read(
         .and_then(NonZeroU32::new)
         .ok_or(AcquisitionError::Integrity)?;
     let record = RecurringOpds2RunRecord {
+        mode: Opds2RunMode::load(mode)?,
         id,
         trigger,
         policy,
@@ -206,6 +209,19 @@ pub(super) async fn read(
         recorded_at,
     };
     leases::job(&record, leases::incarnation(c).await?)?;
+    if record.mode == Opds2RunMode::PendingDrain {
+        let result:Option<(i64,i64,i64,i64)>=sqlx::query_as("SELECT p.generation,p.cycle_id,p.admitted,a.result_phase FROM recurring_opds2_pending_results p JOIN recurring_opds2_attempts a ON a.run_id=p.run_id AND a.generation=p.generation JOIN recurring_opds2_pending_links ack ON ack.run_id=p.run_id AND ack.generation=p.generation WHERE p.run_id=? AND a.stopped_at IS NOT NULL").bind(id.0).fetch_optional(c).await?;
+        match (record.state, result) {
+            (JobState::Completed, Some((generation, cycle, admitted, 4)))
+                if generation == i64::from(record.attempts)
+                    && cycle == record.trigger.cycle.id.get() as i64
+                    && admitted == i64::from(record.trigger.cycle.admitted)
+                    && record.trigger.cycle.closed => {}
+            (JobState::Completed, _) | (_, Some(_)) => return Err(AcquisitionError::Integrity),
+            _ => {}
+        }
+    }
+
     Ok(Some(record))
 }
 fn same(record: &RecurringOpds2RunRecord, input: RecurringOpds2RunInput) -> bool {
@@ -225,6 +241,15 @@ pub(super) async fn plan(
     scope: Scope,
     input: RecurringOpds2RunInput,
 ) -> Result<Option<RecurringOpds2RunPlanned>, AcquisitionError> {
+    plan_mode(c, runtime, scope, input, Opds2RunMode::Observe).await
+}
+pub(super) async fn plan_mode(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: RecurringOpds2RunInput,
+    mode: Opds2RunMode,
+) -> Result<Option<RecurringOpds2RunPlanned>, AcquisitionError> {
     validate(input)?;
     let original: Option<i64> = sqlx::query_scalar("SELECT r.id FROM recurring_opds2_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.schedule_id=? AND r.schedule_revision=? AND r.previous_tick=? AND d.principal_id=? AND d.library_id=?")
         .bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
@@ -232,7 +257,7 @@ pub(super) async fn plan(
         let record = read(c, runtime, scope, RecurringOpds2RunId(id))
             .await?
             .ok_or(AcquisitionError::Integrity)?;
-        if !same(&record, input) {
+        if !same(&record, input) || record.mode != mode {
             return Err(AcquisitionError::Opds2RunConflict);
         }
         return Ok(Some(RecurringOpds2RunPlanned {
@@ -313,12 +338,12 @@ pub(super) async fn plan(
     if recorded_at < 0 {
         return Err(AcquisitionError::Clock);
     }
-    let id:i64 = sqlx::query_scalar("INSERT INTO recurring_opds2_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
-        .bind(trigger.cycle.id.get() as i64).bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(input.observed_at).bind(input.configuration.source.get() as i64).bind(input.configuration.revision.get() as i64).bind(input.adapter.stored()).bind(i64::from(input.max_attempts.get())).bind(trigger.occurrence.scheduled_for).bind(recorded_at).fetch_one(&mut *c).await?;
+    let id:i64 = sqlx::query_scalar("INSERT INTO recurring_opds2_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at,mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
+        .bind(trigger.cycle.id.get() as i64).bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(input.observed_at).bind(input.configuration.source.get() as i64).bind(input.configuration.revision.get() as i64).bind(input.adapter.stored()).bind(i64::from(input.max_attempts.get())).bind(trigger.occurrence.scheduled_for).bind(recorded_at).bind(mode.stored()).fetch_one(&mut *c).await?;
     let record = read(c, runtime, scope, RecurringOpds2RunId(id))
         .await?
         .ok_or(AcquisitionError::Integrity)?;
-    if !same(&record, input) || record.recorded_at != recorded_at {
+    if !same(&record, input) || record.mode != mode || record.recorded_at != recorded_at {
         return Err(AcquisitionError::Integrity);
     }
     Ok(Some(RecurringOpds2RunPlanned {

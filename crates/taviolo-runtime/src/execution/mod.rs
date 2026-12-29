@@ -5,3 +5,5 @@ mod interrupt;
 pub mod native;
 
 pub mod recurring;
+
+pub mod opds_pending;

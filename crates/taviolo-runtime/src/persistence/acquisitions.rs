@@ -36,19 +36,21 @@ pub use cycles::{
     IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
     Opds2CatalogInput, Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
-    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
-    Opds2PublicationStatus, Opds2RepresentationRef, Opds2RunAdapter, Opds2RunAttempt,
-    Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits, Opds2RunDeferReason,
-    Opds2RunFailureDisposition, Opds2RunLease, Opds2RunLeaseStatus, Opds2RunStoppedRecord,
-    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
-    Opds2SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
-    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
-    RecurringCandidateRecord, RecurringCyclePolicyInput, RecurringCyclePolicySaved,
-    RecurringCyclePolicySnapshot, RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput,
-    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
-    RecurringFeedScheduleBound, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
-    RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
-    RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned, RecurringOpds2RunRecord,
+    Opds2HostCooldownCleared, Opds2HostCooldownId, Opds2HostCooldownMetadata,
+    Opds2HostCooldownPage, Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord,
+    Opds2ProjectionSaved, Opds2PublicationStatus, Opds2RepresentationRef, Opds2RunAdapter,
+    Opds2RunAttempt, Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits, Opds2RunCooldown,
+    Opds2RunCooldownCleared, Opds2RunDeferReason, Opds2RunFailureDisposition, Opds2RunLease,
+    Opds2RunLeaseStatus, Opds2RunObserved, Opds2RunStoppedRecord, Opds2SourceConfigurationInput,
+    Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
+    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
+    PendingFeedLease, RecurringAdmissionLimits, RecurringCandidateRecord,
+    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
+    RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
+    RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
+    RecurringOpds2HttpItem, RecurringOpds2ItemAdmission, RecurringOpds2RunId,
+    RecurringOpds2RunInput, RecurringOpds2RunPlanned, RecurringOpds2RunRecord,
     RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound, RecurringPageCandidate,
     RecurringPageInput, RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord,
     RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
@@ -60,6 +62,16 @@ pub use cycles::{
     SourceRepresentationInput, SourceRepresentationRef,
 };
 pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
+
+pub use cycles::{
+    Opds2RunMode, PendingOpds2Claim, PendingOpds2ClaimDecision, PendingOpds2ClaimLimits,
+    PendingOpds2Drained, PendingOpds2Lease,
+};
+pub(crate) use cycles::{PendingOpds2Command, PendingOpds2Reply};
+
+#[cfg(test)]
+pub(in crate::persistence) use cycles::opds_run_31_upgrade_fixture_on_connection;
+
 mod key_file;
 mod selection;
 pub(crate) mod storage;

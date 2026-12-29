@@ -13,10 +13,17 @@ use crate::persistence::{
 use sqlx::{ConnectOptions, Connection};
 use std::{collections::BTreeMap, num::NonZeroU16};
 use taviolo_core::security::{LibraryId, PrincipalId};
-type Columns = BTreeMap<String, Vec<String>>;
+pub(super) type Columns = BTreeMap<String, Vec<String>>;
 fn observe(
     root: &std::path::Path,
     columns: Option<&Columns>,
+) -> (Columns, Vec<(String, Vec<String>)>) {
+    observe_prefix(root, columns, 30)
+}
+pub(super) fn observe_prefix(
+    root: &std::path::Path,
+    columns: Option<&Columns>,
+    prefix: u32,
 ) -> (Columns, Vec<(String, Vec<String>)>) {
     let guard = StateAuthority::try_acquire(root).unwrap();
     block_on(async {
@@ -55,9 +62,9 @@ fn observe(
                 .collect::<Vec<_>>()
                 .join("||'|'||");
             let filter = if name == "_sqlx_migrations" {
-                "WHERE version<=30"
+                format!("WHERE version<={prefix}")
             } else {
-                ""
+                String::new()
             };
             let values = sqlx::QueryBuilder::<sqlx::Sqlite>::new(format!(
                 "SELECT {values} FROM \"{}\" {filter} ORDER BY 1",
@@ -83,122 +90,20 @@ fn observe(
 #[test]
 fn genuine30_original_opds_projection_charge_history_and_files_survive31_rollback_and_native_ownership()
  {
-    let super::source_material_upgrade::V23Fixture {
-        root, files, scope, ..
-    } = super::source_material_upgrade::v23_fixture();
+    let (
+        root,
+        files,
+        scope,
+        saved,
+        admitted,
+        run,
+        configurations28,
+        catalogs29,
+        _projection_cycle,
+        opds30,
+    ) = genuine30_fixture();
     let prior = embedded()[..30].to_vec();
-    assert_eq!(
-        prepare_with(root.path(), prior.clone())
-            .unwrap()
-            .schema_version,
-        30
-    );
     let (principal, library) = (PrincipalId(scope.0 as u128), LibraryId(scope.1 as u128));
-    let guard = StateAuthority::try_acquire(root.path()).unwrap();
-    let (saved, admitted, run, configurations28, catalogs29, _projection_cycle, opds30) = block_on(
-        async {
-            let mut c = sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(guard.root().join("state.sqlite3"))
-                .foreign_keys(true)
-                .pragma("trusted_schema", "OFF")
-                .connect()
-                .await
-                .unwrap();
-            let present:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pragma_table_info('recurring_feed_runs') WHERE name='mode')").fetch_one(&mut c).await.unwrap();
-            assert!(present, "fixture must actually include published27 mode");
-            let absent: bool = sqlx::query_scalar(
-                "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='recurring_opds2_runs')",
-            )
-            .fetch_one(&mut c)
-            .await
-            .unwrap();
-            assert!(absent, "fixture must actually precede31");
-            let mut tx = c.begin_with("BEGIN IMMEDIATE").await.unwrap();
-            let interest:i64=sqlx::query_scalar("SELECT interest_id FROM recurring_cycle_policies WHERE cycle_id=(SELECT max(cycle_id) FROM recurring_cycle_policies)").fetch_one(&mut *tx).await.unwrap();
-            let cycle:i64=sqlx::query_scalar("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) VALUES(?,?,'genuine29-protected-source',3,0) RETURNING id").bind(scope.0).bind(scope.1).fetch_one(&mut *tx).await.unwrap();
-            sqlx::query(
-                "INSERT INTO discovery_cycle_sources(cycle_id,source_id,bound_at) VALUES(?,1,0)",
-            )
-            .bind(cycle)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-            sqlx::query("INSERT INTO recurring_cycle_policies(cycle_id,interest_id,interest_revision,purpose,item_limit,payload,recorded_at) VALUES(?,?,1,0,3,?,0)").bind(cycle).bind(interest).bind(super::pending_upgrade::V22_BODY).execute(&mut *tx).await.unwrap();
-            let (saved, admitted) = acquisitions::source_material_24_fixture_on_connection(
-                &mut tx,
-                guard.root(),
-                principal,
-                library,
-                DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
-            )
-            .await
-            .unwrap();
-            let configurations = acquisitions::feed_configuration_25_fixture_on_connection(
-                &mut tx,
-                guard.root(),
-                principal,
-                library,
-                DiscoverySourceId::from_u64(1).unwrap(),
-            )
-            .await
-            .unwrap();
-            let run = acquisitions::feed_run_26_upgrade_fixture_on_connection(
-                &mut tx,
-                principal,
-                library,
-                DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
-                configurations[1],
-            )
-            .await
-            .unwrap();
-            let configurations28 = acquisitions::opds2_configuration_28_fixture_on_connection(
-                &mut tx,
-                guard.root(),
-                principal,
-                library,
-                DiscoverySourceId::from_u64(1).unwrap(),
-            )
-            .await
-            .unwrap();
-            let (catalogs29, projection_cycle) =
-                acquisitions::opds_catalog_29_fixture_on_connection(
-                    &mut tx,
-                    guard.root(),
-                    principal,
-                    library,
-                    configurations28,
-                    DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
-                )
-                .await
-                .unwrap();
-            let old_catalog_counts:(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM discovery_opds2_catalogs),(SELECT count(*) FROM discovery_opds2_catalog_parts),(SELECT count(*) FROM discovery_opds2_catalog_completions),(SELECT count(*) FROM discovery_opds2_catalog_heads)").fetch_one(&mut *tx).await.unwrap();
-            assert_eq!(old_catalog_counts, (2, 6, 2, 1));
-            let opds30 = acquisitions::opds_projection_30_fixture_on_connection(
-                &mut tx,
-                guard.root(),
-                principal,
-                library,
-                catalogs29[0],
-                projection_cycle,
-            )
-            .await
-            .unwrap();
-            let original_opds_counts:(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM recurring_opds2_modes),(SELECT count(*) FROM recurring_opds2_pages),(SELECT count(*) FROM recurring_opds2_items),(SELECT count(*) FROM recurring_opds2_charges)").fetch_one(&mut *tx).await.unwrap();
-            assert_eq!(original_opds_counts, (1, 1, 2, 1));
-            tx.commit().await.unwrap();
-            c.close().await.unwrap();
-            (
-                saved,
-                admitted,
-                run,
-                configurations28,
-                catalogs29,
-                projection_cycle,
-                opds30,
-            )
-        },
-    );
-    drop(guard);
     let (columns, before) = observe(root.path(), None);
     let key = std::fs::read(root.path().join("acquisition.key")).unwrap();
     let mut failing = prior.clone();
@@ -245,12 +150,12 @@ fn genuine30_original_opds_projection_charge_history_and_files_survive31_rollbac
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 32);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "31 changed original rows/first30 ledger"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 32);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "repeated preparation changed prior history"
@@ -687,4 +592,148 @@ fn genuine30_original_opds_projection_charge_history_and_files_survive31_rollbac
         );
     }
     assert!(std::fs::read(root.path().join("acquisition.key")).unwrap() == key);
+}
+
+// Shared actual published-layout preparation; callers add only later forward migrations.
+type V30Fixture = (
+    tempfile::TempDir,
+    serde_json::Value,
+    (i64, i64),
+    acquisitions::RecurringSourcePageSaved,
+    acquisitions::RecurringSourceItemAdmission,
+    acquisitions::RecurringFeedRunId,
+    [acquisitions::Opds2SourceConfigurationRef; 2],
+    [acquisitions::Opds2CatalogRef; 2],
+    DiscoveryCycleId,
+    acquisitions::RecurringOpds2ItemAdmission,
+);
+pub(super) fn genuine30_fixture() -> V30Fixture {
+    let super::source_material_upgrade::V23Fixture {
+        root, files, scope, ..
+    } = super::source_material_upgrade::v23_fixture();
+    let prior = embedded()[..30].to_vec();
+    assert_eq!(
+        prepare_with(root.path(), prior.clone())
+            .unwrap()
+            .schema_version,
+        30
+    );
+    let (principal, library) = (PrincipalId(scope.0 as u128), LibraryId(scope.1 as u128));
+    let guard = StateAuthority::try_acquire(root.path()).unwrap();
+    let (saved, admitted, run, configurations28, catalogs29, _projection_cycle, opds30) = block_on(
+        async {
+            let mut c = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(guard.root().join("state.sqlite3"))
+                .foreign_keys(true)
+                .pragma("trusted_schema", "OFF")
+                .connect()
+                .await
+                .unwrap();
+            let present:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pragma_table_info('recurring_feed_runs') WHERE name='mode')").fetch_one(&mut c).await.unwrap();
+            assert!(present, "fixture must actually include published27 mode");
+            let absent: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='recurring_opds2_runs')",
+            )
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+            assert!(absent, "fixture must actually precede31");
+            let mut tx = c.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            let interest:i64=sqlx::query_scalar("SELECT interest_id FROM recurring_cycle_policies WHERE cycle_id=(SELECT max(cycle_id) FROM recurring_cycle_policies)").fetch_one(&mut *tx).await.unwrap();
+            let cycle:i64=sqlx::query_scalar("INSERT INTO discovery_cycles(principal_id,library_id,cycle_key,item_limit,created_at) VALUES(?,?,'genuine29-protected-source',3,0) RETURNING id").bind(scope.0).bind(scope.1).fetch_one(&mut *tx).await.unwrap();
+            sqlx::query(
+                "INSERT INTO discovery_cycle_sources(cycle_id,source_id,bound_at) VALUES(?,1,0)",
+            )
+            .bind(cycle)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO recurring_cycle_policies(cycle_id,interest_id,interest_revision,purpose,item_limit,payload,recorded_at) VALUES(?,?,1,0,3,?,0)").bind(cycle).bind(interest).bind(super::pending_upgrade::V22_BODY).execute(&mut *tx).await.unwrap();
+            let (saved, admitted) = acquisitions::source_material_24_fixture_on_connection(
+                &mut tx,
+                guard.root(),
+                principal,
+                library,
+                DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
+            )
+            .await
+            .unwrap();
+            let configurations = acquisitions::feed_configuration_25_fixture_on_connection(
+                &mut tx,
+                guard.root(),
+                principal,
+                library,
+                DiscoverySourceId::from_u64(1).unwrap(),
+            )
+            .await
+            .unwrap();
+            let run = acquisitions::feed_run_26_upgrade_fixture_on_connection(
+                &mut tx,
+                principal,
+                library,
+                DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
+                configurations[1],
+            )
+            .await
+            .unwrap();
+            let configurations28 = acquisitions::opds2_configuration_28_fixture_on_connection(
+                &mut tx,
+                guard.root(),
+                principal,
+                library,
+                DiscoverySourceId::from_u64(1).unwrap(),
+            )
+            .await
+            .unwrap();
+            let (catalogs29, projection_cycle) =
+                acquisitions::opds_catalog_29_fixture_on_connection(
+                    &mut tx,
+                    guard.root(),
+                    principal,
+                    library,
+                    configurations28,
+                    DiscoveryCycleId::from_u64(cycle as u64).unwrap(),
+                )
+                .await
+                .unwrap();
+            let old_catalog_counts:(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM discovery_opds2_catalogs),(SELECT count(*) FROM discovery_opds2_catalog_parts),(SELECT count(*) FROM discovery_opds2_catalog_completions),(SELECT count(*) FROM discovery_opds2_catalog_heads)").fetch_one(&mut *tx).await.unwrap();
+            assert_eq!(old_catalog_counts, (2, 6, 2, 1));
+            let opds30 = acquisitions::opds_projection_30_fixture_on_connection(
+                &mut tx,
+                guard.root(),
+                principal,
+                library,
+                catalogs29[0],
+                projection_cycle,
+            )
+            .await
+            .unwrap();
+            let original_opds_counts:(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM recurring_opds2_modes),(SELECT count(*) FROM recurring_opds2_pages),(SELECT count(*) FROM recurring_opds2_items),(SELECT count(*) FROM recurring_opds2_charges)").fetch_one(&mut *tx).await.unwrap();
+            assert_eq!(original_opds_counts, (1, 1, 2, 1));
+            tx.commit().await.unwrap();
+            c.close().await.unwrap();
+            (
+                saved,
+                admitted,
+                run,
+                configurations28,
+                catalogs29,
+                projection_cycle,
+                opds30,
+            )
+        },
+    );
+    drop(guard);
+    (
+        root,
+        files,
+        scope,
+        saved,
+        admitted,
+        run,
+        configurations28,
+        catalogs29,
+        _projection_cycle,
+        opds30,
+    )
 }

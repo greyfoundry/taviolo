@@ -202,7 +202,15 @@ pub(super) async fn eligibility(
         now,
     )
     .await?;
-    Ok(combine(existing, feed))
+    let opds = super::cycles::opds2_host_restriction(
+        c,
+        record.principal,
+        record.library,
+        tag.as_ref(),
+        now,
+    )
+    .await?;
+    Ok(combine(combine(existing, feed), opds))
 }
 
 /// Reuses the existing exact-host policy for configured discovery subjects.
@@ -221,7 +229,9 @@ pub(super) async fn host_eligibility(
     let rows:Vec<(Option<i64>,i64)>=sqlx::query_as("SELECT not_before,observed_at FROM source_cooldowns WHERE principal_id=? AND library_id=? AND host_tag=?").bind(principal.0 as i64).bind(library.0 as i64).bind(tag.as_slice()).fetch_all(&mut *c).await?;
     let existing = restriction(rows, now)?;
     let feed = super::cycles::feed_host_restriction(c, principal, library, Some(&tag), now).await?;
-    Ok(combine(existing, feed))
+    let opds =
+        super::cycles::opds2_host_restriction(c, principal, library, Some(&tag), now).await?;
+    Ok(combine(combine(existing, feed), opds))
 }
 
 pub(super) async fn feedback_host_tag(
@@ -234,7 +244,7 @@ pub(super) async fn feedback_host_tag(
         .ok_or(AcquisitionError::Integrity)?;
     host_tag(&key, host)
 }
-fn combine(
+pub(super) fn combine(
     a: Option<SourceCooldownDelay>,
     b: Option<SourceCooldownDelay>,
 ) -> Option<SourceCooldownDelay> {

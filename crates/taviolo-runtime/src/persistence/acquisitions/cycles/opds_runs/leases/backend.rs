@@ -59,7 +59,7 @@ pub(in crate::persistence) async fn enabled(
     }
     Ok(())
 }
-fn fits(a: OpdsLimits, b: OpdsLimits) -> bool {
+pub(in crate::persistence) fn fits(a: OpdsLimits, b: OpdsLimits) -> bool {
     a.max_bytes() <= b.max_bytes()
         && a.max_publications() <= b.max_publications()
         && a.max_depth() <= b.max_depth()
@@ -237,6 +237,9 @@ async fn apply_at(
             let record = planning::read(c, runtime, scope, id)
                 .await?
                 .ok_or(AcquisitionError::Opds2RunNotFound)?;
+            if record.mode != Opds2RunMode::Observe {
+                return Err(AcquisitionError::Opds2RunInterface);
+            }
             let deferred = match record.state {
                 JobState::Ready { not_before } if now < not_before => {
                     Some(Opds2RunDeferReason::NotDue)
@@ -253,7 +256,7 @@ async fn apply_at(
                 )));
             }
             enabled(c, scope, &record).await?;
-            if let Some(delay) = super::super::super::feed_runs::source_run_cooldown(
+            if let Some(delay) = super::super::super::source_restrictions::gate(
                 c,
                 scope,
                 record.configuration.reference.source,
@@ -383,5 +386,43 @@ async fn apply_at(
             Ok(Opds2RunOutcome::Record(Some(Box::new(record))))
         }
         _ => Err(AcquisitionError::Integrity),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::{StateAuthority, store::StoreOwner};
+    use sqlx::{ConnectOptions, Connection};
+
+    #[test]
+    fn exact_expiry_and_clock_rollback_refuse_renewal_and_current_dispatched_work_keeps_capacity_through_recovery()
+     {
+        let (root, s, input) = super::super::super::fixtures::opds_run_31_fixture();
+        let guard = StateAuthority::try_acquire(root.path()).unwrap();
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+            let mut c=sqlx::sqlite::SqliteConnectOptions::new().filename(guard.root().join("state.sqlite3")).foreign_keys(true).pragma("trusted_schema","OFF").connect().await.unwrap();
+            let mut tx=c.begin_with("BEGIN IMMEDIATE").await.unwrap();let mut runtime=SourceRuntime::new(guard.root());let scope=Scope::new(s.principal,s.library,true).unwrap();
+            let run=planning::plan(&mut tx,&mut runtime,scope,input).await.unwrap().unwrap().record;
+            let limits=Opds2RunClaimLimits{max_active:NonZeroU16::MIN,lease_seconds:NonZeroU16::new(60).unwrap(),opds:run.configuration.limits};let now=time::OffsetDateTime::now_utc().unix_timestamp();
+            let Opds2RunOutcome::Claimed(Opds2RunClaimDecision::Claimed(claim))=apply_at(&mut tx,&mut runtime,Opds2RunOperation::Claim{scope,id:run.id,limits},now).await.unwrap() else {panic!("original held claim missing")};
+            let lease=claim.lease;let until=claim.lease_until;
+            super::super::super::execution::apply(&mut tx,&mut runtime,Opds2RunOperation::Begin{scope,input:crate::sources::http::opds2::Opds2RunExecutionInput{principal:s.principal,library:s.library,lease,limits,on_failure:Opds2RunFailureDisposition::Fail}}).await.unwrap();
+            assert!(apply_at(&mut tx,&mut runtime,Opds2RunOperation::Renew{scope,lease,seconds:NonZeroU16::MIN},now-1).await.is_err());
+            assert!(matches!(apply_at(&mut tx,&mut runtime,Opds2RunOperation::Renew{scope,lease,seconds:NonZeroU16::MIN},until-1).await.unwrap(),Opds2RunOutcome::Lease(Some(v)) if v.lease_until==until));
+            assert!(apply_at(&mut tx,&mut runtime,Opds2RunOperation::Renew{scope,lease,seconds:NonZeroU16::MIN},until).await.is_err());
+            assert!(status(&mut tx,&mut runtime,scope,run.id).await.unwrap().is_some());
+            assert!(matches!(apply_at(&mut tx,&mut runtime,Opds2RunOperation::Recover{scope,limit:std::num::NonZeroU8::MIN},until).await.unwrap(),Opds2RunOutcome::Recovered(v) if v.len()==1 && v[0].state==JobState::Reconciling{cancel_requested:false}));
+            assert!(super::super::super::reconciliation::apply(&mut tx,&mut runtime,scope,lease,Opds2RunFailureDisposition::Fail).await.is_err());
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM recurring_opds2_attempts WHERE active_run_id IS NOT NULL AND dispatched_at IS NOT NULL AND stopped_at IS NULL").fetch_one(&mut *tx).await.unwrap(),1);
+            tx.rollback().await.unwrap();c.close().await.unwrap();
+        });
+        drop(guard);
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(owner.shutdown())
+            .unwrap();
     }
 }

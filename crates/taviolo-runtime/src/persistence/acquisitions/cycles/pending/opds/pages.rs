@@ -64,6 +64,15 @@ pub(super) async fn bind_mode(
     cycle: DiscoveryCycleId,
     kind: i64,
 ) -> Result<(), AcquisitionError> {
+    super::super::super::feed_runs::require_unowned_cycle(c, scope, cycle).await?;
+    bind_mode_inner(c, scope, cycle, kind).await
+}
+pub(super) async fn bind_mode_inner(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+    kind: i64,
+) -> Result<(), AcquisitionError> {
     let snapshot = policy(c, scope, cycle).await?;
     if let Some(current) = mode(c, scope, cycle).await? {
         return if current == kind || kind == 1 {
@@ -72,7 +81,6 @@ pub(super) async fn bind_mode(
             Err(AcquisitionError::Opds2ProjectionConflict)
         };
     }
-    super::super::super::feed_runs::require_unowned_cycle(c, scope, cycle).await?;
     material::require_plain(c, scope, cycle).await?;
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     if now < 0 {
@@ -249,6 +257,34 @@ pub(super) async fn record(
     scope: Scope,
     input: Opds2ProjectionInput,
 ) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    super::super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+    record_inner(c, runtime, scope, input).await
+}
+pub(super) async fn record_owned(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: Opds2ProjectionInput,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    let observed = super::super::super::opds_runs::completed_observed_opds2_cycle(
+        c,
+        runtime,
+        scope,
+        input.cycle,
+    )
+    .await?
+    .ok_or(AcquisitionError::Opds2RunInterface)?;
+    if observed.catalog.reference != input.catalog {
+        return Err(AcquisitionError::Opds2RunConflict);
+    }
+    record_inner(c, runtime, scope, input).await
+}
+async fn record_inner(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: Opds2ProjectionInput,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
     validate_catalog(input.catalog)?;
     if input.eligibility.len() > 256 {
         return Err(AcquisitionError::InvalidOpds2Projection);
@@ -274,7 +310,6 @@ pub(super) async fn record(
     if snapshot.binding.source != input.catalog.source {
         return Err(AcquisitionError::CycleConflict);
     }
-    super::super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
     material::require_plain(c, scope, input.cycle).await?;
     if !interest(c, scope, snapshot.interest.interest.id)
         .await?
@@ -330,7 +365,7 @@ pub(super) async fn record(
     };
     // Exhausted is this finite native root mapping, never provider exhaustion or withdrawal.
     canonical::preflight_record(c, scope, &page).await?;
-    bind_mode(c, scope, input.cycle, 0).await?;
+    bind_mode_inner(c, scope, input.cycle, 0).await?;
     let inserted=sqlx::query("INSERT INTO recurring_opds2_pages(cycle_id,sequence,interest_id,catalog_source_id,catalog_revision,observation_count,recorded_at) VALUES(?,1,?,?,?,?,?)")
         .bind(input.cycle.get() as i64).bind(snapshot.interest.interest.id.get() as i64).bind(input.catalog.source.get() as i64).bind(input.catalog.revision.get() as i64).bind(page.items.len() as i64).bind(now).execute(&mut *c).await?;
     if inserted.rows_affected() != 1 {
