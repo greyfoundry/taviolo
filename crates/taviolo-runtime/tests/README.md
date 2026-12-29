@@ -1,5 +1,7 @@
 # Runtime integration tests
 
+`opds12_observations.rs` exercises the pure bounded supplied OPDS 1.2 adapter with owned XML metadata. Acquisition/navigation/standalone structure, original Atom identity and dates, ordered links, XML base inheritance, unresolved continuation, complete original extension records, private diagnostics and all eight independent ceilings are checked without requests, grants or native effects. Exact 4 MiB document, 65,536-event and 64 KiB decoded-text boundaries are ordinary tests. They do not qualify native OPDS 1.2 transport, admission, providers, media engines or a release.
+
 `state_authority.rs` tests independent-handle and cross-process exclusion, graceful release, kill-and-reap release, canonical aliases, distinct directories, lock-file byte preservation, invalid paths and displayed-error privacy. Platform fixtures cover Unix file links/new-file mode and Windows junctions/delete sharing.
 
 From the repository root, after fetching the pinned toolchain and locked graph:

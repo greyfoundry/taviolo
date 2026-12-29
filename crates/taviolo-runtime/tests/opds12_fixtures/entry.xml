@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entry xmlns="http://www.w3.org/2005/Atom" xml:base="https://owned-opds12.test/standalone/">
+<id>urn:owned:edition:standalone</id><title>Owned standalone publication</title><updated>2026-12-01T00:00:00Z</updated><published>2026-02-03T04:05:06Z</published>
+<link rel="http://opds-spec.org/acquisition/open-access" href="../media/standalone.epub" type="application/epub+zip"/>
+<link rel="alternate" href="description.html" type="text/html"/>
+</entry>

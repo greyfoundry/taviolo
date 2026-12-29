@@ -1,0 +1,7 @@
+# Supplied OPDS 1.2 XML observations
+
+Owns the pure, bounded Atom XML decoder and its distinct OPDS 1.2 observations. The pinned namespace-aware XML reader owns tokenization, namespace resolution, character references and attribute normalization. Original XML records share one private source allocation; no JSON record or OPDS2 native receipt is fabricated. Caller ceilings cover bytes, entries, depth, decoded values, direct links, events, attributes and namespace declarations, including unknown extensions.
+
+Only original Atom identifiers supply identity. Publication dates remain separate from updates; source-declared lengths never become verified media or HTTP transfer lengths. Acquisition, navigation, mixed, unclassified and standalone documents remain distinguishable. Relative links inherit explicit XML bases from the actual supplied document address; declared self links do not retarget that address. Ordered collection links, indirect resources and unknown extensions remain in original XML. No link, next-state or source relation grants authorization, proves exhaustion or starts an effect.
+
+There is no IO, source-key access, persistence, scheduler, native configuration, transport, grant, admission or CLI in this component. These require their own later integration through existing owners. This is a bounded observation contract, not a complete OPDS or Atom conformance validator. Private byte accessors are not an erased-memory guarantee; only displayed diagnostics and debug output are redacted.

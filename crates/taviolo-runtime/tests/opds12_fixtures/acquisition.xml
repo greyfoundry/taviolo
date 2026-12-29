@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xml:base="https://owned-opds12.test/catalog/">
+<id>urn:owned:catalog:acquisition</id><title>Owned acquisition fixture</title><updated>2026-12-01T00:00:00Z</updated>
+<link rel="self" href="first.xml" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<link rel="next" href="next.xml?owned=second" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+<entry xml:base="editions/"><id>URN:Owned:Edition:α</id><title>Owned first publication</title><updated>2026-12-01T00:00:00Z</updated><published>2026-01-02T03:04:05Z</published><dc:identifier>urn:owned:metadata-only:not-atom-id</dc:identifier>
+<link rel="http://opds-spec.org/acquisition/open-access" href="../media/first.epub" type="application/epub+zip"/>
+<link rel="http://opds-spec.org/acquisition/sample" href="../media/first-sample.pdf" type="application/pdf"/>
+<link rel="collection" href="../shelves/one"/><link rel="collection" href="../shelves/two"/>
+</entry>
+<entry><id>urn:owned:edition:second</id><title>Owned second publication</title><updated>2026-12-01T00:00:00Z</updated>
+<link rel="http://opds-spec.org/acquisition/borrow" href="../interaction/second" type="application/vnd.owned+json"><opds:indirectAcquisition type="application/epub+zip"/></link>
+</entry></feed>
