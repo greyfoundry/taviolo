@@ -602,6 +602,27 @@ pub(super) async fn apply(
     }
 }
 
+/// Reads an existing source-native identity and its actual provenance in the caller transaction.
+pub(in crate::persistence) async fn source_identity_on_connection(
+    c: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    source: DiscoverySourceId,
+    id: SourceItemIdentityId,
+) -> Result<Option<SourceItemIdentityRecord>, CatalogueError> {
+    let scope = Scope::new(principal, library, true).map_err(|_| CatalogueError::Denied)?;
+    let Some(namespace) = source_namespace(c, scope, source).await? else {
+        return Ok(None);
+    };
+    let Some(identity) = read_identity(c, scope, id).await? else {
+        return Ok(None);
+    };
+    if identity.namespace != namespace || provenance(c, source, id).await?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(identity))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

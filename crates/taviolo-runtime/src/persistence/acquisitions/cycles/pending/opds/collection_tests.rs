@@ -26,6 +26,16 @@ pub(in crate::persistence) fn opds_collection_fixture() -> (
     LibraryId,
     super::super::super::opds_runs::RecurringOpds2RunRecord,
 ) {
+    fixture(false)
+}
+pub(super) fn fixture(
+    reviewed: bool,
+) -> (
+    tempfile::TempDir,
+    PrincipalId,
+    LibraryId,
+    super::super::super::opds_runs::RecurringOpds2RunRecord,
+) {
     let root = tempfile::tempdir().unwrap();
     crate::persistence::migrations::opds2_collection_upgrade::fixture(root.path());
     crate::persistence::prepare_database(root.path()).unwrap();
@@ -37,6 +47,25 @@ pub(in crate::persistence) fn opds_collection_fixture() -> (
     listener.set_nonblocking(true).unwrap();
     let origin = format!("http://owned-native-collection.test:{}", address.port());
     let body=br#"{"metadata":{"title":"Owned native collection"},"publications":[],"groups":[{"metadata":{"title":"Chosen original"},"publications":[{"metadata":{"title":"one","identifier":"urn:owned:native-collection:one"},"links":[{"href":"../one.bin","rel":"download"}]},{"metadata":{"title":"two","identifier":"urn:owned:native-collection:two"},"links":[{"href":"../two.bin","rel":"download"}]}]}],"links":[{"href":"./catalog.json","rel":"self","type":"application/opds+json"}]}"#;
+    let mut original: serde_json::Value = serde_json::from_slice(body).unwrap();
+    if reviewed {
+        for publication in original["groups"][0]["publications"]
+            .as_array_mut()
+            .unwrap()
+        {
+            publication["metadata"]
+                .as_object_mut()
+                .unwrap()
+                .remove("identifier");
+        }
+    }
+    let reviewed_body;
+    let body: &[u8] = if reviewed {
+        reviewed_body = serde_json::to_vec(&original).unwrap();
+        &reviewed_body
+    } else {
+        body
+    };
     let response = [
         format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -314,4 +343,13 @@ fn original_collection_native_completion_and_selection_require_complete_companio
         );
         c.close().await.unwrap();
     });
+}
+
+pub(in crate::persistence) fn opds_review_fixture() -> (
+    tempfile::TempDir,
+    PrincipalId,
+    LibraryId,
+    super::super::super::opds_runs::RecurringOpds2RunRecord,
+) {
+    fixture(true)
 }

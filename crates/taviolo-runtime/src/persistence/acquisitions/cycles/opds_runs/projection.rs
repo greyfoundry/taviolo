@@ -107,7 +107,8 @@ impl StoreClient {
     /// A group position locates data inside this catalog and supplies no canonical identity.
     /// # Errors
     /// Requires original completed transport, current scoped grants, exact complete eligibility
-    /// and explicit publication identifiers. Changed collection or eligibility cannot replay.
+    /// and original explicit identifiers or complete saved host identity reviews.
+    /// Changed collection or eligibility cannot replay.
     pub async fn project_recurring_opds2_collection(
         &self,
         principal: PrincipalId,

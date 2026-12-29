@@ -289,3 +289,6 @@ mod transactions;
 
 #[path = "transport/collections.rs"]
 mod collections;
+
+#[path = "transport/reviews.rs"]
+mod reviews;

@@ -147,7 +147,7 @@ pub(super) async fn metadata(
         return Err(AcquisitionError::Integrity);
     }
     let rows:Vec<(i64,i64,i64)>=sqlx::query_as("SELECT ordinal,representation_count,publication_status FROM recurring_opds2_items WHERE cycle_id=? AND sequence=1 ORDER BY ordinal LIMIT 257")
-        .bind(cycle.get() as i64).fetch_all(c).await?;
+        .bind(cycle.get() as i64).fetch_all(&mut *c).await?;
     if rows.len() != page.observations.len() {
         return Err(AcquisitionError::Integrity);
     }
@@ -174,7 +174,23 @@ pub(super) async fn metadata(
                 })
             })
             .collect::<Result<Vec<_>, AcquisitionError>>()?;
+        let identity_resolution = if selection.is_some() {
+            reviews::projected(c, scope, cycle, collection, observation.ordinal).await?
+        } else {
+            Opds2ProjectedIdentityResolution::Original
+        };
+        if let Opds2ProjectedIdentityResolution::Reviewed(review) = &identity_resolution {
+            let original = &page.observations[index];
+            if review.catalog.reference != catalog.reference
+                || review.identity.id != original.identity
+                || review.identity.item != original.item
+                || review.identity.identifier != original.identifier
+            {
+                return Err(AcquisitionError::Integrity);
+            }
+        }
         items.push(Opds2ProjectedItem {
+            identity_resolution,
             observation,
             publication,
             representations,
@@ -200,8 +216,13 @@ fn item<'a>(
     }
     let actual = publications.get(index).ok_or(AcquisitionError::Integrity)?;
     let wanted = record.items.get(index).ok_or(AcquisitionError::Integrity)?;
-    let identity = match actual.identity() {
-        OpdsIdentity::Explicit(v) => v,
+    let identity = match (&wanted.identity_resolution, actual.identity()) {
+        (Opds2ProjectedIdentityResolution::Original, OpdsIdentity::Explicit(v)) => v,
+        (Opds2ProjectedIdentityResolution::Reviewed(review), original)
+            if review.original_kind.original(original) =>
+        {
+            &review.identity.identifier
+        }
         _ => return Err(AcquisitionError::Integrity),
     };
     let published_at = match actual.publication().state() {
@@ -342,10 +363,31 @@ async fn record_inner(
         return Err(AcquisitionError::InvalidOpds2Projection);
     }
     let mut items = Vec::with_capacity(input.eligibility.len());
-    for (publication, eligibility) in publications.iter().zip(&input.eligibility) {
+    for (index, (publication, eligibility)) in
+        publications.iter().zip(&input.eligibility).enumerate()
+    {
         let identifier = match publication.identity() {
             OpdsIdentity::Explicit(v) => v.clone(),
-            _ => return Err(AcquisitionError::Opds2ResolutionRequired),
+            original => {
+                let selected = collection.ok_or(AcquisitionError::Opds2ResolutionRequired)?;
+                match reviews::projected(
+                    c,
+                    scope,
+                    input.cycle,
+                    selected,
+                    NonZeroU16::new(index as u16 + 1).ok_or(AcquisitionError::Integrity)?,
+                )
+                .await?
+                {
+                    Opds2ProjectedIdentityResolution::Reviewed(review)
+                        if review.original_kind.original(original)
+                            && review.catalog.reference == input.catalog =>
+                    {
+                        review.identity.identifier
+                    }
+                    _ => return Err(AcquisitionError::Opds2ResolutionRequired),
+                }
+            }
         };
         let published_at = match publication.publication().state() {
             OpdsPublicationState::Known(t) if t >= 0 => Some(t),

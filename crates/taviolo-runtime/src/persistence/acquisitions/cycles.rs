@@ -5,7 +5,7 @@ mod opds_runs;
 #[cfg(test)]
 pub(in crate::persistence) use opds_runs::opds_run_31_fixture;
 #[cfg(test)]
-pub(in crate::persistence) use pending::opds_collection_fixture;
+pub(in crate::persistence) use pending::{opds_collection_fixture, opds_review_fixture};
 mod source_capacity;
 mod source_restrictions;
 pub(in crate::persistence) use feed_runs::feed_host_restriction;
@@ -45,17 +45,19 @@ pub use feed_runs::{
 };
 mod pending;
 pub use pending::{
-    Opds2Collection, Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord,
-    Opds2ProjectionSaved, Opds2PublicationStatus, Opds2RepresentationRef, RecurringAdmissionLimits,
-    RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
-    RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
-    RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,
-    RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage,
-    RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
-    RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedOpds2SourceRepresentation,
-    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
-    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
-    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
+    Opds2Collection, Opds2IdentityReviewInput, Opds2IdentityReviewRecord, Opds2IdentityReviewSaved,
+    Opds2OriginalIdentityKind, Opds2ProjectedIdentityResolution, Opds2ProjectedItem,
+    Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved, Opds2PublicationStatus,
+    Opds2RepresentationRef, RecurringAdmissionLimits, RecurringCandidateRecord, RecurringHttpItem,
+    RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef, RecurringOpds2HttpItem,
+    RecurringOpds2ItemAdmission, RecurringPageCandidate, RecurringPageInput,
+    RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord, RecurringPageSaved,
+    RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
+    RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
+    RecurringSourcePageSaved, ResolvedOpds2SourceRepresentation, ResolvedSourceDocument,
+    ResolvedSourceRepresentation, SourceAdapterTag, SourceItemMaterialInput,
+    SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
+    SourceRepresentationInput, SourceRepresentationRef,
 };
 #[cfg(test)]
 pub(in crate::persistence) use pending::{
