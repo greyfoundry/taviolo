@@ -1510,5 +1510,8 @@ mod feed_configuration_queue_tests;
 mod feed_run_queue_tests;
 
 #[cfg(test)]
+#[path = "store_opds_catalog_tests.rs"]
+mod opds2_catalog_queue_tests;
+#[cfg(test)]
 #[path = "store_opds_configuration_tests.rs"]
 mod opds2_configuration_queue_tests;

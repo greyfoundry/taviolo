@@ -190,12 +190,12 @@ fn genuine27_protected_source_history_running_feed_and_files_survive28_rollback_
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 28);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 29);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "28 changed original rows/first27 ledger"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 28);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 29);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "repeated preparation changed prior history"

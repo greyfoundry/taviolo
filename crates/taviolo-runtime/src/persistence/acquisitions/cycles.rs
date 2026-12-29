@@ -50,9 +50,11 @@ pub use sources::{
     DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
     DiscoverySourceRegistered, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
-    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, Opds2SourceConfigurationInput,
-    Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
-    ResolvedFeedSourceConfiguration, ResolvedOpds2SourceConfiguration,
+    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, Opds2CatalogInput,
+    Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
+    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
+    Opds2SourceConfigurationSaved, ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog,
+    ResolvedOpds2SourceConfiguration,
 };
 
 use super::{
@@ -177,6 +179,7 @@ pub(in crate::persistence) enum CycleOperation {
     FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
     Opds2Configuration(sources::opds_configuration::Opds2Operation),
+    Opds2Catalog(sources::opds_catalog::CatalogOperation),
     Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
@@ -205,6 +208,7 @@ pub(in crate::persistence) enum CycleOutcome {
     FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
     Opds2Configuration(sources::opds_configuration::Opds2Outcome),
+    Opds2Catalog(sources::opds_catalog::CatalogOutcome),
     Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
@@ -394,6 +398,7 @@ pub(super) async fn apply(
         CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
         CycleOperation::Opds2Configuration(op) => op.scope(),
+        CycleOperation::Opds2Catalog(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
@@ -419,6 +424,9 @@ pub(super) async fn apply(
                 .await
                 .map(CycleOutcome::Opds2Configuration)
         }
+        CycleOperation::Opds2Catalog(op) => sources::opds_catalog::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::Opds2Catalog),
         CycleOperation::Pending(operation) => pending::apply(c, runtime, operation)
             .await
             .map(CycleOutcome::Pending),
@@ -677,3 +685,56 @@ pub(in crate::persistence) async fn feed_configuration_25_fixture_on_connection(
 }
 
 pub(crate) use pending::material::validate as validate_recurring_source_page_input;
+
+#[cfg(test)]
+pub(in crate::persistence) async fn opds2_configuration_28_fixture_on_connection(
+    c: &mut SqliteConnection,
+    root: &std::path::Path,
+    principal: PrincipalId,
+    library: LibraryId,
+    source: DiscoverySourceId,
+) -> Result<[Opds2SourceConfigurationRef; 2], AcquisitionError> {
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    let mut runtime = SourceRuntime::new(root);
+    let mut references = Vec::new();
+    for (expected, name, limits) in [
+        (
+            0,
+            "genuine28-original-opds",
+            crate::adapters::sources::opds::OpdsLimits::new(65536, 64, 16, 4096, 32, 8192),
+        ),
+        (
+            1,
+            "genuine28-future-opds",
+            crate::adapters::sources::opds::OpdsLimits::new(131072, 128, 32, 8192, 64, 16384),
+        ),
+    ] {
+        let outcome = apply(
+            c,
+            &mut runtime,
+            CycleOperation::Opds2Configuration(
+                sources::opds_configuration::Opds2Operation::Revise {
+                    scope,
+                    source,
+                    expected,
+                    input: Box::new(Opds2SourceConfigurationInput {
+                        document: super::SourceUri::from_owned(format!(
+                            "https://owned.example.test/{name}"
+                        ))?,
+                        limits: limits.map_err(|_| AcquisitionError::Integrity)?,
+                    }),
+                },
+            ),
+        )
+        .await?;
+        match outcome {
+            CycleOutcome::Opds2Configuration(sources::opds_configuration::Opds2Outcome::Saved(
+                v,
+            )) => references.push(v.configuration.reference),
+            _ => return Err(AcquisitionError::Integrity),
+        }
+    }
+    references
+        .try_into()
+        .map_err(|_| AcquisitionError::Integrity)
+}

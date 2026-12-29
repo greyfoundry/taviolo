@@ -107,7 +107,7 @@ async fn head(
         .transpose()
 }
 type StoredMetadata = (i64, i64, i64, i64, i64, i64, i64, i64);
-async fn metadata(
+pub(super) async fn metadata(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: Opds2SourceConfigurationRef,
