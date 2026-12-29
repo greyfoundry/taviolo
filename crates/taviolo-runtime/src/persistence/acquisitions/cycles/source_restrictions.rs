@@ -8,5 +8,9 @@ pub(super) async fn gate(
 ) -> Result<Option<super::super::SourceCooldownDelay>, AcquisitionError> {
     let feed = super::feed_runs::source_specific_cooldown(c, scope, source, now).await?;
     let opds = super::opds_runs::source_specific_cooldown(c, scope, source, now).await?;
-    Ok(super::super::cooldowns::combine(feed, opds))
+    let xml = super::opds12_runs::source_specific_cooldown(c, scope, source, now).await?;
+    Ok(super::super::cooldowns::combine(
+        super::super::cooldowns::combine(feed, opds),
+        xml,
+    ))
 }

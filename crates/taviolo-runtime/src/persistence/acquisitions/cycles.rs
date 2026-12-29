@@ -22,6 +22,10 @@ pub use opds_runs::{
 };
 pub(crate) use opds_runs::{PendingOpds2Command, PendingOpds2Reply};
 pub use opds12_runs::{
+    Opds12HostCooldownCleared, Opds12HostCooldownId, Opds12HostCooldownMetadata,
+    Opds12HostCooldownPage, Opds12RunCooldown, Opds12RunCooldownCleared, Opds12RunObserved,
+};
+pub use opds12_runs::{
     Opds12RunAdapter, Opds12RunAttempt, Opds12RunClaim, Opds12RunClaimDecision,
     Opds12RunClaimLimits, Opds12RunDeferReason, Opds12RunFailureDisposition, Opds12RunLease,
     Opds12RunLeaseStatus, Opds12RunStoppedRecord, RecurringOpds12RunId, RecurringOpds12RunInput,
@@ -41,6 +45,7 @@ pub use opds_runs::{
     Opds2RunStoppedRecord, RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned,
     RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound,
 };
+pub(in crate::persistence) use opds12_runs::opds12_host_restriction;
 mod intervals;
 pub use feed_runs::{
     FeedHostCooldownCleared, FeedHostCooldownId, FeedHostCooldownMetadata, FeedHostCooldownPage,
@@ -470,6 +475,7 @@ pub(super) async fn apply(
     let stopped = match &operation {
         CycleOperation::FeedRun(op) => op.stopped_receipt(),
         CycleOperation::Opds2Run(op) => op.stopped_receipt(),
+        CycleOperation::Opds12Run(op) => op.stopped_receipt(),
         _ => false,
     };
     if !stopped {

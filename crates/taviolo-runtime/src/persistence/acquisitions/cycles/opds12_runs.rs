@@ -1,4 +1,17 @@
 //! Typed OPDS1.2 configured ownership through the existing acquisition owner.
+mod cooldown;
+mod execution;
+mod host_cooldown;
+mod observation;
+pub(super) use cooldown::gate as source_specific_cooldown;
+pub use cooldown::{Opds12RunCooldown, Opds12RunCooldownCleared};
+pub(crate) use execution::Opds12RunDispatch;
+pub(in crate::persistence) use host_cooldown::restriction as opds12_host_restriction;
+pub use host_cooldown::{
+    Opds12HostCooldownCleared, Opds12HostCooldownId, Opds12HostCooldownMetadata,
+    Opds12HostCooldownPage,
+};
+pub use observation::Opds12RunObserved;
 mod leases;
 mod model;
 mod planning;
@@ -17,6 +30,52 @@ pub use model::{
 use std::num::NonZeroU64;
 use taviolo_core::jobs::JobState;
 pub(in crate::persistence) enum Opds12RunOperation {
+    Feedback(Box<crate::sources::http::opds12::Opds12RunCooldownObservation>),
+    Cooldown {
+        scope: Scope,
+        source: DiscoverySourceId,
+    },
+    ClearCooldown {
+        scope: Scope,
+        source: DiscoverySourceId,
+        expected: NonZeroU64,
+    },
+    HostInspect {
+        scope: Scope,
+        id: Opds12HostCooldownId,
+    },
+    HostList {
+        scope: Scope,
+        after: Option<Opds12HostCooldownId>,
+        limit: std::num::NonZeroU8,
+    },
+    HostClear {
+        scope: Scope,
+        id: Opds12HostCooldownId,
+        expected: NonZeroU64,
+    },
+    KnownObservation {
+        scope: Scope,
+        input: crate::sources::http::opds12::Opds12RunExecutionInput,
+    },
+    Observation {
+        scope: Scope,
+        id: RecurringOpds12RunId,
+    },
+    Stopped(Box<crate::sources::http::opds12::StoppedOpds12Run>),
+    Begin {
+        scope: Scope,
+        input: crate::sources::http::opds12::Opds12RunExecutionInput,
+    },
+    Current {
+        scope: Scope,
+        input: crate::sources::http::opds12::Opds12RunExecutionInput,
+    },
+    SourceGate {
+        scope: Scope,
+        input: crate::sources::http::opds12::Opds12RunExecutionInput,
+        host: super::super::SourceHost,
+    },
     Reconcile {
         scope: Scope,
         lease: Opds12RunLease,
@@ -69,6 +128,32 @@ pub(in crate::persistence) enum Opds12RunOperation {
 impl Opds12RunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
         match self {
+            Self::Feedback(proof) => {
+                let input = proof.input();
+                Scope {
+                    principal: input.principal,
+                    library: input.library,
+                    permits: true,
+                }
+            }
+            Self::Stopped(proof) => {
+                let input = proof.input();
+                Scope {
+                    principal: input.principal,
+                    library: input.library,
+                    permits: true,
+                }
+            }
+            Self::Cooldown { scope, .. }
+            | Self::ClearCooldown { scope, .. }
+            | Self::HostInspect { scope, .. }
+            | Self::HostList { scope, .. }
+            | Self::HostClear { scope, .. }
+            | Self::KnownObservation { scope, .. }
+            | Self::Observation { scope, .. }
+            | Self::Begin { scope, .. }
+            | Self::Current { scope, .. }
+            | Self::SourceGate { scope, .. } => *scope,
             Self::Reconcile { scope, .. }
             | Self::Claim { scope, .. }
             | Self::Lease { scope, .. }
@@ -83,7 +168,20 @@ impl Opds12RunOperation {
         }
     }
 }
+impl Opds12RunOperation {
+    pub(super) fn stopped_receipt(&self) -> bool {
+        matches!(self, Self::Stopped(_) | Self::Feedback(_))
+    }
+}
 pub(in crate::persistence) enum Opds12RunOutcome {
+    Observed(Option<Box<Opds12RunObserved>>),
+    Dispatch(Box<Opds12RunDispatch>),
+    SourceGate(Option<super::super::SourceCooldownDelay>),
+    Cooldown(Option<Opds12RunCooldown>),
+    CooldownCleared(Opds12RunCooldownCleared),
+    Host(Option<Opds12HostCooldownMetadata>),
+    HostPage(Opds12HostCooldownPage),
+    HostCleared(Opds12HostCooldownCleared),
     Stopped(Opds12RunStoppedRecord),
     Claimed(Opds12RunClaimDecision),
     Lease(Option<Box<Opds12RunLeaseStatus>>),
@@ -218,6 +316,24 @@ pub(in crate::persistence) async fn apply(
     op: Opds12RunOperation,
 ) -> Result<Opds12RunOutcome, AcquisitionError> {
     match op {
+        Opds12RunOperation::KnownObservation { scope, input } => {
+            observation::known(c, runtime, scope, input)
+                .await
+                .map(|v| Opds12RunOutcome::Observed(v.map(Box::new)))
+        }
+        Opds12RunOperation::Observation { scope, id } => observation::read(c, runtime, scope, id)
+            .await
+            .map(|v| Opds12RunOutcome::Observed(v.map(Box::new))),
+        Opds12RunOperation::Stopped(proof) => observation::stopped(c, runtime, *proof).await,
+        op @ (Opds12RunOperation::Begin { .. }
+        | Opds12RunOperation::Current { .. }
+        | Opds12RunOperation::SourceGate { .. }) => execution::apply(c, runtime, op).await,
+        op @ (Opds12RunOperation::Feedback(_)
+        | Opds12RunOperation::Cooldown { .. }
+        | Opds12RunOperation::ClearCooldown { .. }) => cooldown::apply(c, runtime, op).await,
+        op @ (Opds12RunOperation::HostInspect { .. }
+        | Opds12RunOperation::HostList { .. }
+        | Opds12RunOperation::HostClear { .. }) => host_cooldown::apply(c, op).await,
         Opds12RunOperation::Bind {
             scope,
             interest,
@@ -293,6 +409,15 @@ pub(super) async fn require_unowned_cycle(
     } else {
         Ok(())
     }
+}
+
+pub(super) async fn installed_transport(
+    c: &mut SqliteConnection,
+) -> Result<bool, AcquisitionError> {
+    let version: i64 = sqlx::query_scalar("SELECT coalesce(max(version),0) FROM _sqlx_migrations")
+        .fetch_one(c)
+        .await?;
+    Ok(version >= 38)
 }
 
 #[cfg(test)]
