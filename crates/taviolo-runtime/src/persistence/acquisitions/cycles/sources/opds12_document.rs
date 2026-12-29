@@ -253,3 +253,20 @@ pub(in crate::persistence) async fn apply(
 ) -> Result<DocumentOutcome, AcquisitionError> {
     backend::apply(c, runtime, op).await
 }
+
+// Internal composition retains the original document owner and caller-held transaction.
+pub(in crate::persistence) async fn metadata(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    reference: Opds12DocumentRef,
+) -> Result<Option<Opds12DocumentRecord>, AcquisitionError> {
+    backend::metadata(c, scope, reference).await
+}
+pub(in crate::persistence) async fn resolve(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    reference: Opds12DocumentRef,
+) -> Result<Option<ResolvedOpds12Document>, AcquisitionError> {
+    backend::resolve(c, runtime, scope, reference).await
+}

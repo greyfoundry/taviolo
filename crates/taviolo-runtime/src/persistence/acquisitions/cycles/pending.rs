@@ -12,12 +12,17 @@ pub use material::{
     SourceRepresentationInput, SourceRepresentationRef,
 };
 pub(super) mod opds;
+pub(super) mod opds12;
 #[cfg(test)]
 pub(in crate::persistence) use opds::{
     opds_admission_fixture, opds_projection_30_fixture_on_connection,
 };
 #[cfg(test)]
 pub(in crate::persistence) use opds::{opds_collection_fixture, opds_review_fixture};
+pub use opds12::{
+    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
+    Opds12PublicationStatus, Opds12RepresentationRef, ResolvedOpds12Representation,
+};
 mod pages;
 #[cfg(test)]
 pub(in crate::persistence) use material::source_material_24_fixture_on_connection;
@@ -160,6 +165,7 @@ pub struct RecurringItemAdmission {
 }
 pub(in crate::persistence) enum PendingOperation {
     Opds2(opds::OpdsOperation),
+    Opds12(opds12::Opds12Operation),
     Source(material::SourceOperation),
     Record {
         scope: Scope,
@@ -194,6 +200,7 @@ impl PendingOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
             Self::Opds2(op) => op.scope(),
+            Self::Opds12(op) => op.scope(),
             Self::Source(op) => op.scope(),
             Self::Record { scope, .. }
             | Self::Inspect { scope, .. }
@@ -206,6 +213,7 @@ impl PendingOperation {
 }
 pub(in crate::persistence) enum PendingOutcome {
     Opds2(opds::OpdsOutcome),
+    Opds12(opds12::Opds12Outcome),
     Source(material::SourceOutcome),
     Saved(Box<RecurringPageSaved>),
     Page(Option<Box<RecurringPageRecord>>),
@@ -495,6 +503,9 @@ pub(super) async fn apply(
     op: PendingOperation,
 ) -> Result<PendingOutcome, AcquisitionError> {
     match op {
+        PendingOperation::Opds12(op) => opds12::apply(c, runtime, op)
+            .await
+            .map(PendingOutcome::Opds12),
         PendingOperation::Opds2(op) => opds::apply(c, runtime, op).await.map(PendingOutcome::Opds2),
         PendingOperation::Source(op) => material::apply(c, runtime, op)
             .await
@@ -564,6 +575,7 @@ pub(super) async fn insert_charge(
     ordinal: NonZeroU32,
     job: AcquisitionId,
 ) -> Result<(), AcquisitionError> {
+    opds12::require_charge_interface(c, input, cycle).await?;
     opds::insert_charge(c, input, cycle, job).await?;
     material::insert_charge(c, input, cycle, job).await?;
     admission::insert(c, input, cycle, ordinal, job).await

@@ -58,6 +58,11 @@ pub use feed_runs::{
 };
 mod pending;
 pub use pending::{
+    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
+    Opds12PublicationStatus, Opds12RepresentationRef, ResolvedOpds12Representation,
+};
+
+pub use pending::{
     Opds2Collection, Opds2IdentityReviewInput, Opds2IdentityReviewRecord, Opds2IdentityReviewSaved,
     Opds2OriginalIdentityKind, Opds2ProjectedIdentityResolution, Opds2ProjectedItem,
     Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved, Opds2PublicationStatus,

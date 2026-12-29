@@ -14,3 +14,6 @@ pub mod store;
 
 pub use authority::{OwnershipError, StateAuthority};
 pub use sqlite::{DatabaseError, DatabaseReport, prepare_database};
+
+#[cfg(test)]
+mod native38_fixture;

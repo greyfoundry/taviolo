@@ -3,6 +3,7 @@ mod cooldown;
 mod execution;
 mod host_cooldown;
 mod observation;
+mod projection;
 pub(super) use cooldown::gate as source_specific_cooldown;
 pub use cooldown::{Opds12RunCooldown, Opds12RunCooldownCleared};
 pub(crate) use execution::Opds12RunDispatch;
@@ -30,6 +31,11 @@ pub use model::{
 use std::num::NonZeroU64;
 use taviolo_core::jobs::JobState;
 pub(in crate::persistence) enum Opds12RunOperation {
+    Project {
+        scope: Scope,
+        id: RecurringOpds12RunId,
+        eligibility: Vec<DiscoveryEligibility>,
+    },
     Feedback(Box<crate::sources::http::opds12::Opds12RunCooldownObservation>),
     Cooldown {
         scope: Scope,
@@ -144,7 +150,8 @@ impl Opds12RunOperation {
                     permits: true,
                 }
             }
-            Self::Cooldown { scope, .. }
+            Self::Project { scope, .. }
+            | Self::Cooldown { scope, .. }
             | Self::ClearCooldown { scope, .. }
             | Self::HostInspect { scope, .. }
             | Self::HostList { scope, .. }
@@ -174,6 +181,7 @@ impl Opds12RunOperation {
     }
 }
 pub(in crate::persistence) enum Opds12RunOutcome {
+    Projected(Box<Opds12ProjectionSaved>),
     Observed(Option<Box<Opds12RunObserved>>),
     Dispatch(Box<Opds12RunDispatch>),
     SourceGate(Option<super::super::SourceCooldownDelay>),
@@ -321,6 +329,13 @@ pub(in crate::persistence) async fn apply(
                 .await
                 .map(|v| Opds12RunOutcome::Observed(v.map(Box::new)))
         }
+        Opds12RunOperation::Project {
+            scope,
+            id,
+            eligibility,
+        } => projection::apply(c, runtime, scope, id, eligibility)
+            .await
+            .map(|v| Opds12RunOutcome::Projected(Box::new(v))),
         Opds12RunOperation::Observation { scope, id } => observation::read(c, runtime, scope, id)
             .await
             .map(|v| Opds12RunOutcome::Observed(v.map(Box::new))),

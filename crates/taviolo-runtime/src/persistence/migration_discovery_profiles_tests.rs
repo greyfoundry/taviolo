@@ -655,7 +655,7 @@ fn actual_process_kill_recovers_profile_format_before_and_after_coupled_schema_l
                 18
             );
         } else {
-            assert_eq!(prepare_database(root.path()).unwrap().schema_version, 38);
+            assert_eq!(prepare_database(root.path()).unwrap().schema_version, 39);
             assert!(matches!(
                 prepare_with(root.path(), embedded()[..18].to_vec()),
                 Err(DatabaseError::Migration(MigrateError::VersionMissing(19)))
@@ -685,7 +685,7 @@ fn actual_process_kill_recovers_profile_format_before_and_after_coupled_schema_l
             c.close().await.unwrap();
         });
         drop(guard);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 38);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 39);
         for (name, value) in fixture["files"].as_object().unwrap() {
             if name != "state.sqlite3" {
                 assert!(
