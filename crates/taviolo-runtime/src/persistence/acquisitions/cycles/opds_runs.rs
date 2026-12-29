@@ -175,6 +175,12 @@ pub(in crate::persistence) enum Opds2RunOperation {
         scope: Scope,
         command: Box<PendingOpds2Command>,
     },
+    ProjectCollection {
+        scope: Scope,
+        id: RecurringOpds2RunId,
+        collection: Opds2Collection,
+        eligibility: Vec<DiscoveryEligibility>,
+    },
     Project {
         scope: Scope,
         id: RecurringOpds2RunId,
@@ -282,7 +288,7 @@ impl Opds2RunOperation {
             | Self::ClaimPending { scope, .. }
             | Self::PendingResult { scope, .. }
             | Self::Pending { scope, .. } => *scope,
-            Self::Project { scope, .. } => *scope,
+            Self::Project { scope, .. } | Self::ProjectCollection { scope, .. } => *scope,
             Self::KnownObservation { scope, .. } => *scope,
             Self::Feedback(proof) => {
                 let input = proof.input();
@@ -494,6 +500,14 @@ pub(in crate::persistence) async fn apply(
                 .await
                 .map(Opds2RunOutcome::Pending)
         }
+        Opds2RunOperation::ProjectCollection {
+            scope,
+            id,
+            collection,
+            eligibility,
+        } => projection::apply_collection(c, runtime, scope, id, collection, eligibility)
+            .await
+            .map(|v| Opds2RunOutcome::Projected(Box::new(v))),
         Opds2RunOperation::Project {
             scope,
             id,

@@ -1,6 +1,11 @@
 //! Typed original OPDS2 projection and selection through the existing canonical owner.
 mod admission;
 #[cfg(test)]
+mod collection_tests;
+mod collections;
+#[cfg(test)]
+pub(in crate::persistence) use collection_tests::opds_collection_fixture;
+#[cfg(test)]
 mod fixtures;
 mod pages;
 #[cfg(test)]
@@ -16,6 +21,31 @@ use crate::{
 };
 use std::{fmt, num::NonZeroU8};
 
+/// A location in one exact immutable catalog, never a provider identity.
+/// Group positions are one-based and require an explicit choice; none is implicit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opds2Collection {
+    Root,
+    Group(NonZeroU16),
+}
+impl Opds2Collection {
+    pub(in crate::persistence) fn stored(self) -> Result<i64, AcquisitionError> {
+        match self {
+            Self::Root => Ok(0),
+            Self::Group(v) if v.get() <= 64 => Ok(i64::from(v.get())),
+            _ => Err(AcquisitionError::InvalidOpds2Projection),
+        }
+    }
+    pub(super) fn load(value: i64) -> Result<Self, AcquisitionError> {
+        match value {
+            0 => Ok(Self::Root),
+            1..=64 => Ok(Self::Group(
+                NonZeroU16::new(value as u16).ok_or(AcquisitionError::Integrity)?,
+            )),
+            _ => Err(AcquisitionError::Integrity),
+        }
+    }
+}
 /// One complete root collection from an immutable supplied catalog. No HTTP claim.
 /// Grouped or unresolved identity scopes require explicit resolution first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +78,8 @@ pub struct Opds2ProjectedItem {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opds2ProjectionRecord {
+    /// Original selected collection; legacy complete root projections retain Root.
+    pub collection: Opds2Collection,
     pub page: RecurringPageRecord,
     pub catalog: Opds2CatalogRecord,
     pub items: Vec<Opds2ProjectedItem>,
@@ -325,4 +357,14 @@ pub(in crate::persistence) async fn admit_from_pending(
     limits: RecurringAdmissionLimits,
 ) -> Result<RecurringOpds2ItemAdmission, AcquisitionError> {
     admission::admit_from_pending(c, runtime, scope, lease, input, limits).await
+}
+
+pub(in crate::persistence) async fn record_owned_collection(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: Opds2ProjectionInput,
+    collection: Opds2Collection,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    pages::record_owned_collection(c, runtime, scope, input, collection).await
 }

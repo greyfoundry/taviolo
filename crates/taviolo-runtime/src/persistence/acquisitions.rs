@@ -12,6 +12,8 @@ pub(super) use cycles::feed_run_26_upgrade_fixture_on_connection;
 #[cfg(test)]
 pub(super) use cycles::opds_catalog_29_fixture_on_connection;
 #[cfg(test)]
+pub(in crate::persistence) use cycles::opds_collection_fixture;
+#[cfg(test)]
 pub(super) use cycles::{opds_admission_fixture, opds_projection_30_fixture_on_connection};
 mod cooldowns;
 pub(super) mod cycles;
@@ -36,7 +38,7 @@ pub use cycles::{
     IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
     Opds2CatalogInput, Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
-    Opds2HostCooldownCleared, Opds2HostCooldownId, Opds2HostCooldownMetadata,
+    Opds2Collection, Opds2HostCooldownCleared, Opds2HostCooldownId, Opds2HostCooldownMetadata,
     Opds2HostCooldownPage, Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord,
     Opds2ProjectionSaved, Opds2PublicationStatus, Opds2RepresentationRef, Opds2RunAdapter,
     Opds2RunAttempt, Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits, Opds2RunCooldown,

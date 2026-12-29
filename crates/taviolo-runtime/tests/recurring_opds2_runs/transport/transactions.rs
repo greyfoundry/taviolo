@@ -3,7 +3,7 @@ use super::*;
 use sqlx::{ConnectOptions, Connection};
 use taviolo_runtime::persistence::acquisitions::{Opds2RunClaimDecision, Opds2RunDeferReason};
 
-fn sql(root: &std::path::Path, statement: &str) {
+pub(super) fn sql(root: &std::path::Path, statement: &str) {
     block_on(async {
         let mut c = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(root.join("state.sqlite3"))
