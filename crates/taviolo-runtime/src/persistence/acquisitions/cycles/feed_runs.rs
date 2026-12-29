@@ -492,7 +492,8 @@ pub(super) async fn require_unowned_cycle(
     if owned {
         return Err(AcquisitionError::FeedRunInterface);
     }
-    super::opds_runs::require_unowned_cycle(c, scope, cycle).await
+    super::opds_runs::require_unowned_cycle(c, scope, cycle).await?;
+    super::opds12_runs::require_unowned_cycle(c, scope, cycle).await
 }
 pub(in crate::persistence) async fn apply(
     c: &mut SqliteConnection,

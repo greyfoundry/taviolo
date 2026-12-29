@@ -63,7 +63,7 @@ pub(super) async fn bind(
     }
     let used: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM interval_occurrences WHERE schedule_id=?) OR EXISTS(SELECT 1 FROM recurring_feed_schedule_bindings WHERE schedule_id=?) OR EXISTS(SELECT 1 FROM recurring_opds2_schedule_bindings WHERE schedule_id=? OR interest_id=?)")
         .bind(schedule.get() as i64).bind(schedule.get() as i64).bind(schedule.get() as i64).bind(id.get() as i64).fetch_one(&mut *c).await?;
-    if used {
+    if used || super::super::opds12_runs::binding_used(c, id, schedule).await? {
         return Err(AcquisitionError::FeedRunConflict);
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();

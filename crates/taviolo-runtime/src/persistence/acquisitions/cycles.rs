@@ -1,6 +1,7 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod feed_runs;
+mod opds12_runs;
 mod opds_runs;
 #[cfg(test)]
 pub(in crate::persistence) use opds_runs::opds_run_31_fixture;
@@ -20,6 +21,13 @@ pub use opds_runs::{
     PendingOpds2Drained, PendingOpds2Lease,
 };
 pub(crate) use opds_runs::{PendingOpds2Command, PendingOpds2Reply};
+pub use opds12_runs::{
+    Opds12RunAdapter, Opds12RunAttempt, Opds12RunClaim, Opds12RunClaimDecision,
+    Opds12RunClaimLimits, Opds12RunDeferReason, Opds12RunFailureDisposition, Opds12RunLease,
+    Opds12RunLeaseStatus, Opds12RunStoppedRecord, RecurringOpds12RunId, RecurringOpds12RunInput,
+    RecurringOpds12RunPlanned, RecurringOpds12RunRecord, RecurringOpds12ScheduleBinding,
+    RecurringOpds12ScheduleBound,
+};
 
 #[cfg(test)]
 pub(in crate::persistence) use opds_runs::opds_run_31_upgrade_fixture_on_connection;
@@ -215,6 +223,7 @@ impl Scope {
 }
 pub(in crate::persistence) enum CycleOperation {
     Opds2Run(opds_runs::Opds2RunOperation),
+    Opds12Run(opds12_runs::Opds12RunOperation),
     FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
     Opds12Configuration(sources::opds12_configuration::Opds12Operation),
@@ -247,6 +256,7 @@ pub(in crate::persistence) enum CycleOperation {
 }
 pub(in crate::persistence) enum CycleOutcome {
     Opds2Run(opds_runs::Opds2RunOutcome),
+    Opds12Run(opds12_runs::Opds12RunOutcome),
     FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
     Opds12Configuration(sources::opds12_configuration::Opds12Outcome),
@@ -440,6 +450,7 @@ pub(super) async fn apply(
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
         CycleOperation::Opds2Run(op) => op.scope(),
+        CycleOperation::Opds12Run(op) => op.scope(),
         CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
         CycleOperation::Opds12Configuration(op) => op.scope(),
@@ -465,6 +476,9 @@ pub(super) async fn apply(
         authorize(c, scope.principal, scope.library, scope.permits).await?;
     }
     match operation {
+        CycleOperation::Opds12Run(op) => opds12_runs::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::Opds12Run),
         CycleOperation::Opds2Run(op) => opds_runs::apply(c, runtime, op)
             .await
             .map(CycleOutcome::Opds2Run),
@@ -891,3 +905,6 @@ pub(in crate::persistence) async fn opds_catalog_29_fixture_on_connection(
         cycle,
     ))
 }
+
+#[cfg(test)]
+pub(in crate::persistence) use opds12_runs::opds12_run_37_fixture;

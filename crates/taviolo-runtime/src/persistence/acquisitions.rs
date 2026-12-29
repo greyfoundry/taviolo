@@ -48,19 +48,23 @@ pub use cycles::{
     Opds2RunLeaseStatus, Opds2RunObserved, Opds2RunStoppedRecord, Opds2SourceConfigurationInput,
     Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
     Opds12DocumentInput, Opds12DocumentOrigin, Opds12DocumentRecord, Opds12DocumentRef,
-    Opds12DocumentSaved, Opds12SourceConfigurationInput, Opds12SourceConfigurationRecord,
-    Opds12SourceConfigurationRef, Opds12SourceConfigurationSaved, PendingFeedClaim,
-    PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease,
-    RecurringAdmissionLimits, RecurringCandidateRecord, RecurringCyclePolicyInput,
-    RecurringCyclePolicySaved, RecurringCyclePolicySnapshot, RecurringCyclePurpose,
-    RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned, RecurringFeedRunRecord,
-    RecurringFeedScheduleBinding, RecurringFeedScheduleBound, RecurringHttpItem,
-    RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef, RecurringOpds2HttpItem,
-    RecurringOpds2ItemAdmission, RecurringOpds2RunId, RecurringOpds2RunInput,
-    RecurringOpds2RunPlanned, RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding,
-    RecurringOpds2ScheduleBound, RecurringPageCandidate, RecurringPageInput,
-    RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord, RecurringPageSaved,
-    RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
+    Opds12DocumentSaved, Opds12RunAdapter, Opds12RunAttempt, Opds12RunClaim,
+    Opds12RunClaimDecision, Opds12RunClaimLimits, Opds12RunDeferReason,
+    Opds12RunFailureDisposition, Opds12RunLease, Opds12RunLeaseStatus, Opds12RunStoppedRecord,
+    Opds12SourceConfigurationInput, Opds12SourceConfigurationRecord, Opds12SourceConfigurationRef,
+    Opds12SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
+    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
+    RecurringCandidateRecord, RecurringCyclePolicyInput, RecurringCyclePolicySaved,
+    RecurringCyclePolicySnapshot, RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput,
+    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
+    RecurringFeedScheduleBound, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
+    RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
+    RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned, RecurringOpds2RunRecord,
+    RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound, RecurringOpds12RunId,
+    RecurringOpds12RunInput, RecurringOpds12RunPlanned, RecurringOpds12RunRecord,
+    RecurringOpds12ScheduleBinding, RecurringOpds12ScheduleBound, RecurringPageCandidate,
+    RecurringPageInput, RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord,
+    RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
     RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
     RecurringSourcePageSaved, ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog,
     ResolvedOpds2SourceConfiguration, ResolvedOpds2SourceRepresentation, ResolvedOpds12Document,
@@ -307,6 +311,10 @@ pub struct AcquisitionQueuePage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
     InvalidOpds2Projection,
+    InvalidOpds12Run,
+    Opds12RunInterface,
+    Opds12RunConflict,
+    Opds12RunNotFound,
     InvalidOpds2Run,
     Opds2RunInterface,
     Opds2RunConflict,
@@ -365,6 +373,10 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Opds12RunInterface => "owned OPDS 1.2 run interface required",
+            Self::InvalidOpds12Run => "invalid OPDS 1.2 source run",
+            Self::Opds12RunConflict => "OPDS 1.2 source run intent conflicts",
+            Self::Opds12RunNotFound => "OPDS 1.2 source run not found",
             Self::Opds2RunInterface => "owned OPDS2 run interface required",
             Self::InvalidOpds2Run => "invalid OPDS2 source run",
             Self::Opds2RunConflict => "OPDS2 source run intent conflicts",
@@ -1263,6 +1275,9 @@ pub(super) fn recurring_pending_fixture() -> RecurringPendingFixture {
         page,
     }
 }
+
+#[cfg(test)]
+pub(in crate::persistence) use cycles::opds12_run_37_fixture;
 
 #[cfg(test)]
 mod queue_index_tests {
