@@ -405,3 +405,6 @@ mod mixed;
 
 #[path = "recurring_opds12_runs/json_capacity.rs"]
 mod json_capacity;
+
+#[path = "recurring_opds12_runs/transport.rs"]
+mod transport;

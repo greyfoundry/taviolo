@@ -72,6 +72,10 @@ pub use cycles::{
     SourceAdapterTag, SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
     SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
+pub use cycles::{
+    Opds12HostCooldownCleared, Opds12HostCooldownId, Opds12HostCooldownMetadata,
+    Opds12HostCooldownPage, Opds12RunCooldown, Opds12RunCooldownCleared, Opds12RunObserved,
+};
 pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
 
 pub use cycles::{

@@ -586,3 +586,6 @@ fn actual_stopped_opds2_observation_survives_an_abandoned_native_reply_without_r
         owner.shutdown().await.unwrap();
     });
 }
+
+#[path = "store_opds12_observation_tests.rs"]
+mod opds12;

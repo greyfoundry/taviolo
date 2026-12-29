@@ -210,7 +210,15 @@ pub(super) async fn eligibility(
         now,
     )
     .await?;
-    Ok(combine(combine(existing, feed), opds))
+    let xml = super::cycles::opds12_host_restriction(
+        c,
+        record.principal,
+        record.library,
+        tag.as_ref(),
+        now,
+    )
+    .await?;
+    Ok(combine(combine(combine(existing, feed), opds), xml))
 }
 
 /// Reuses the existing exact-host policy for configured discovery subjects.
@@ -231,7 +239,9 @@ pub(super) async fn host_eligibility(
     let feed = super::cycles::feed_host_restriction(c, principal, library, Some(&tag), now).await?;
     let opds =
         super::cycles::opds2_host_restriction(c, principal, library, Some(&tag), now).await?;
-    Ok(combine(combine(existing, feed), opds))
+    let xml =
+        super::cycles::opds12_host_restriction(c, principal, library, Some(&tag), now).await?;
+    Ok(combine(combine(combine(existing, feed), opds), xml))
 }
 
 pub(super) async fn feedback_host_tag(
