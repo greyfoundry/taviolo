@@ -203,3 +203,10 @@ pub(in crate::persistence) async fn apply(
 ) -> Result<Opds2Outcome, AcquisitionError> {
     backend::apply(c, runtime, op).await
 }
+pub(super) async fn metadata(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    reference: Opds2SourceConfigurationRef,
+) -> Result<Option<Opds2SourceConfigurationRecord>, AcquisitionError> {
+    backend::metadata(c, scope, reference).await
+}

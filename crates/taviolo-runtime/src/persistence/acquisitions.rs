@@ -29,6 +29,7 @@ pub use cycles::{
     FeedSourceConfigurationRef, FeedSourceConfigurationSaved, IntervalCatchUp,
     IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
+    Opds2CatalogInput, Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
     Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
     Opds2SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
     PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
@@ -40,10 +41,10 @@ pub use cycles::{
     RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
     RecurringPendingPage, RecurringSourceHttpItem, RecurringSourceItemAdmission,
     RecurringSourcePageInput, RecurringSourcePageRecord, RecurringSourcePageSaved,
-    ResolvedFeedSourceConfiguration, ResolvedOpds2SourceConfiguration, ResolvedSourceDocument,
-    ResolvedSourceRepresentation, SourceAdapterTag, SourceItemMaterialInput,
-    SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
-    SourceRepresentationInput, SourceRepresentationRef,
+    ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog, ResolvedOpds2SourceConfiguration,
+    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
+    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
+    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
 pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
 mod key_file;
@@ -68,6 +69,8 @@ pub use selection::{
 
 #[cfg(test)]
 pub(super) use cycles::feed_configuration_25_fixture_on_connection;
+#[cfg(test)]
+pub(super) use cycles::opds2_configuration_28_fixture_on_connection;
 #[cfg(test)]
 pub(super) use cycles::source_material_24_fixture_on_connection;
 
@@ -271,6 +274,8 @@ pub struct AcquisitionQueuePage {
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
+    InvalidOpds2Catalog,
+    Opds2CatalogConflict,
     InvalidFeedRun,
     FeedRunConflict,
     FeedRunInterface,
@@ -319,6 +324,8 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidOpds2Catalog => "invalid bounded supplied OPDS2 catalog",
+            Self::Opds2CatalogConflict => "OPDS2 catalog conflicts with original observation",
             Self::InvalidFeedRun => "invalid bounded recurring feed run",
             Self::FeedRunConflict => "recurring feed run conflicts with original binding",
             Self::FeedRunInterface => "schedule requires configured feed run interface",
