@@ -152,6 +152,14 @@ fn capture(
 #[test]
 fn managed_opds2_originals_execute_four_then_cold_native_pending_two_without_document_refetch_and_verify_all_bytes_offline()
  {
+    managed_originals(None);
+}
+#[test]
+fn explicitly_selected_original_group_executes_four_then_cold_pending_two_with_no_other_collection_capture_and_all_bytes_offline()
+ {
+    managed_originals(Some(NonZeroU16::new(2).unwrap()));
+}
+fn managed_originals(collection: Option<NonZeroU16>) {
     let mut media = (1..=6)
         .map(|i| {
             Some(HttpFixture::new(move |request| {
@@ -179,6 +187,19 @@ fn managed_opds2_originals_execute_four_then_cold_native_pending_two_without_doc
             })
             .collect(),
     );
+    if collection.is_some() {
+        let selected = body["publications"].take();
+        let mut decoy = publication.clone();
+        decoy["metadata"]["identifier"] = serde_json::json!("urn:owned:unselected-root");
+        decoy["links"][0]["href"] =
+            serde_json::json!("https://unselected.owned.test/never-request");
+        body["publications"] = serde_json::json!([decoy]);
+        body["groups"] = serde_json::json!([
+            {"metadata":{"title":"unresolved unselected"},"publications":[{"metadata":{"title":"no id"},"links":[]}]},
+            {"metadata":{"title":"chosen full original collection"},"publications":selected},
+            {"metadata":{"title":"empty unselected"},"navigation":[{"href":"../other.json","rel":"subsection","title":"Other owned collection"}]}
+        ]);
+    }
     let bytes = serde_json::to_vec(&body).unwrap();
     let document = HttpFixture::new(move |request| {
         Reply::Raw(if request.starts_with(b"GET /entry ") {
@@ -194,15 +215,41 @@ fn managed_opds2_originals_execute_four_then_cold_native_pending_two_without_doc
     source.shutdown().unwrap();
     assert_eq!(document.requests().len(), 2);
     document.close();
-    let record = block_on(f.owner.client().project_recurring_opds2_run(
-        f.scope.principal,
-        f.scope.library,
-        true,
-        run.id,
-        vec![DiscoveryEligibility::Eligible; 6],
-    ))
-    .unwrap()
-    .record;
+    let record = block_on(async {
+        let c = f.owner.client();
+        match collection {
+            None => {
+                c.project_recurring_opds2_run(
+                    f.scope.principal,
+                    f.scope.library,
+                    true,
+                    run.id,
+                    vec![DiscoveryEligibility::Eligible; 6],
+                )
+                .await
+            }
+            Some(group) => {
+                c.project_recurring_opds2_collection(
+                    f.scope.principal,
+                    f.scope.library,
+                    true,
+                    run.id,
+                    taviolo_runtime::persistence::acquisitions::Opds2Collection::Group(group),
+                    vec![DiscoveryEligibility::Eligible; 6],
+                )
+                .await
+            }
+        }
+        .unwrap()
+        .record
+    });
+    assert_eq!(
+        record.collection,
+        collection.map_or(
+            taviolo_runtime::persistence::acquisitions::Opds2Collection::Root,
+            taviolo_runtime::persistence::acquisitions::Opds2Collection::Group
+        )
+    );
     assert_eq!(record.catalog, observed.catalog);
     assert_eq!(record.items.len(), 6);
     let jobs = block_on(async {

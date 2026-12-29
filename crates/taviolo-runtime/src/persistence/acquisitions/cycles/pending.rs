@@ -13,6 +13,8 @@ pub use material::{
 };
 pub(super) mod opds;
 #[cfg(test)]
+pub(in crate::persistence) use opds::opds_collection_fixture;
+#[cfg(test)]
 pub(in crate::persistence) use opds::{
     opds_admission_fixture, opds_projection_30_fixture_on_connection,
 };
@@ -20,8 +22,8 @@ mod pages;
 #[cfg(test)]
 pub(in crate::persistence) use material::source_material_24_fixture_on_connection;
 pub use opds::{
-    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
-    Opds2PublicationStatus, Opds2RepresentationRef, RecurringOpds2HttpItem,
+    Opds2Collection, Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord,
+    Opds2ProjectionSaved, Opds2PublicationStatus, Opds2RepresentationRef, RecurringOpds2HttpItem,
     RecurringOpds2ItemAdmission, ResolvedOpds2SourceRepresentation,
 };
 

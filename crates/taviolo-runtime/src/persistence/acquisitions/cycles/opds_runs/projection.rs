@@ -101,3 +101,64 @@ pub(in crate::persistence) async fn completed_capture_mode(
     }
     Ok(Some(record.mode))
 }
+
+impl StoreClient {
+    /// Projects one explicitly selected complete original collection from an owned observation.
+    /// A group position locates data inside this catalog and supplies no canonical identity.
+    /// # Errors
+    /// Requires original completed transport, current scoped grants, exact complete eligibility
+    /// and explicit publication identifiers. Changed collection or eligibility cannot replay.
+    pub async fn project_recurring_opds2_collection(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        id: RecurringOpds2RunId,
+        collection: Opds2Collection,
+        eligibility: Vec<DiscoveryEligibility>,
+    ) -> Result<Opds2ProjectionSaved, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        collection.stored().map_err(RequestError::Operation)?;
+        if eligibility.len() > 256 {
+            return Err(RequestError::Operation(
+                AcquisitionError::InvalidOpds2Projection,
+            ));
+        }
+        match self
+            .opds2_run(Opds2RunOperation::ProjectCollection {
+                scope,
+                id,
+                collection,
+                eligibility,
+            })
+            .await?
+        {
+            Opds2RunOutcome::Projected(v) => Ok(*v),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+}
+pub(super) async fn apply_collection(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    id: RecurringOpds2RunId,
+    collection: Opds2Collection,
+    eligibility: Vec<DiscoveryEligibility>,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    let observed = observation::read(c, runtime, scope, id)
+        .await?
+        .ok_or(AcquisitionError::Opds2RunInterface)?;
+    super::super::pending::opds::record_owned_collection(
+        c,
+        runtime,
+        scope,
+        Opds2ProjectionInput {
+            cycle: observed.run.trigger.cycle.id,
+            catalog: observed.catalog.reference,
+            eligibility,
+        },
+        collection,
+    )
+    .await
+}

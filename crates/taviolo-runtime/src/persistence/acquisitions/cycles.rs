@@ -4,6 +4,8 @@ mod feed_runs;
 mod opds_runs;
 #[cfg(test)]
 pub(in crate::persistence) use opds_runs::opds_run_31_fixture;
+#[cfg(test)]
+pub(in crate::persistence) use pending::opds_collection_fixture;
 mod source_capacity;
 mod source_restrictions;
 pub(in crate::persistence) use feed_runs::feed_host_restriction;
@@ -43,8 +45,8 @@ pub use feed_runs::{
 };
 mod pending;
 pub use pending::{
-    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
-    Opds2PublicationStatus, Opds2RepresentationRef, RecurringAdmissionLimits,
+    Opds2Collection, Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord,
+    Opds2ProjectionSaved, Opds2PublicationStatus, Opds2RepresentationRef, RecurringAdmissionLimits,
     RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
     RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
     RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,

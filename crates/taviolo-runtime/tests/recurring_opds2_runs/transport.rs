@@ -286,3 +286,6 @@ mod media;
 mod recovery;
 #[path = "transport/transactions.rs"]
 mod transactions;
+
+#[path = "transport/collections.rs"]
+mod collections;
