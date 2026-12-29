@@ -1106,6 +1106,107 @@ fn cli_fetch_targets_only_its_job_replays_without_network_and_reads_offline() {
 }
 
 #[test]
+fn copied_cli_captures_replays_and_reads_offline_from_a_fresh_directory_without_workspace_arguments()
+ {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("state");
+    std::fs::create_dir(&root).unwrap();
+    let config = directory.path().join("operator.json");
+    std::fs::write(
+        &config,
+        serde_json::to_vec(
+            &serde_json::json!({"schema_version":1,"state_root":root,"max_parallelism":2}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let setup = Setup {
+        directory,
+        config,
+        root,
+    };
+    let copied = setup
+        .directory
+        .path()
+        .join(format!("taviolo{}", std::env::consts::EXE_SUFFIX));
+    let original = env!("CARGO_BIN_EXE_taviolo");
+    let length = std::fs::metadata(original).unwrap().len();
+    assert!(length > 0);
+    assert_eq!(std::fs::copy(original, &copied).unwrap(), length);
+    let working = setup.directory.path().join("working");
+    std::fs::create_dir(&working).unwrap();
+    let call_copied = |args: &[OsString], input: &[u8]| {
+        let mut command = Command::new(&copied);
+        command
+            .args(args)
+            .current_dir(&working)
+            .env_clear()
+            .env("LANG", "C.UTF-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Windows system services use this OS directory; no workspace, home,
+        // toolchain, helper search path or application configuration is inherited.
+        #[cfg(windows)]
+        command.env(
+            "SystemRoot",
+            std::env::var_os("SystemRoot").expect("Windows system directory"),
+        );
+        let child = command.spawn().unwrap();
+        let mut child = OwnedChild(Some(child));
+        child
+            .0
+            .as_mut()
+            .unwrap()
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input)
+            .unwrap();
+        let output = child.finish();
+        assert!(output.stderr.is_empty());
+        output
+    };
+    ok(call_copied(&setup.args("prepare-state", &[]), b""));
+    let provisioned = ok(call_copied(
+        &setup.args("provision-local-scope", &["--request-key", "copied-native"]),
+        b"",
+    ));
+    assert!(provisioned.contains("principal 1") && provisioned.contains("library 1"));
+    ok(call_copied(&setup.scoped("grant-local-download", &[]), b""));
+    let server = Server::new(Reply::Success);
+    let requests = Arc::clone(&server.requests);
+    let source = format!("{}/copied-owned.bin\n", server.origin());
+    let fetch = setup.fetch("copied-native", &server);
+    let fetched = ok(call_copied(&fetch, source.as_bytes()));
+    assert!(fetched.contains("HTTP job: 1") && fetched.contains("asset available: asset 1"));
+    assert_eq!(server.count(), 1);
+    drop(server);
+    // Every command process has exited and closed its store. The owned source
+    // has stopped before original request replay and offline verification.
+    assert_eq!(ok(call_copied(&fetch, source.as_bytes())), fetched);
+    assert!(
+        ok(call_copied(
+            &setup.scoped("inspect-http", &["--job", "1"]),
+            b""
+        ))
+        .contains("Completed")
+    );
+    assert!(
+        ok(call_copied(
+            &setup.scoped("verify-asset", &["--asset", "1"]),
+            b""
+        ))
+        .contains("asset verified")
+    );
+    let read = call_copied(&setup.scoped("read-asset", &["--asset", "1"]), b"");
+    assert!(read.status.success());
+    assert_eq!(read.stdout, BYTES);
+    assert_eq!(requests.load(Ordering::Acquire), 1);
+    assert_eq!(std::fs::read_dir(&working).unwrap().count(), 0);
+}
+
+#[test]
 fn cli_requires_an_explicit_grant_and_never_retries_rate_limited_work() {
     let setup = Setup::new();
     let server = Server::new(Reply::RateLimited);
