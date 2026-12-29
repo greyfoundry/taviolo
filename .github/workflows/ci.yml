@@ -66,6 +66,10 @@ jobs:
       - name: Lint the actual platform code
         run: cargo clippy -p taviolo-runtime --all-targets --locked --offline -- -D warnings
       - name: Test state ownership and rustdoc
+        env:
+          # Preserve Windows panic diagnostics if the test process terminates abruptly.
+          RUST_BACKTRACE: ${{ runner.os == 'Windows' && '1' || '0' }}
+          RUST_TEST_NOCAPTURE: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: cargo test -p taviolo-runtime --locked --offline
       - name: Lint offline composition
         run: cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
