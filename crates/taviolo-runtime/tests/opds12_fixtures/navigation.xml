@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<a:feed xmlns:a="http://www.w3.org/2005/Atom" xml:base="https://owned-opds12.test/navigation/">
+<a:id>urn:owned:catalog:navigation</a:id><a:title>Owned navigation fixture</a:title><a:updated>2026-12-01T00:00:00Z</a:updated>
+<a:link rel="self" href="root.xml" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+<a:entry><a:id>urn:owned:section:one</a:id><a:title>Owned first section</a:title><a:updated>2026-12-01T00:00:00Z</a:updated><a:link rel="subsection" href="../catalog/first.xml" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/></a:entry>
+<a:entry><a:id>urn:owned:section:two</a:id><a:title>Owned second section</a:title><a:updated>2026-12-01T00:00:00Z</a:updated><a:link rel="subsection" href="second.xml" type="application/atom+xml;profile=opds-catalog;kind=navigation"/></a:entry>
+</a:feed>

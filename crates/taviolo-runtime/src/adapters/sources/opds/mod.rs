@@ -1,10 +1,12 @@
-//! Bounded supplied OPDS2 observations; no IO, persistence or acquisition authority.
+//! Bounded supplied OPDS observations; no IO, persistence or acquisition authority.
 mod json;
 mod mapping;
 mod model;
+mod xml;
 pub use mapping::parse_catalog;
 pub use model::*;
 use std::fmt;
+pub use xml::*;
 
 /// Independent parser ceilings; these are not discovery budgets or platform quotas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
