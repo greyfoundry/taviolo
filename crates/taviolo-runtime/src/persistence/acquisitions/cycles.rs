@@ -50,7 +50,9 @@ pub use sources::{
     DiscoverySourceAliasRecord, DiscoverySourceAliasRef, DiscoverySourceAliasSaved,
     DiscoverySourceId, DiscoverySourceIdentifier, DiscoverySourceNamespace, DiscoverySourceRecord,
     DiscoverySourceRegistered, FeedSourceConfigurationInput, FeedSourceConfigurationRecord,
-    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, ResolvedFeedSourceConfiguration,
+    FeedSourceConfigurationRef, FeedSourceConfigurationSaved, Opds2SourceConfigurationInput,
+    Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
+    ResolvedFeedSourceConfiguration, ResolvedOpds2SourceConfiguration,
 };
 
 use super::{
@@ -174,6 +176,7 @@ impl Scope {
 pub(in crate::persistence) enum CycleOperation {
     FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
+    Opds2Configuration(sources::opds_configuration::Opds2Operation),
     Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
@@ -201,6 +204,7 @@ pub(in crate::persistence) enum CycleOperation {
 pub(in crate::persistence) enum CycleOutcome {
     FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
+    Opds2Configuration(sources::opds_configuration::Opds2Outcome),
     Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
@@ -389,6 +393,7 @@ pub(super) async fn apply(
     let scope = match &operation {
         CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
+        CycleOperation::Opds2Configuration(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
@@ -409,6 +414,11 @@ pub(super) async fn apply(
         CycleOperation::FeedConfiguration(op) => sources::configuration::apply(c, runtime, op)
             .await
             .map(CycleOutcome::FeedConfiguration),
+        CycleOperation::Opds2Configuration(op) => {
+            sources::opds_configuration::apply(c, runtime, op)
+                .await
+                .map(CycleOutcome::Opds2Configuration)
+        }
         CycleOperation::Pending(operation) => pending::apply(c, runtime, operation)
             .await
             .map(CycleOutcome::Pending),

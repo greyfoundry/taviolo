@@ -159,6 +159,8 @@ fn native_contexts_are_reused_and_renewed_while_real_writers_are_held() {
         fill_output
             .try_send(HttpExecutionEvent::Pressure(SelectionPressure::Slots))
             .unwrap();
+        // The queued pressure remains; this auxiliary producer must not hide coordinator exit.
+        drop(fill_output);
         // Cross the original6-second lease without letting either native writer finish.
         // The wider retry margin also accommodates persisted whole-second clocks.
         thread::sleep(Duration::from_millis(7200));
@@ -173,12 +175,19 @@ fn native_contexts_are_reused_and_renewed_while_real_writers_are_held() {
         gate.open();
         let mut finished = 0;
         while finished < 12 {
-            if let HttpExecutionEvent::Finished { result, .. } = block_on(async {
+            let event = match block_on(async {
                 tokio::time::timeout(Duration::from_secs(8), events.recv()).await
-            })
-            .unwrap()
-            .unwrap()
-            {
+            }) {
+                Ok(Some(event)) => event,
+                outcome => {
+                    control.stop();
+                    let report = execution.join().unwrap();
+                    panic!(
+                        "native completion stopped after {finished}/12: {outcome:?}; {report:?}"
+                    );
+                }
+            };
+            if let HttpExecutionEvent::Finished { result, .. } = event {
                 result.unwrap();
                 finished += 1;
             }

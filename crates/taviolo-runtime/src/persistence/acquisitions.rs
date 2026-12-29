@@ -29,19 +29,21 @@ pub use cycles::{
     FeedSourceConfigurationRef, FeedSourceConfigurationSaved, IntervalCatchUp,
     IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
-    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
-    PendingFeedLease, RecurringAdmissionLimits, RecurringCandidateRecord,
-    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
-    RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
-    RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
-    RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
-    RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,
-    RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage,
-    RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
-    RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedFeedSourceConfiguration,
-    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
-    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
-    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
+    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
+    Opds2SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
+    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
+    RecurringCandidateRecord, RecurringCyclePolicyInput, RecurringCyclePolicySaved,
+    RecurringCyclePolicySnapshot, RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput,
+    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
+    RecurringFeedScheduleBound, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
+    RecurringObservationRef, RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput,
+    RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
+    RecurringPendingPage, RecurringSourceHttpItem, RecurringSourceItemAdmission,
+    RecurringSourcePageInput, RecurringSourcePageRecord, RecurringSourcePageSaved,
+    ResolvedFeedSourceConfiguration, ResolvedOpds2SourceConfiguration, ResolvedSourceDocument,
+    ResolvedSourceRepresentation, SourceAdapterTag, SourceItemMaterialInput,
+    SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
+    SourceRepresentationInput, SourceRepresentationRef,
 };
 pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
 mod key_file;
@@ -327,9 +329,9 @@ impl fmt::Display for AcquisitionError {
             Self::FeedRunModeMismatch => {
                 "recurring feed run mode does not match the requested operation"
             }
-            Self::InvalidSourceConfiguration => "invalid bounded feed source configuration",
+            Self::InvalidSourceConfiguration => "invalid bounded source configuration",
             Self::SourceConfigurationConflict => {
-                "feed source configuration conflicts with stored revision"
+                "source configuration conflicts with stored revision"
             }
             Self::InvalidSourceMaterial => "invalid bounded source material",
             Self::SourceRepresentationStale => "source representation is no longer current",
