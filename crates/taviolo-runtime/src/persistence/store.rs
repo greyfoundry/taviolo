@@ -1526,3 +1526,7 @@ mod opds_run_ownership_queue_tests;
 #[cfg(test)]
 #[path = "store_opds_collection_tests.rs"]
 mod opds_collection_tests;
+
+#[cfg(test)]
+#[path = "store_opds12_configuration_tests.rs"]
+mod opds12_configuration_queue_tests;
