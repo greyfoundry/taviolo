@@ -252,6 +252,13 @@ pub(super) fn embedded() -> Vec<Migration> {
             )),
             false,
         ),
+        Migration::new(
+            31,
+            "Configured OPDS2 run ownership".into(),
+            MigrationType::Simple,
+            SqlStr::from_static(include_str!("../../migrations/0031_owned_opds2_runs.sql")),
+            false,
+        ),
     ]
 }
 
@@ -650,7 +657,7 @@ mod tests {
                 rows
             })
         };
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         {
             let authority = StateAuthority::try_acquire(root.path()).unwrap();
             block_on(async {
@@ -668,7 +675,7 @@ mod tests {
                         .fetch_all(&mut c)
                         .await
                         .unwrap();
-                assert_eq!(versions, (1..=30).collect::<Vec<_>>());
+                assert_eq!(versions, (1..=31).collect::<Vec<_>>());
                 c.close().await.unwrap();
             });
         }
@@ -758,7 +765,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let identity = embedded()[0].clone();
         prepare_with(root.path(), vec![identity.clone()]).unwrap();
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -787,7 +794,7 @@ mod tests {
             prepare_with(root.path(), vec![identity]),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(2)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
     }
 
     #[test]
@@ -800,7 +807,7 @@ mod tests {
                 .schema_version,
             2
         );
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(matches!(
             prepare_with(root.path(), old_history),
             Err(DatabaseError::Migration(MigrateError::VersionMissing(3)))
@@ -835,7 +842,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -872,7 +879,7 @@ mod tests {
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 30);
+        assert_eq!(history.len(), 31);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
@@ -903,6 +910,7 @@ mod tests {
         assert_eq!(history[27].version, 28);
         assert_eq!(history[28].version, 29);
         assert_eq!(history[29].version, 30);
+        assert_eq!(history[30].version, 31);
         assert!(
             history
                 .iter()
@@ -945,7 +953,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
             let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -1071,7 +1079,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1306,7 +1314,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1395,7 +1403,7 @@ mod tests {
             ),
             Err(crate::persistence::store::StoreError::Integrity)
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(!root.path().join("acquisition.key").exists());
         let guard = StateAuthority::try_acquire(root.path()).unwrap();
         block_on(async {
@@ -1549,7 +1557,7 @@ mod tests {
         });
         drop(guard);
         let key = Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1666,7 +1674,7 @@ mod tests {
         drop(guard);
         let key =
             zeroize::Zeroizing::new(std::fs::read(root.path().join("acquisition.key")).unwrap());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert!(
             std::fs::read(root.path().join("acquisition.key"))
                 .unwrap()
@@ -1911,7 +1919,7 @@ mod tests {
             }
         }
         // Public consumers require the current manifest after the historical13 proof.
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         let child = profiles::ProfileKey::parse("child").unwrap();
         let input = profiles::BehaviorProfileInput {
             parallelism: None,
@@ -2073,9 +2081,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -2269,7 +2277,7 @@ mod tests {
             prepare_with(root.path(), changed),
             Err(DatabaseError::Migration(MigrateError::VersionMismatch(1)))
         ));
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
     }
 
     #[test]
@@ -2277,7 +2285,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut history = embedded();
         history.push(migration(
-            31,
+            32,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);",
         ));
         prepare_with(root.path(), history.clone()).unwrap();
@@ -2316,7 +2324,7 @@ mod tests {
                 versions,
                 [
                     2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                    24, 25, 26, 27, 28, 29, 30, 31
+                    24, 25, 26, 27, 28, 29, 30, 31, 32
                 ]
             );
             connection.close().await.unwrap();
@@ -2328,7 +2336,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut failing = embedded();
         failing.push(migration(
-            31,
+            32,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY);
              INSERT INTO fixture VALUES (1);
              INSERT INTO absent_fixture VALUES (1);",
@@ -2337,7 +2345,7 @@ mod tests {
             prepare_with(root.path(), failing),
             Err(DatabaseError::Migration(MigrateError::ExecuteMigration(
                 _,
-                31
+                32
             )))
         ));
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
@@ -2349,12 +2357,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 30);
+            assert_eq!(rows, 31);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
@@ -2366,16 +2374,16 @@ mod tests {
         drop(authority);
         let mut corrected = embedded();
         corrected.push(migration(
-            31,
+            32,
             "CREATE TABLE fixture(id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
         ));
         assert_eq!(
             prepare_with(root.path(), corrected).unwrap().schema_version,
-            31
+            32
         );
         assert!(matches!(
             prepare_database(root.path()),
-            Err(DatabaseError::Migration(MigrateError::VersionMissing(31)))
+            Err(DatabaseError::Migration(MigrateError::VersionMissing(32)))
         ));
         let _next = StateAuthority::try_acquire(root.path()).unwrap();
     }
@@ -2507,9 +2515,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -2774,9 +2782,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -3057,9 +3065,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -3419,9 +3427,9 @@ mod tests {
                 c.close().await.unwrap();
             });
         }
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 31);
         assert_eq!(observe(), before);
         assert!(matches!(
             prepare_with(root.path(), prior),
@@ -3719,3 +3727,7 @@ mod opds2_catalog_upgrade;
 #[cfg(test)]
 #[path = "migration_opds_configuration_tests.rs"]
 mod opds2_configuration_upgrade;
+
+#[cfg(test)]
+#[path = "migration_opds_ownership_tests.rs"]
+mod opds2_ownership_upgrade;

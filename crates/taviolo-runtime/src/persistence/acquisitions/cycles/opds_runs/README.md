@@ -1,0 +1,7 @@
+# Typed OPDS2 run ownership
+
+This module binds a scoped recurring interest to an unused anchored schedule and retains each original due occurrence, policy, declared OPDS2 configuration and compiled parser contract. Metadata planning needs no private source key. Exact retries recover the original plan before later heads or administrative changes; new work requires current grants, enabled intent and compatible current configuration and policy.
+
+Claims, cancellation, renewal and explicit reconciliation use the existing core job policy, acquisition actor, native transaction and execution incarnation. Feed observation, feed pending drain and OPDS2 claims share the same active-capacity query. Expiry, uncertainty and cancellation retain an active reservation until an explicit native retirement. A source-run claim creates no HTTP transfer job and changes no item budget or original capture charge.
+
+This ownership foundation has no HTTP dispatch or successful observation interface. Native guards reject dispatch, completed results, canonical pages and captures on its reserved cycles. The following consumer integration must prove the exact lease, original configured request, actual final resolution base, bounded full input, EOF and positive joined stop before recording an owned observation. Complete catalog custody and explicit collection/identity resolution remain distinct; a link relation is never capture permission. Existing protected-value primitives and limits are unchanged. There is no additional runtime, scheduler or timer.

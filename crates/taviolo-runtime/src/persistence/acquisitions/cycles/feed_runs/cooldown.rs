@@ -154,7 +154,7 @@ async fn read(
     )
     .transpose()
 }
-pub(super) async fn gate(
+pub(in crate::persistence::acquisitions::cycles) async fn gate(
     c: &mut SqliteConnection,
     scope: Scope,
     source: DiscoverySourceId,

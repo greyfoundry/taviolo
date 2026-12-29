@@ -4,7 +4,9 @@ mod admission;
 mod fixtures;
 mod pages;
 #[cfg(test)]
-pub(in crate::persistence) use fixtures::opds_admission_fixture;
+pub(in crate::persistence) use fixtures::{
+    opds_admission_fixture, opds_projection_30_fixture_on_connection,
+};
 #[cfg(test)]
 mod transaction_tests;
 use super::*;

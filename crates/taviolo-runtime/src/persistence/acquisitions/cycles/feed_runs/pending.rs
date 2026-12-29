@@ -135,11 +135,7 @@ pub(super) async fn claim(
         return Ok(PendingFeedClaimDecision::Deferred(reason));
     }
     leases::enabled(c, scope, &record).await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM recurring_feed_attempts WHERE active_run_id IS NOT NULL",
-    )
-    .fetch_one(&mut *c)
-    .await?;
+    let count = super::super::source_capacity::active(c).await?;
     if count >= i64::from(limits.max_active.get()) {
         return Ok(PendingFeedClaimDecision::Deferred(
             FeedRunDeferReason::Capacity,

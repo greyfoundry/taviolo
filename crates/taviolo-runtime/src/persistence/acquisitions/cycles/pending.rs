@@ -13,7 +13,9 @@ pub use material::{
 };
 mod opds;
 #[cfg(test)]
-pub(in crate::persistence) use opds::opds_admission_fixture;
+pub(in crate::persistence) use opds::{
+    opds_admission_fixture, opds_projection_30_fixture_on_connection,
+};
 mod pages;
 #[cfg(test)]
 pub(in crate::persistence) use material::source_material_24_fixture_on_connection;

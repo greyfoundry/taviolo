@@ -124,13 +124,18 @@ pub(in crate::persistence) async fn feed_run_26_upgrade_fixture_on_connection(
         intervals::IntervalOutcome::Saved(v) => v.schedule,
         _ => return Err(AcquisitionError::Integrity),
     };
-    planning::bind(
-        c,
-        scope,
-        policy.interest.interest.id,
-        schedule.reference.schedule,
-    )
-    .await?;
+    // Construct the actual published format-26 binding. Later typed-family
+    // tables do not exist in this genuine historical fixture. Native format-26
+    // scope/unused-schedule guards still validate the same binding completely.
+    let bound_at = time::OffsetDateTime::now_utc().unix_timestamp();
+    if bound_at < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let inserted=sqlx::query("INSERT INTO recurring_feed_schedule_bindings(interest_id,schedule_id,source_id,recorded_at) VALUES(?,?,?,?)")
+        .bind(policy.interest.interest.id.get() as i64).bind(schedule.reference.schedule.get() as i64).bind(policy.interest.interest.source.get() as i64).bind(bound_at).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
     let trigger = intervals::next_for_feed(c, scope, schedule.reference, None, 100)
         .await?
         .ok_or(AcquisitionError::Integrity)?;

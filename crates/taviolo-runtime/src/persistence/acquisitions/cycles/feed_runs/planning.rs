@@ -61,8 +61,8 @@ pub(super) async fn bind(
     if head.is_none_or(|v| v <= 0) {
         return Err(AcquisitionError::FeedRunNotFound);
     }
-    let used: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM interval_occurrences WHERE schedule_id=?) OR EXISTS(SELECT 1 FROM recurring_feed_schedule_bindings WHERE schedule_id=?)")
-        .bind(schedule.get() as i64).bind(schedule.get() as i64).fetch_one(&mut *c).await?;
+    let used: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM interval_occurrences WHERE schedule_id=?) OR EXISTS(SELECT 1 FROM recurring_feed_schedule_bindings WHERE schedule_id=?) OR EXISTS(SELECT 1 FROM recurring_opds2_schedule_bindings WHERE schedule_id=? OR interest_id=?)")
+        .bind(schedule.get() as i64).bind(schedule.get() as i64).bind(schedule.get() as i64).bind(id.get() as i64).fetch_one(&mut *c).await?;
     if used {
         return Err(AcquisitionError::FeedRunConflict);
     }

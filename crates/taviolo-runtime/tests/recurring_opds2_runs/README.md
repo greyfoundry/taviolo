@@ -1,0 +1,7 @@
+# Configured OPDS2 ownership fixtures
+
+Owned synthetic configurations and temporary native roots exercise anchored All/Latest planning, exact complete retries, future configuration edits, keyless metadata recovery, current grants and intent, bounded claims, all six parser ceilings, cancellation, renewal, uncertainty and prior-owner recovery. Original undispatched retirement survives retries and cannot retire a later generation. Generic interval/page/closure interfaces refuse reserved work before private-key access.
+
+Mixed-family cases use actual typed feed and OPDS2 plans and native claims in the same store. They verify one active ceiling in both claim directions without HTTP jobs or effects. No fixture fetches a provider or contacts production. This ownership foundation does not claim managed OPDS transport, catalog completion, capture or product release readiness; the joined consumer and useful-media acceptance remain separate integration gates.
+
+Native fixtures exercise refused and ignored companion writes, uncertain commit outcomes, immutable plan and attempt history, the caller-held transaction, abandoned accepted replies and an actually killed and reaped owner. The genuine format-30 upgrade fixture retains prior projections, original charges, rows, ledger, identifiers, keys and native files through failed migration, successful preparation and exact original retries before using the new ownership interface.

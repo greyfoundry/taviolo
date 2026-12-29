@@ -1,12 +1,22 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
 mod feed_runs;
+mod opds_runs;
+#[cfg(test)]
+pub(in crate::persistence) use opds_runs::opds_run_31_fixture;
+mod source_capacity;
 pub(in crate::persistence) use feed_runs::feed_host_restriction;
 #[cfg(test)]
 pub(in crate::persistence) use feed_runs::feed_run_26_fixture;
 #[cfg(test)]
 pub(in crate::persistence) use feed_runs::feed_run_26_upgrade_fixture_on_connection;
 pub(crate) use feed_runs::{PendingFeedCommand, PendingFeedReply};
+pub use opds_runs::{
+    Opds2RunAdapter, Opds2RunAttempt, Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits,
+    Opds2RunDeferReason, Opds2RunFailureDisposition, Opds2RunLease, Opds2RunLeaseStatus,
+    Opds2RunStoppedRecord, RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned,
+    RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound,
+};
 mod intervals;
 pub use feed_runs::{
     FeedHostCooldownCleared, FeedHostCooldownId, FeedHostCooldownMetadata, FeedHostCooldownPage,
@@ -18,8 +28,6 @@ pub use feed_runs::{
     RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
 };
 mod pending;
-#[cfg(test)]
-pub(in crate::persistence) use pending::opds_admission_fixture;
 pub use pending::{
     Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
     Opds2PublicationStatus, Opds2RepresentationRef, RecurringAdmissionLimits,
@@ -32,6 +40,10 @@ pub use pending::{
     ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
     SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
     SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
+};
+#[cfg(test)]
+pub(in crate::persistence) use pending::{
+    opds_admission_fixture, opds_projection_30_fixture_on_connection,
 };
 mod recurring_policy;
 pub use recurring_policy::{
@@ -181,6 +193,7 @@ impl Scope {
     }
 }
 pub(in crate::persistence) enum CycleOperation {
+    Opds2Run(opds_runs::Opds2RunOperation),
     FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
     Opds2Configuration(sources::opds_configuration::Opds2Operation),
@@ -210,6 +223,7 @@ pub(in crate::persistence) enum CycleOperation {
     },
 }
 pub(in crate::persistence) enum CycleOutcome {
+    Opds2Run(opds_runs::Opds2RunOutcome),
     FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
     Opds2Configuration(sources::opds_configuration::Opds2Outcome),
@@ -400,6 +414,7 @@ pub(super) async fn apply(
     operation: CycleOperation,
 ) -> Result<CycleOutcome, AcquisitionError> {
     let scope = match &operation {
+        CycleOperation::Opds2Run(op) => op.scope(),
         CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
         CycleOperation::Opds2Configuration(op) => op.scope(),
@@ -418,6 +433,9 @@ pub(super) async fn apply(
         authorize(c, scope.principal, scope.library, scope.permits).await?;
     }
     match operation {
+        CycleOperation::Opds2Run(op) => opds_runs::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::Opds2Run),
         CycleOperation::FeedRun(op) => feed_runs::apply(c, runtime, op)
             .await
             .map(CycleOutcome::FeedRun),

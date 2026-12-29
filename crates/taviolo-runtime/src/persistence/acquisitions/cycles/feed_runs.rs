@@ -8,6 +8,7 @@ pub use pending::{
 };
 pub(crate) use pending::{PendingFeedCommand, PendingFeedReply};
 mod cooldown;
+pub(super) use cooldown::gate as source_run_cooldown;
 mod host_cooldown;
 pub(in crate::persistence) use host_cooldown::restriction as feed_host_restriction;
 pub use host_cooldown::{
@@ -487,11 +488,11 @@ pub(super) async fn require_unowned_cycle(
     cycle: DiscoveryCycleId,
 ) -> Result<(), AcquisitionError> {
     let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recurring_feed_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.cycle_id=? AND d.principal_id=? AND d.library_id=?)")
-        .bind(cycle.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_one(c).await?;
+        .bind(cycle.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_one(&mut *c).await?;
     if owned {
         return Err(AcquisitionError::FeedRunInterface);
     }
-    Ok(())
+    super::opds_runs::require_unowned_cycle(c, scope, cycle).await
 }
 pub(in crate::persistence) async fn apply(
     c: &mut SqliteConnection,
