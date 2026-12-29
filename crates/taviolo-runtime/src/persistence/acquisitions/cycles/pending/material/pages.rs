@@ -22,6 +22,7 @@ pub(super) async fn require_plain(
     scope: Scope,
     cycle: DiscoveryCycleId,
 ) -> Result<(), AcquisitionError> {
+    super::super::opds::require_absent(c, scope, cycle).await?;
     if adapter(c, scope, cycle).await?.is_some() {
         return Err(AcquisitionError::SourceMaterialInterface);
     }

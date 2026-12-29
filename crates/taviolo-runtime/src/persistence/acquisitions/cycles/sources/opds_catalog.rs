@@ -254,3 +254,18 @@ pub(in crate::persistence) async fn apply(
 ) -> Result<CatalogOutcome, AcquisitionError> {
     backend::apply(c, runtime, op).await
 }
+pub(in crate::persistence) async fn metadata(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    reference: Opds2CatalogRef,
+) -> Result<Option<Opds2CatalogRecord>, AcquisitionError> {
+    backend::metadata(c, scope, reference).await
+}
+pub(in crate::persistence) async fn resolve(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    reference: Opds2CatalogRef,
+) -> Result<Option<ResolvedOpds2Catalog>, AcquisitionError> {
+    backend::resolve(c, runtime, scope, reference).await
+}

@@ -45,7 +45,9 @@ pub(super) async fn read_charge(
         ordinal,
         job,
     };
-    material::check_charge(c, charge).await?;
+    if !material::check_charge(c, charge).await? {
+        opds::check_charge(c, charge).await?;
+    }
     Ok(Some(charge))
 }
 pub(super) async fn insert(
@@ -120,7 +122,7 @@ pub(super) async fn admit_with_source(
     scope: Scope,
     input: RecurringHttpItem,
     limits: RecurringAdmissionLimits,
-    source: Option<SourceRepresentationRef>,
+    source: Option<CanonicalSource>,
 ) -> Result<RecurringItemAdmission, AcquisitionError> {
     let policy = policy(c, scope, input.cycle).await?;
     let id = policy.interest.interest.id;

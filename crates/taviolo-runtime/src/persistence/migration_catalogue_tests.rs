@@ -204,7 +204,7 @@ fn v19_catalogue_upgrade_preserves_all_native_profile_source_page_charge_rows_fi
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(20)))
     ));
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 29);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 30);
     let context = profiles::DiscoveryProfileContext {
         parallelism: profiles::ProfileResolutionContext {
             default_parallelism: 2,

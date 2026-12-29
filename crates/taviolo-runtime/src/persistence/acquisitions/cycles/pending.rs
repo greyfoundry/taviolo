@@ -11,9 +11,17 @@ pub use material::{
     SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
     SourceRepresentationInput, SourceRepresentationRef,
 };
+mod opds;
+#[cfg(test)]
+pub(in crate::persistence) use opds::opds_admission_fixture;
 mod pages;
 #[cfg(test)]
 pub(in crate::persistence) use material::source_material_24_fixture_on_connection;
+pub use opds::{
+    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
+    Opds2PublicationStatus, Opds2RepresentationRef, RecurringOpds2HttpItem,
+    RecurringOpds2ItemAdmission, ResolvedOpds2SourceRepresentation,
+};
 
 use super::{
     AcquisitionError, AcquisitionId, AcquisitionKey, AcquisitionOperation, AcquisitionOutcome,
@@ -145,6 +153,7 @@ pub struct RecurringItemAdmission {
     pub replayed: bool,
 }
 pub(in crate::persistence) enum PendingOperation {
+    Opds2(opds::OpdsOperation),
     Source(material::SourceOperation),
     Record {
         scope: Scope,
@@ -178,6 +187,7 @@ pub(in crate::persistence) enum PendingOperation {
 impl PendingOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
+            Self::Opds2(op) => op.scope(),
             Self::Source(op) => op.scope(),
             Self::Record { scope, .. }
             | Self::Inspect { scope, .. }
@@ -189,6 +199,7 @@ impl PendingOperation {
     }
 }
 pub(in crate::persistence) enum PendingOutcome {
+    Opds2(opds::OpdsOutcome),
     Source(material::SourceOutcome),
     Saved(Box<RecurringPageSaved>),
     Page(Option<Box<RecurringPageRecord>>),
@@ -478,6 +489,7 @@ pub(super) async fn apply(
     op: PendingOperation,
 ) -> Result<PendingOutcome, AcquisitionError> {
     match op {
+        PendingOperation::Opds2(op) => opds::apply(c, runtime, op).await.map(PendingOutcome::Opds2),
         PendingOperation::Source(op) => material::apply(c, runtime, op)
             .await
             .map(PendingOutcome::Source),
@@ -527,12 +539,17 @@ pub(super) async fn apply(
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum CanonicalSource {
+    Material(SourceRepresentationRef),
+    Opds2(Opds2RepresentationRef),
+}
+#[derive(Clone, Copy)]
 pub(super) struct CanonicalChargeInput {
     pub(super) interest: RecurringInterestId,
     pub(super) item: ContentItemId,
     pub(super) identity: SourceItemIdentityId,
     pub(super) observation: i64,
-    pub(super) source: Option<SourceRepresentationRef>,
+    pub(super) source: Option<CanonicalSource>,
 }
 pub(super) async fn insert_charge(
     c: &mut SqliteConnection,
@@ -541,6 +558,7 @@ pub(super) async fn insert_charge(
     ordinal: NonZeroU32,
     job: AcquisitionId,
 ) -> Result<(), AcquisitionError> {
+    opds::insert_charge(c, input, cycle, job).await?;
     material::insert_charge(c, input, cycle, job).await?;
     admission::insert(c, input, cycle, ordinal, job).await
 }
