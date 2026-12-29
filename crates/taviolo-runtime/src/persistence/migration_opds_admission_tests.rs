@@ -228,12 +228,12 @@ fn genuine29_complete_catalog_history_and_files_survive30_rollback_and_native_pr
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 34);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 35);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "30 changed original rows/first29 ledger"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 34);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 35);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "repeated preparation changed prior history"

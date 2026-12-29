@@ -88,8 +88,9 @@ pub use sources::{
     FeedSourceConfigurationRef, FeedSourceConfigurationSaved, Opds2CatalogInput,
     Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
     Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
-    Opds2SourceConfigurationSaved, ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog,
-    ResolvedOpds2SourceConfiguration,
+    Opds2SourceConfigurationSaved, Opds12SourceConfigurationInput, Opds12SourceConfigurationRecord,
+    Opds12SourceConfigurationRef, Opds12SourceConfigurationSaved, ResolvedFeedSourceConfiguration,
+    ResolvedOpds2Catalog, ResolvedOpds2SourceConfiguration, ResolvedOpds12SourceConfiguration,
 };
 
 use super::{
@@ -214,6 +215,7 @@ pub(in crate::persistence) enum CycleOperation {
     Opds2Run(opds_runs::Opds2RunOperation),
     FeedRun(feed_runs::FeedRunOperation),
     FeedConfiguration(sources::configuration::FeedOperation),
+    Opds12Configuration(sources::opds12_configuration::Opds12Operation),
     Opds2Configuration(sources::opds_configuration::Opds2Operation),
     Opds2Catalog(sources::opds_catalog::CatalogOperation),
     Pending(pending::PendingOperation),
@@ -244,6 +246,7 @@ pub(in crate::persistence) enum CycleOutcome {
     Opds2Run(opds_runs::Opds2RunOutcome),
     FeedRun(feed_runs::FeedRunOutcome),
     FeedConfiguration(sources::configuration::FeedOutcome),
+    Opds12Configuration(sources::opds12_configuration::Opds12Outcome),
     Opds2Configuration(sources::opds_configuration::Opds2Outcome),
     Opds2Catalog(sources::opds_catalog::CatalogOutcome),
     Pending(pending::PendingOutcome),
@@ -435,6 +438,7 @@ pub(super) async fn apply(
         CycleOperation::Opds2Run(op) => op.scope(),
         CycleOperation::FeedRun(op) => op.scope(),
         CycleOperation::FeedConfiguration(op) => op.scope(),
+        CycleOperation::Opds12Configuration(op) => op.scope(),
         CycleOperation::Opds2Configuration(op) => op.scope(),
         CycleOperation::Opds2Catalog(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
@@ -465,6 +469,11 @@ pub(super) async fn apply(
         CycleOperation::FeedConfiguration(op) => sources::configuration::apply(c, runtime, op)
             .await
             .map(CycleOutcome::FeedConfiguration),
+        CycleOperation::Opds12Configuration(op) => {
+            sources::opds12_configuration::apply(c, runtime, op)
+                .await
+                .map(CycleOutcome::Opds12Configuration)
+        }
         CycleOperation::Opds2Configuration(op) => {
             sources::opds_configuration::apply(c, runtime, op)
                 .await

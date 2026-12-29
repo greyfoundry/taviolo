@@ -31,6 +31,19 @@ pub struct Opds12Limits {
     namespaces: usize,
 }
 impl Opds12Limits {
+    /// Copies all eight caller-selected validated ceilings without defaults or clamping.
+    pub fn bounds(self) -> Opds12Bounds {
+        Opds12Bounds {
+            bytes: self.bytes as u32,
+            entries: self.entries as u16,
+            depth: self.depth as u8,
+            text: self.text as u32,
+            links: self.links as u16,
+            events: self.events as u32,
+            attributes: self.attributes as u16,
+            namespaces: self.namespaces as u16,
+        }
+    }
     /// Positive bounds: 4 MiB input, 256 entries, depth 64, 64 KiB per decoded
     /// text/attribute/name, 64 direct links per feed/entry, 65,536 reader events,
     /// 128 attributes per element and 1,024 namespace declarations per document.
