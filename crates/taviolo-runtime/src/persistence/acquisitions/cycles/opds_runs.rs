@@ -1,10 +1,35 @@
 //! Configured OPDS2 run ownership through the existing acquisition owner.
+mod cooldown;
+mod execution;
 #[cfg(test)]
 mod fixtures;
+mod host_cooldown;
 mod leases;
+mod observation;
+mod pending;
+pub(in crate::persistence) use pending::active as active_pending_cycle;
+pub use pending::{
+    PendingOpds2Claim, PendingOpds2ClaimDecision, PendingOpds2ClaimLimits, PendingOpds2Drained,
+    PendingOpds2Lease,
+};
+pub(crate) use pending::{PendingOpds2Command, PendingOpds2Reply};
+mod projection;
+pub(super) use cooldown::gate as source_specific_cooldown;
+pub use cooldown::{Opds2RunCooldown, Opds2RunCooldownCleared};
+pub(crate) use execution::Opds2RunDispatch;
+pub(in crate::persistence) use host_cooldown::restriction as opds2_host_restriction;
+pub use host_cooldown::{
+    Opds2HostCooldownCleared, Opds2HostCooldownId, Opds2HostCooldownMetadata, Opds2HostCooldownPage,
+};
+pub use observation::Opds2RunObserved;
+pub(in crate::persistence) use projection::{
+    completed_capture_mode, completed_cycle as completed_observed_opds2_cycle,
+};
 mod planning;
 #[cfg(test)]
-pub(in crate::persistence) use fixtures::opds_run_31_fixture;
+pub(in crate::persistence) use fixtures::{
+    opds_run_31_fixture, opds_run_31_upgrade_fixture_on_connection,
+};
 mod reconciliation;
 #[cfg(test)]
 mod transaction_tests;
@@ -78,9 +103,31 @@ pub struct RecurringOpds2RunInput {
     pub adapter: Opds2RunAdapter,
     pub max_attempts: NonZeroU32,
 }
+/// Immutable work contract: a document observation or native retained-window admission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opds2RunMode {
+    Observe,
+    PendingDrain,
+}
+impl Opds2RunMode {
+    fn stored(self) -> i64 {
+        match self {
+            Self::Observe => 0,
+            Self::PendingDrain => 1,
+        }
+    }
+    fn load(value: i64) -> Result<Self, AcquisitionError> {
+        match value {
+            0 => Ok(Self::Observe),
+            1 => Ok(Self::PendingDrain),
+            _ => Err(AcquisitionError::Integrity),
+        }
+    }
+}
 /// Original plan and current native lifecycle metadata, never source completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecurringOpds2RunRecord {
+    pub mode: Opds2RunMode,
     pub id: RecurringOpds2RunId,
     pub trigger: IntervalCycleReceipt,
     pub policy: RecurringCyclePolicySnapshot,
@@ -111,6 +158,74 @@ pub struct Opds2RunStoppedRecord {
     pub state: JobState,
 }
 pub(in crate::persistence) enum Opds2RunOperation {
+    PlanPending {
+        scope: Scope,
+        input: Box<RecurringOpds2RunInput>,
+    },
+    ClaimPending {
+        scope: Scope,
+        id: RecurringOpds2RunId,
+        limits: PendingOpds2ClaimLimits,
+    },
+    PendingResult {
+        scope: Scope,
+        id: RecurringOpds2RunId,
+    },
+    Pending {
+        scope: Scope,
+        command: Box<PendingOpds2Command>,
+    },
+    Project {
+        scope: Scope,
+        id: RecurringOpds2RunId,
+        eligibility: Vec<DiscoveryEligibility>,
+    },
+    KnownObservation {
+        scope: Scope,
+        input: crate::sources::http::opds2::Opds2RunExecutionInput,
+    },
+    Feedback(Box<crate::sources::http::opds2::Opds2RunCooldownObservation>),
+    Cooldown {
+        scope: Scope,
+        source: DiscoverySourceId,
+    },
+    ClearCooldown {
+        scope: Scope,
+        source: DiscoverySourceId,
+        expected: NonZeroU64,
+    },
+    HostInspect {
+        scope: Scope,
+        id: Opds2HostCooldownId,
+    },
+    HostList {
+        scope: Scope,
+        after: Option<Opds2HostCooldownId>,
+        limit: std::num::NonZeroU8,
+    },
+    HostClear {
+        scope: Scope,
+        id: Opds2HostCooldownId,
+        expected: NonZeroU64,
+    },
+    Stopped(Box<crate::sources::http::opds2::StoppedOpds2Run>),
+    Observation {
+        scope: Scope,
+        id: RecurringOpds2RunId,
+    },
+    Begin {
+        scope: Scope,
+        input: crate::sources::http::opds2::Opds2RunExecutionInput,
+    },
+    Current {
+        scope: Scope,
+        input: crate::sources::http::opds2::Opds2RunExecutionInput,
+    },
+    SourceGate {
+        scope: Scope,
+        input: crate::sources::http::opds2::Opds2RunExecutionInput,
+        host: super::super::SourceHost,
+    },
     Reconcile {
         scope: Scope,
         lease: Opds2RunLease,
@@ -163,6 +278,37 @@ pub(in crate::persistence) enum Opds2RunOperation {
 impl Opds2RunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
         match self {
+            Self::PlanPending { scope, .. }
+            | Self::ClaimPending { scope, .. }
+            | Self::PendingResult { scope, .. }
+            | Self::Pending { scope, .. } => *scope,
+            Self::Project { scope, .. } => *scope,
+            Self::KnownObservation { scope, .. } => *scope,
+            Self::Feedback(proof) => {
+                let input = proof.input();
+                Scope {
+                    principal: input.principal,
+                    library: input.library,
+                    permits: true,
+                }
+            }
+            Self::Cooldown { scope, .. }
+            | Self::ClearCooldown { scope, .. }
+            | Self::HostInspect { scope, .. }
+            | Self::HostList { scope, .. }
+            | Self::HostClear { scope, .. } => *scope,
+            Self::Stopped(proof) => {
+                let input = proof.input();
+                Scope {
+                    principal: input.principal,
+                    library: input.library,
+                    permits: true,
+                }
+            }
+            Self::Observation { scope, .. }
+            | Self::Begin { scope, .. }
+            | Self::Current { scope, .. }
+            | Self::SourceGate { scope, .. } => *scope,
             Self::Reconcile { scope, .. }
             | Self::Claim { scope, .. }
             | Self::Lease { scope, .. }
@@ -176,8 +322,24 @@ impl Opds2RunOperation {
             | Self::Inspect { scope, .. } => *scope,
         }
     }
+    pub(super) fn stopped_receipt(&self) -> bool {
+        matches!(self, Self::Stopped(_) | Self::Feedback(_))
+            || matches!(self,Self::Pending {command,..} if matches!(command.as_ref(),PendingOpds2Command::Stopped(_)))
+    }
 }
 pub(in crate::persistence) enum Opds2RunOutcome {
+    Pending(PendingOpds2Reply),
+    PendingClaimed(PendingOpds2ClaimDecision),
+    PendingResult(Option<Box<PendingOpds2Drained>>),
+    Projected(Box<Opds2ProjectionSaved>),
+    Cooldown(Option<Opds2RunCooldown>),
+    CooldownCleared(Opds2RunCooldownCleared),
+    Host(Option<Opds2HostCooldownMetadata>),
+    HostPage(Opds2HostCooldownPage),
+    HostCleared(Opds2HostCooldownCleared),
+    Observed(Option<Box<Opds2RunObserved>>),
+    Dispatch(Box<Opds2RunDispatch>),
+    SourceGate(Option<super::super::SourceCooldownDelay>),
     Stopped(Opds2RunStoppedRecord),
     Claimed(Opds2RunClaimDecision),
     Lease(Option<Box<Opds2RunLeaseStatus>>),
@@ -312,6 +474,51 @@ pub(in crate::persistence) async fn apply(
     op: Opds2RunOperation,
 ) -> Result<Opds2RunOutcome, AcquisitionError> {
     match op {
+        Opds2RunOperation::PlanPending { scope, input } => {
+            planning::plan_mode(c, runtime, scope, *input, Opds2RunMode::PendingDrain)
+                .await
+                .map(|v| Opds2RunOutcome::Planned(v.map(Box::new)))
+        }
+        Opds2RunOperation::ClaimPending { scope, id, limits } => {
+            pending::claim(c, runtime, scope, id, limits)
+                .await
+                .map(Opds2RunOutcome::PendingClaimed)
+        }
+        Opds2RunOperation::PendingResult { scope, id } => {
+            pending::read_result(c, runtime, scope, id)
+                .await
+                .map(|v| Opds2RunOutcome::PendingResult(v.map(Box::new)))
+        }
+        Opds2RunOperation::Pending { scope, command } => {
+            pending::apply(c, runtime, scope, *command)
+                .await
+                .map(Opds2RunOutcome::Pending)
+        }
+        Opds2RunOperation::Project {
+            scope,
+            id,
+            eligibility,
+        } => projection::apply(c, runtime, scope, id, eligibility)
+            .await
+            .map(|v| Opds2RunOutcome::Projected(Box::new(v))),
+        Opds2RunOperation::KnownObservation { scope, input } => {
+            observation::known(c, runtime, scope, input)
+                .await
+                .map(|v| Opds2RunOutcome::Observed(v.map(Box::new)))
+        }
+        op @ (Opds2RunOperation::Feedback(_)
+        | Opds2RunOperation::Cooldown { .. }
+        | Opds2RunOperation::ClearCooldown { .. }) => cooldown::apply(c, runtime, op).await,
+        op @ (Opds2RunOperation::HostInspect { .. }
+        | Opds2RunOperation::HostList { .. }
+        | Opds2RunOperation::HostClear { .. }) => host_cooldown::apply(c, op).await,
+        Opds2RunOperation::Stopped(proof) => observation::stopped(c, runtime, *proof).await,
+        Opds2RunOperation::Observation { scope, id } => observation::read(c, runtime, scope, id)
+            .await
+            .map(|v| Opds2RunOutcome::Observed(v.map(Box::new))),
+        op @ (Opds2RunOperation::Begin { .. }
+        | Opds2RunOperation::Current { .. }
+        | Opds2RunOperation::SourceGate { .. }) => execution::apply(c, runtime, op).await,
         Opds2RunOperation::Bind {
             scope,
             interest,

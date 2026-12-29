@@ -11,7 +11,7 @@ pub use material::{
     SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
     SourceRepresentationInput, SourceRepresentationRef,
 };
-mod opds;
+pub(super) mod opds;
 #[cfg(test)]
 pub(in crate::persistence) use opds::{
     opds_admission_fixture, opds_projection_30_fixture_on_connection,

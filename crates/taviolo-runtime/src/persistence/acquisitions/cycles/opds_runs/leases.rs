@@ -3,7 +3,7 @@ use super::*;
 use crate::adapters::sources::opds::OpdsLimits;
 use std::num::NonZeroU16;
 mod backend;
-pub(super) use backend::{apply, incarnation, job, state};
+pub(super) use backend::{apply, commit_claim, enabled, exact, fits, incarnation, job, state};
 
 /// Fresh operator ceilings, separate from the immutable declared input.
 #[derive(Clone, Copy, Debug)]

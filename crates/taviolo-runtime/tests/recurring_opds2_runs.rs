@@ -910,3 +910,6 @@ mod native;
 
 #[path = "recurring_opds2_runs/recovery.rs"]
 mod recovery;
+
+#[path = "recurring_opds2_runs/transport.rs"]
+mod transport;

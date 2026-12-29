@@ -5,15 +5,29 @@ mod opds_runs;
 #[cfg(test)]
 pub(in crate::persistence) use opds_runs::opds_run_31_fixture;
 mod source_capacity;
+mod source_restrictions;
 pub(in crate::persistence) use feed_runs::feed_host_restriction;
 #[cfg(test)]
 pub(in crate::persistence) use feed_runs::feed_run_26_fixture;
 #[cfg(test)]
 pub(in crate::persistence) use feed_runs::feed_run_26_upgrade_fixture_on_connection;
 pub(crate) use feed_runs::{PendingFeedCommand, PendingFeedReply};
+
 pub use opds_runs::{
-    Opds2RunAdapter, Opds2RunAttempt, Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits,
-    Opds2RunDeferReason, Opds2RunFailureDisposition, Opds2RunLease, Opds2RunLeaseStatus,
+    Opds2RunMode, PendingOpds2Claim, PendingOpds2ClaimDecision, PendingOpds2ClaimLimits,
+    PendingOpds2Drained, PendingOpds2Lease,
+};
+pub(crate) use opds_runs::{PendingOpds2Command, PendingOpds2Reply};
+
+#[cfg(test)]
+pub(in crate::persistence) use opds_runs::opds_run_31_upgrade_fixture_on_connection;
+
+pub(in crate::persistence) use opds_runs::opds2_host_restriction;
+pub use opds_runs::{
+    Opds2HostCooldownCleared, Opds2HostCooldownId, Opds2HostCooldownMetadata,
+    Opds2HostCooldownPage, Opds2RunAdapter, Opds2RunAttempt, Opds2RunClaim, Opds2RunClaimDecision,
+    Opds2RunClaimLimits, Opds2RunCooldown, Opds2RunCooldownCleared, Opds2RunDeferReason,
+    Opds2RunFailureDisposition, Opds2RunLease, Opds2RunLeaseStatus, Opds2RunObserved,
     Opds2RunStoppedRecord, RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned,
     RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound,
 };
@@ -429,7 +443,12 @@ pub(super) async fn apply(
         | CycleOperation::Close { scope, .. }
         | CycleOperation::Admit { scope, .. } => *scope,
     };
-    if !matches!(&operation,CycleOperation::FeedRun(op) if op.stopped_receipt()) {
+    let stopped = match &operation {
+        CycleOperation::FeedRun(op) => op.stopped_receipt(),
+        CycleOperation::Opds2Run(op) => op.stopped_receipt(),
+        _ => false,
+    };
+    if !stopped {
         authorize(c, scope.principal, scope.library, scope.permits).await?;
     }
     match operation {

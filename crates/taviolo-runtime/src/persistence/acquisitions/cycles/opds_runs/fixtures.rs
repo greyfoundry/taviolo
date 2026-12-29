@@ -89,3 +89,77 @@ pub(in crate::persistence) fn opds_run_31_fixture()
     });
     (f.root, f.scope, input)
 }
+
+pub(in crate::persistence) async fn opds_run_31_upgrade_fixture_on_connection(
+    c: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    existing_cycle: DiscoveryCycleId,
+    configuration: Opds2SourceConfigurationRef,
+) -> Result<RecurringOpds2RunId, AcquisitionError> {
+    use super::super::{intervals, recurring_policy};
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    let policy = recurring_policy::read(c, scope, existing_cycle)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    let desired = policy.explanation.policy;
+    let schedule = match intervals::apply(
+        c,
+        intervals::IntervalOperation::Revise {
+            scope,
+            key: IntervalScheduleKey::parse("genuine31-original-run")?,
+            expected: 0,
+            policy: IntervalPolicy::new(
+                100,
+                desired.cadence.interval_seconds,
+                desired.cadence.catch_up,
+                desired.recurring_item_limit,
+            )?,
+        },
+    )
+    .await?
+    {
+        intervals::IntervalOutcome::Saved(v) => v.schedule,
+        _ => return Err(AcquisitionError::Integrity),
+    };
+    // Use exactly the published31 plan/claim layout. No mode or transport tables
+    // exist yet; the published native guards validate all original companions.
+    let bound_at = time::OffsetDateTime::now_utc().unix_timestamp();
+    if bound_at < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let inserted=sqlx::query("INSERT INTO recurring_opds2_schedule_bindings(interest_id,schedule_id,source_id,recorded_at) VALUES(?,?,?,?)")
+        .bind(policy.interest.interest.id.get() as i64).bind(schedule.reference.schedule.get() as i64).bind(policy.interest.interest.source.get() as i64).bind(bound_at).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    let trigger = intervals::next_for_opds2(c, scope, schedule.reference, None, 100)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    recurring_policy::apply(
+        c,
+        recurring_policy::RecurringOperation::Bind {
+            scope,
+            input: Box::new(RecurringCyclePolicyInput {
+                cycle: trigger.cycle.id,
+                interest: policy.interest.interest.id,
+                revision: policy.interest.revision,
+                purpose: RecurringCyclePurpose::Recurring,
+                alias: None,
+                context: policy.context,
+            }),
+        },
+    )
+    .await?;
+    let id:i64=sqlx::query_scalar("INSERT INTO recurring_opds2_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at) VALUES(?,?,?,-1,100,?,?,1,2,100,100) RETURNING id")
+        .bind(trigger.cycle.id.get() as i64).bind(schedule.reference.schedule.get() as i64).bind(schedule.reference.revision.get() as i64).bind(configuration.source.get() as i64).bind(configuration.revision.get() as i64).fetch_one(&mut *c).await?;
+    sqlx::query(
+        "UPDATE recurring_opds2_runs SET phase=1,attempts=1,active_generation=1 WHERE id=?",
+    )
+    .bind(id)
+    .execute(&mut *c)
+    .await?;
+    sqlx::query("INSERT INTO recurring_opds2_attempts(run_id,generation,owner,incarnation,claimed_at,observed_at,lease_until) SELECT ?,1,?,execution_incarnation,100,100,200 FROM acquisition_state WHERE id=1")
+        .bind(id).bind([41u8;16].as_slice()).execute(c).await?;
+    RecurringOpds2RunId::from_u64(id as u64)
+}

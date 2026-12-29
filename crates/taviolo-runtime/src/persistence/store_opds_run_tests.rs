@@ -195,3 +195,154 @@ fn opds2_accepted_plan_and_claim_survive_both_abandoned_replies_then_cold_recove
         before_key
     );
 }
+
+#[test]
+fn opds2_pending_plan_claim_dispatch_and_finish_survive_abandoned_replies_without_http_or_duplicate_budget()
+ {
+    use crate::persistence::acquisitions::{PendingOpds2ClaimLimits, PendingOpds2Command};
+    let (root, scope, input) = opds_run_31_fixture();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let c = owner.client();
+            abandon(
+                &c,
+                c.plan_next_recurring_opds2_pending_drain(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    input,
+                ),
+            )
+            .await;
+            let planned = c
+                .plan_next_recurring_opds2_pending_drain(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    input,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(planned.replayed);
+            abandon(
+                &c,
+                c.claim_recurring_opds2_pending_drain(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    planned.record.id,
+                    PendingOpds2ClaimLimits {
+                        max_active: NonZeroU16::MIN,
+                        lease_seconds: NonZeroU16::new(600).unwrap(),
+                    },
+                ),
+            )
+            .await;
+            let held = c
+                .inspect_recurring_opds2_pending_lease(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    planned.record.id,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(held.record.attempts, 1);
+            abandon(
+                &c,
+                c.pending_opds2_for_test(
+                    scope.principal,
+                    scope.library,
+                    PendingOpds2Command::Begin {
+                        lease: held.lease,
+                        on_failure: Opds2RunFailureDisposition::Fail,
+                    },
+                ),
+            )
+            .await;
+            assert!(
+                c.pending_opds2_for_test(
+                    scope.principal,
+                    scope.library,
+                    PendingOpds2Command::Begin {
+                        lease: held.lease,
+                        on_failure: Opds2RunFailureDisposition::Fail
+                    }
+                )
+                .await
+                .is_err()
+            );
+            abandon(
+                &c,
+                c.pending_opds2_for_test(
+                    scope.principal,
+                    scope.library,
+                    PendingOpds2Command::Finish { lease: held.lease },
+                ),
+            )
+            .await;
+            let result = c
+                .inspect_recurring_opds2_pending_result(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    planned.record.id,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(result.run.state, taviolo_core::jobs::JobState::Completed);
+            assert_eq!(result.generation.get(), 1);
+            assert_eq!(result.run.trigger.cycle.admitted, 0);
+            assert!(
+                c.inspect_recurring_opds2_run_observation(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    planned.record.id
+                )
+                .await
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                c.inspect_recurring_discovery_page_head(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    planned.record.trigger.cycle.id
+                )
+                .await
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                c.list_http_acquisitions(
+                    scope.principal,
+                    scope.library,
+                    true,
+                    None,
+                    std::num::NonZeroU8::MIN
+                )
+                .await
+                .unwrap()
+                .entries
+                .is_empty()
+            );
+            assert!(
+                c.pending_opds2_for_test(
+                    scope.principal,
+                    scope.library,
+                    PendingOpds2Command::Finish { lease: held.lease }
+                )
+                .await
+                .is_err()
+            );
+            owner.shutdown().await.unwrap();
+        });
+}

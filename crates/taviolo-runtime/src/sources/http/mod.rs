@@ -7,6 +7,8 @@ mod authorization;
 #[cfg(test)]
 mod cooldown_tests;
 pub(crate) mod feed;
+pub(crate) mod opds2;
+pub use opds2::{Opds2RunExecutionError, Opds2RunExecutionInput, Opds2RunFailure};
 mod policy;
 use authorization::{AcquisitionAuthorization, Authorization};
 pub use feed::{

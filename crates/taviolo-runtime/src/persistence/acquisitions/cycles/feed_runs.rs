@@ -8,7 +8,7 @@ pub use pending::{
 };
 pub(crate) use pending::{PendingFeedCommand, PendingFeedReply};
 mod cooldown;
-pub(super) use cooldown::gate as source_run_cooldown;
+pub(super) use cooldown::gate as source_specific_cooldown;
 mod host_cooldown;
 pub(in crate::persistence) use host_cooldown::restriction as feed_host_restriction;
 pub use host_cooldown::{

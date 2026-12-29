@@ -94,7 +94,44 @@ pub(super) async fn admit(
     limits: RecurringAdmissionLimits,
 ) -> Result<RecurringOpds2ItemAdmission, AcquisitionError> {
     validate_admission(&input)?;
-    super::super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+    let owned =
+        super::super::super::opds_runs::completed_capture_mode(c, runtime, scope, input.cycle)
+            .await?;
+    if owned.is_none() {
+        super::super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+    }
+    let replay_only = owned == Some(super::super::super::opds_runs::Opds2RunMode::PendingDrain);
+    let kind = owned.map(|mode| match mode {
+        super::super::super::opds_runs::Opds2RunMode::Observe => 0,
+        super::super::super::opds_runs::Opds2RunMode::PendingDrain => 1,
+    });
+    admit_inner(c, runtime, scope, input, limits, kind, replay_only).await
+}
+pub(super) async fn admit_from_pending(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: super::super::super::opds_runs::PendingOpds2Lease,
+    input: RecurringOpds2HttpItem,
+    limits: RecurringAdmissionLimits,
+) -> Result<RecurringOpds2ItemAdmission, AcquisitionError> {
+    validate_admission(&input)?;
+    let record =
+        super::super::super::opds_runs::active_pending_cycle(c, runtime, scope, lease).await?;
+    if record.trigger.cycle.id != input.cycle {
+        return Err(AcquisitionError::CycleConflict);
+    }
+    admit_inner(c, runtime, scope, input, limits, Some(1), false).await
+}
+async fn admit_inner(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: RecurringOpds2HttpItem,
+    limits: RecurringAdmissionLimits,
+    owned: Option<i64>,
+    replay_only: bool,
+) -> Result<RecurringOpds2ItemAdmission, AcquisitionError> {
     let snapshot = policy(c, scope, input.cycle).await?;
     let source = pages::metadata(c, scope, input.representation.observation.page.cycle)
         .await?
@@ -113,6 +150,9 @@ pub(super) async fn admit(
         .get(usize::from(input.representation.observation.ordinal.get()) - 1)
         .ok_or(AcquisitionError::RecurringCandidateUnavailable)?;
     let receipt = canonical::read_charge(c, scope, snapshot.interest.interest.id, row.item).await?;
+    if replay_only && receipt.is_none() {
+        return Err(AcquisitionError::CycleClosed);
+    }
     if let Some(receipt) = receipt {
         if receipt.cycle != input.cycle || original(c, receipt).await? != Some(input.representation)
         {
@@ -145,7 +185,16 @@ pub(super) async fn admit(
         .ok_or(AcquisitionError::Opds2ResolutionRequired)?;
     // Source-declared original size and media type are not HTTP transfer guarantees.
     let request = HttpAcquisitionRequest::new(address, input.max_bytes, input.max_attempts)?;
-    pages::bind_mode(c, scope, input.cycle, 1).await?;
+    if let Some(kind) = owned {
+        if kind == 1 {
+            pages::bind_mode_inner(c, scope, input.cycle, 1).await?;
+        }
+        if pages::mode(c, scope, input.cycle).await? != Some(kind) {
+            return Err(AcquisitionError::Opds2RunInterface);
+        }
+    } else {
+        pages::bind_mode(c, scope, input.cycle, 1).await?;
+    }
     let admission = canonical::admit_with_source(
         c,
         runtime,

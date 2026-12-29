@@ -36,7 +36,21 @@ pub(super) async fn apply(
     lease: Opds2RunLease,
     disposition: Opds2RunFailureDisposition,
 ) -> Result<Opds2RunStoppedRecord, AcquisitionError> {
+    apply_mode(c, runtime, scope, lease, disposition, Opds2RunMode::Observe).await
+}
+pub(super) async fn apply_mode(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: Opds2RunLease,
+    disposition: Opds2RunFailureDisposition,
+    expected: Opds2RunMode,
+) -> Result<Opds2RunStoppedRecord, AcquisitionError> {
     let id = lease.attempt.run;
+    let mode:Option<i64>=sqlx::query_scalar("SELECT r.mode FROM recurring_opds2_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.id=? AND d.principal_id=? AND d.library_id=?").bind(id.0).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
+    if Opds2RunMode::load(mode.ok_or(AcquisitionError::StaleAttempt)?)? != expected {
+        return Err(AcquisitionError::Opds2RunInterface);
+    }
     let (failure, retry) = policy(disposition)?;
     type Original = (
         Option<Vec<u8>>,
