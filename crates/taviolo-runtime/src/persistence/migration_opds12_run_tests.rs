@@ -5,7 +5,11 @@ use super::{
     *,
 };
 use crate::persistence::{
-    StateAuthority, acquisitions::*, prepare_database, sqlite::prepare_with, store::StoreOwner,
+    StateAuthority,
+    acquisitions::*,
+    prepare_database,
+    sqlite::prepare_with,
+    store::{RequestError, StoreOwner},
 };
 use sqlx::{ConnectOptions, Connection};
 use std::{
@@ -327,7 +331,12 @@ fn genuine36_selected_collection_complete_map_both_run_modes_six_charges_native_
                 namespaces: 512
             }
         );
-        let original = include_bytes!("../../tests/opds12_fixtures/acquisition.xml").to_vec();
+        // The genuine predecessor contains Git's LF bytes, independent of checkout EOLs.
+        let original = include_str!("../../tests/opds12_fixtures/acquisition.xml")
+            .replace("\r\n", "\n")
+            .into_bytes();
+        assert!(original.contains(&b'\n'));
+        assert!(!original.windows(2).any(|pair| pair == b"\r\n"));
         let input = || {
             Opds12DocumentInput::new(
                 saved.configuration.reference,
@@ -359,6 +368,24 @@ fn genuine36_selected_collection_complete_map_both_run_modes_six_charges_native_
                 .unwrap()
                 .replayed
         );
+
+        // Only fixture construction is canonicalized; native retry equality stays exact.
+        let changed_eols = Opds12DocumentInput::new(
+            saved.configuration.reference,
+            SourceUri::from_owned("https://owned.example.test/actual35.xml".into()).unwrap(),
+            std::str::from_utf8(&original)
+                .unwrap()
+                .replace("\n", "\r\n")
+                .into_bytes(),
+        )
+        .unwrap();
+        assert!(matches!(
+            c.record_supplied_opds12_document(principal, library, true, 0, changed_eols)
+                .await,
+            Err(RequestError::Operation(
+                AcquisitionError::Opds12DocumentConflict
+            ))
+        ));
 
         for (index, cycle, expected_job) in [(0, 1, 1), (4, 2, 5)] {
             let original = c
