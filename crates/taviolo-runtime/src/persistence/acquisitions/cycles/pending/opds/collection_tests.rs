@@ -61,6 +61,8 @@ pub(in crate::persistence) fn opds_collection_fixture() -> (
                 Err(e) => panic!("owned collection fixture accept: {e}"),
             }
         };
+        // Accepted sockets may inherit the listener's nonblocking mode on Windows.
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
