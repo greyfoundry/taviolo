@@ -705,65 +705,78 @@ fn review_native_refusal_ignored_write_and_deferred_commit_failure_leave_origina
         }
     }
     faults.push("CREATE TABLE owned_review_commit_failure(id INTEGER REFERENCES authority_principals(id) DEFERRABLE INITIALLY DEFERRED) STRICT;CREATE TRIGGER owned_review_reject AFTER INSERT ON recurring_opds2_identity_reviews BEGIN INSERT INTO owned_review_commit_failure VALUES(9223372036854775807); END;".into());
+    let (f, run, observed) = super::collections::observed(missing_body());
+    let principal = f.scope.principal;
+    let library = f.scope.library;
+    let identity = block_on(f.owner.client().register_source_item(
+        principal,
+        library,
+        true,
+        f.config.source,
+        &SourceItemIdentifier::parse("urn:owned:fault-review").unwrap(),
+    ))
+    .unwrap()
+    .identity
+    .id;
+    let input = Opds2IdentityReviewInput {
+        run: run.id,
+        collection: Opds2Collection::Root,
+        publication: NonZeroU16::MIN,
+        identity,
+    };
+    let key = std::fs::read(f.root.path().join("acquisition.key")).unwrap();
+    block_on(f.owner.shutdown()).unwrap();
+    // All cases start from the same authentic closed observation, with a fresh
+    // root and native owner per case. Provisioning and HTTP completion run once.
+    let baseline =
+        taviolo_runtime::persistence::StateAuthority::try_acquire(f.root.path()).unwrap();
     for fault in faults {
-        let (f, run, observed) = super::collections::observed(missing_body());
-        let key = std::fs::read(f.root.path().join("acquisition.key")).unwrap();
-        let identity = block_on(f.owner.client().register_source_item(
-            f.scope.principal,
-            f.scope.library,
-            true,
-            f.config.source,
-            &SourceItemIdentifier::parse("urn:owned:fault-review").unwrap(),
-        ))
-        .unwrap()
-        .identity
-        .id;
-        let input = Opds2IdentityReviewInput {
-            run: run.id,
-            collection: Opds2Collection::Root,
-            publication: NonZeroU16::MIN,
-            identity,
-        };
-        super::transactions::sql(f.root.path(), &fault);
+        let root = tempfile::tempdir().unwrap();
+        copy_owned_review_fixture(baseline.root(), root.path());
+        let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+        assert_eq!(review_counts(root.path()), [0; 4]);
+        super::transactions::sql(root.path(), &fault);
         assert!(
-            block_on(f.owner.client().review_recurring_opds2_identity(
-                f.scope.principal,
-                f.scope.library,
-                true,
-                input
-            ))
+            block_on(
+                owner
+                    .client()
+                    .review_recurring_opds2_identity(principal, library, true, input)
+            )
             .is_err()
         );
-        assert_eq!(review_counts(f.root.path()), [0; 4]);
+        assert_eq!(review_counts(root.path()), [0; 4]);
         assert_eq!(
-            block_on(f.owner.client().inspect_recurring_opds2_run_observation(
-                f.scope.principal,
-                f.scope.library,
-                true,
-                run.id
-            ))
+            block_on(
+                owner
+                    .client()
+                    .inspect_recurring_opds2_run_observation(principal, library, true, run.id)
+            )
             .unwrap()
             .unwrap(),
             observed
         );
         assert_eq!(
-            std::fs::read(f.root.path().join("acquisition.key")).unwrap(),
+            std::fs::read(root.path().join("acquisition.key")).unwrap(),
             key
         );
-        super::transactions::sql(f.root.path(), "DROP TRIGGER owned_review_reject;");
+        super::transactions::sql(root.path(), "DROP TRIGGER owned_review_reject;");
         assert!(
-            !block_on(f.owner.client().review_recurring_opds2_identity(
-                f.scope.principal,
-                f.scope.library,
-                true,
-                input
-            ))
+            !block_on(
+                owner
+                    .client()
+                    .review_recurring_opds2_identity(principal, library, true, input)
+            )
             .unwrap()
             .replayed
         );
-        assert_eq!(review_counts(f.root.path()), [1, 1, 0, 0]);
-        block_on(f.owner.shutdown()).unwrap();
+        assert_eq!(review_counts(root.path()), [1, 1, 0, 0]);
+        block_on(owner.shutdown()).unwrap();
     }
+    assert_eq!(
+        std::fs::read(baseline.root().join("acquisition.key")).unwrap(),
+        key
+    );
+    assert_eq!(review_counts(baseline.root()), [0; 4]);
 }
 #[test]
 fn completed_review_decision_is_immutable_retained_and_cannot_be_added_to_an_already_projected_run()
@@ -852,4 +865,25 @@ fn completed_review_decision_is_immutable_retained_and_cannot_be_added_to_an_alr
         );
         c.close().await.unwrap();
     });
+}
+
+fn copy_owned_review_fixture(from: &std::path::Path, to: &std::path::Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        // Each copied root receives its own coordination lock from its new owner.
+        if entry.file_name() == "instance.lock" {
+            continue;
+        }
+        let kind = entry.file_type().unwrap();
+        let target = to.join(entry.file_name());
+        assert!(!kind.is_symlink());
+        if kind.is_dir() {
+            std::fs::create_dir(&target).unwrap();
+            copy_owned_review_fixture(&entry.path(), &target);
+            std::fs::set_permissions(&target, entry.metadata().unwrap().permissions()).unwrap();
+        } else {
+            assert!(kind.is_file());
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }
