@@ -80,6 +80,27 @@ pub(super) async fn record(
 ) -> Result<(), AcquisitionError> {
     let ordinal = collection.stored()?;
     publications(raw.catalog(), collection)?;
+    let counts = ensure_map(c, raw).await?;
+    let catalog = &raw.record;
+    let source = catalog.reference.source.get() as i64;
+    let revision = catalog.reference.revision.get() as i64;
+    let run:Option<i64>=sqlx::query_scalar("SELECT r.id FROM recurring_opds2_runs r JOIN recurring_opds2_observations o ON o.run_id=r.id JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.cycle_id=? AND r.mode=0 AND r.phase=4 AND d.principal_id=? AND d.library_id=? AND o.catalog_source=? AND o.catalog_revision=?")
+        .bind(cycle.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(source).bind(revision).fetch_optional(&mut *c).await?;
+    let run = run.ok_or(AcquisitionError::Opds2RunInterface)?;
+    let inserted=sqlx::query("INSERT INTO recurring_opds2_collection_selections(cycle_id,run_id,source_id,revision,ordinal) VALUES(?,?,?,?,?)")
+        .bind(cycle.get() as i64).bind(run).bind(source).bind(revision).bind(ordinal).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1
+        || selected(c, cycle, catalog).await? != Some((collection, counts[ordinal as usize]))
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(())
+}
+
+pub(super) async fn ensure_map(
+    c: &mut SqliteConnection,
+    raw: &ResolvedOpds2Catalog,
+) -> Result<Vec<usize>, AcquisitionError> {
     let catalog = &raw.record;
     let source = catalog.reference.source.get() as i64;
     let revision = catalog.reference.revision.get() as i64;
@@ -131,15 +152,5 @@ pub(super) async fn record(
     {
         return Err(AcquisitionError::Integrity);
     }
-    let run:Option<i64>=sqlx::query_scalar("SELECT r.id FROM recurring_opds2_runs r JOIN recurring_opds2_observations o ON o.run_id=r.id JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.cycle_id=? AND r.mode=0 AND r.phase=4 AND d.principal_id=? AND d.library_id=? AND o.catalog_source=? AND o.catalog_revision=?")
-        .bind(cycle.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).bind(source).bind(revision).fetch_optional(&mut *c).await?;
-    let run = run.ok_or(AcquisitionError::Opds2RunInterface)?;
-    let inserted=sqlx::query("INSERT INTO recurring_opds2_collection_selections(cycle_id,run_id,source_id,revision,ordinal) VALUES(?,?,?,?,?)")
-        .bind(cycle.get() as i64).bind(run).bind(source).bind(revision).bind(ordinal).execute(&mut *c).await?;
-    if inserted.rows_affected() != 1
-        || selected(c, cycle, catalog).await? != Some((collection, counts[ordinal as usize]))
-    {
-        return Err(AcquisitionError::Integrity);
-    }
-    Ok(())
+    Ok(counts)
 }

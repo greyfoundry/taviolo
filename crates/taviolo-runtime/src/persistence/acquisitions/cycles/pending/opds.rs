@@ -4,13 +4,20 @@ mod admission;
 mod collection_tests;
 mod collections;
 #[cfg(test)]
-pub(in crate::persistence) use collection_tests::opds_collection_fixture;
+pub(in crate::persistence) use collection_tests::{opds_collection_fixture, opds_review_fixture};
 #[cfg(test)]
 mod fixtures;
 mod pages;
 #[cfg(test)]
+mod review_tests;
+mod reviews;
+#[cfg(test)]
 pub(in crate::persistence) use fixtures::{
     opds_admission_fixture, opds_projection_30_fixture_on_connection,
+};
+pub use reviews::{
+    Opds2IdentityReviewInput, Opds2IdentityReviewRecord, Opds2IdentityReviewSaved,
+    Opds2OriginalIdentityKind, Opds2ProjectedIdentityResolution,
 };
 #[cfg(test)]
 mod transaction_tests;
@@ -71,6 +78,8 @@ pub enum Opds2PublicationStatus {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opds2ProjectedItem {
+    /// Original provider identity or an explicit immutable host decision.
+    pub identity_resolution: Opds2ProjectedIdentityResolution,
     pub observation: RecurringObservationRef,
     pub publication: Opds2PublicationStatus,
     /// Every original observed link, including choices that require interaction/resolution.
@@ -117,6 +126,10 @@ pub struct RecurringOpds2ItemAdmission {
     pub representation: Opds2RepresentationRef,
 }
 pub(in crate::persistence) enum OpdsOperation {
+    Review {
+        scope: Scope,
+        input: Opds2IdentityReviewInput,
+    },
     Project {
         scope: Scope,
         input: Opds2ProjectionInput,
@@ -138,7 +151,8 @@ pub(in crate::persistence) enum OpdsOperation {
 impl OpdsOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
-            Self::Project { scope, .. }
+            Self::Review { scope, .. }
+            | Self::Project { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Resolve { scope, .. }
             | Self::Admit { scope, .. } => *scope,
@@ -146,6 +160,7 @@ impl OpdsOperation {
     }
 }
 pub(in crate::persistence) enum OpdsOutcome {
+    Reviewed(Box<Opds2IdentityReviewSaved>),
     Saved(Box<Opds2ProjectionSaved>),
     Record(Option<Box<Opds2ProjectionRecord>>),
     Resolved(Option<ResolvedOpds2SourceRepresentation>),
@@ -304,6 +319,9 @@ pub(super) async fn apply(
     op: OpdsOperation,
 ) -> Result<OpdsOutcome, AcquisitionError> {
     match op {
+        OpdsOperation::Review { scope, input } => reviews::record(c, runtime, scope, input)
+            .await
+            .map(|v| OpdsOutcome::Reviewed(Box::new(v))),
         OpdsOperation::Project { scope, input } => pages::record(c, runtime, scope, input)
             .await
             .map(|v| OpdsOutcome::Saved(Box::new(v))),

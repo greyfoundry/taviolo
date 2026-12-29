@@ -152,14 +152,19 @@ fn capture(
 #[test]
 fn managed_opds2_originals_execute_four_then_cold_native_pending_two_without_document_refetch_and_verify_all_bytes_offline()
  {
-    managed_originals(None);
+    managed_originals(None, false);
 }
 #[test]
 fn explicitly_selected_original_group_executes_four_then_cold_pending_two_with_no_other_collection_capture_and_all_bytes_offline()
  {
-    managed_originals(Some(NonZeroU16::new(2).unwrap()));
+    managed_originals(Some(NonZeroU16::new(2).unwrap()), false);
 }
-fn managed_originals(collection: Option<NonZeroU16>) {
+#[test]
+fn explicitly_reviewed_existing_identities_execute_four_then_cold_pending_two_preserving_original_missing_fields_links_charges_and_offline_bytes()
+ {
+    managed_originals(Some(NonZeroU16::new(2).unwrap()), true);
+}
+fn managed_originals(collection: Option<NonZeroU16>, reviewed: bool) {
     let mut media = (1..=6)
         .map(|i| {
             Some(HttpFixture::new(move |request| {
@@ -200,7 +205,26 @@ fn managed_originals(collection: Option<NonZeroU16>) {
             {"metadata":{"title":"empty unselected"},"navigation":[{"href":"../other.json","rel":"subsection","title":"Other owned collection"}]}
         ]);
     }
-    let bytes = serde_json::to_vec(&body).unwrap();
+    if reviewed {
+        for (index, publication) in body["groups"][1]["publications"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            if index % 2 == 0 {
+                publication["metadata"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("identifier");
+            } else {
+                publication["metadata"]["identifier"] =
+                    serde_json::json!({"owned":"unsupported original"});
+            }
+        }
+    }
+    let original_bytes = serde_json::to_vec(&body).unwrap();
+    let bytes = original_bytes.clone();
     let document = HttpFixture::new(move |request| {
         Reply::Raw(if request.starts_with(b"GET /entry ") {
             response(302, "Location: /actual/catalog.json\r\n", b"")
@@ -217,6 +241,43 @@ fn managed_originals(collection: Option<NonZeroU16>) {
     document.close();
     let record = block_on(async {
         let c = f.owner.client();
+        if reviewed {
+            use taviolo_runtime::persistence::{
+                acquisitions::{Opds2Collection, Opds2IdentityReviewInput},
+                catalogue::SourceItemIdentifier,
+            };
+            for index in 0..6 {
+                let known = c
+                    .register_source_item(
+                        f.scope.principal,
+                        f.scope.library,
+                        true,
+                        f.config.source,
+                        &SourceItemIdentifier::parse(&format!(
+                            "urn:owned:managed-book:{}",
+                            index + 1
+                        ))
+                        .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let saved = c
+                    .review_recurring_opds2_identity(
+                        f.scope.principal,
+                        f.scope.library,
+                        true,
+                        Opds2IdentityReviewInput {
+                            run: run.id,
+                            collection: Opds2Collection::Group(collection.unwrap()),
+                            publication: NonZeroU16::new(index + 1).unwrap(),
+                            identity: known.identity.id,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert!(!saved.replayed);
+            }
+        }
         match collection {
             None => {
                 c.project_recurring_opds2_run(
@@ -252,6 +313,35 @@ fn managed_originals(collection: Option<NonZeroU16>) {
     );
     assert_eq!(record.catalog, observed.catalog);
     assert_eq!(record.items.len(), 6);
+    if reviewed {
+        use taviolo_runtime::{
+            adapters::sources::opds::OpdsIdentity,
+            persistence::acquisitions::Opds2ProjectedIdentityResolution,
+        };
+        assert!(record.items.iter().all(|v| matches!(
+            v.identity_resolution,
+            Opds2ProjectedIdentityResolution::Reviewed(_)
+        )));
+        let raw = block_on(f.owner.client().resolve_opds2_catalog(
+            f.scope.principal,
+            f.scope.library,
+            true,
+            observed.catalog.reference,
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(raw.private_bytes(), original_bytes);
+        for (index, publication) in raw.catalog().groups()[1].publications().iter().enumerate() {
+            assert_eq!(
+                publication.identity(),
+                if index % 2 == 0 {
+                    &OpdsIdentity::Missing
+                } else {
+                    &OpdsIdentity::Unsupported
+                }
+            );
+        }
+    }
     let jobs = block_on(async {
         let c = f.owner.client();
         let mut jobs = Vec::new();

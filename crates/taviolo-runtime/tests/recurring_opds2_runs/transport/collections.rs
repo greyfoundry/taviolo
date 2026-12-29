@@ -174,7 +174,7 @@ fn explicit_original_group_selection_keeps_complete_custody_and_resolves_only_it
     });
 }
 
-fn observed(
+pub(super) fn observed(
     body: serde_json::Value,
 ) -> (
     Fixture,

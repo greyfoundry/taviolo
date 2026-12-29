@@ -177,3 +177,74 @@ fn accepted_explicit_collection_selection_and_original_charge_survive_abandoned_
         owner.shutdown().await.unwrap();
     });
 }
+
+#[test]
+fn accepted_identity_review_survives_abandoned_reply_and_cold_exact_replay_without_an_implicit_projection()
+ {
+    use crate::persistence::{
+        acquisitions::{Opds2IdentityReviewInput, opds_review_fixture},
+        catalogue::SourceItemIdentifier,
+    };
+    let (root, principal, library, run) = opds_review_fixture();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    let (input, record) = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let c = owner.client();
+            let known = c
+                .register_source_item(
+                    principal,
+                    library,
+                    true,
+                    run.configuration.reference.source,
+                    &SourceItemIdentifier::parse("urn:owned:accepted-reviewed-identity").unwrap(),
+                )
+                .await
+                .unwrap();
+            let input = Opds2IdentityReviewInput {
+                run: run.id,
+                collection: Opds2Collection::Group(NonZeroU16::MIN),
+                publication: NonZeroU16::MIN,
+                identity: known.identity.id,
+            };
+            abandon(
+                &c,
+                c.review_recurring_opds2_identity(principal, library, true, input),
+            )
+            .await;
+            let recovered = c
+                .review_recurring_opds2_identity(principal, library, true, input)
+                .await
+                .unwrap();
+            assert!(recovered.replayed);
+            assert!(
+                c.inspect_opds2_projection(principal, library, true, run.trigger.cycle.id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            owner.shutdown().await.unwrap();
+            (input, recovered.record)
+        });
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let c = owner.client();
+            let recovered = c
+                .review_recurring_opds2_identity(principal, library, true, input)
+                .await
+                .unwrap();
+            assert!(recovered.replayed);
+            assert_eq!(recovered.record, record);
+            assert!(
+                c.inspect_opds2_projection(principal, library, true, run.trigger.cycle.id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            owner.shutdown().await.unwrap();
+        });
+}
