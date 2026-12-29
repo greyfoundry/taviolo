@@ -150,12 +150,12 @@ fn genuine30_original_opds_projection_charge_history_and_files_survive31_rollbac
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 36);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 37);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "31 changed original rows/first30 ledger"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 36);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 37);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "repeated preparation changed prior history"
