@@ -2,6 +2,7 @@
 mod bindings;
 pub(super) mod configuration;
 pub(super) mod opds12_configuration;
+pub(super) mod opds12_document;
 pub(super) mod opds_catalog;
 pub(super) mod opds_configuration;
 use super::{
@@ -27,6 +28,10 @@ pub use opds_configuration::{
 pub use opds12_configuration::{
     Opds12SourceConfigurationInput, Opds12SourceConfigurationRecord, Opds12SourceConfigurationRef,
     Opds12SourceConfigurationSaved, ResolvedOpds12SourceConfiguration,
+};
+pub use opds12_document::{
+    Opds12DocumentInput, Opds12DocumentOrigin, Opds12DocumentRecord, Opds12DocumentRef,
+    Opds12DocumentSaved, ResolvedOpds12Document,
 };
 use sqlx::SqliteConnection;
 use std::{fmt, num::NonZeroU64};

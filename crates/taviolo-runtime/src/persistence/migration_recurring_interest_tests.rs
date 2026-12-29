@@ -214,7 +214,7 @@ fn v20_interest_upgrade_preserves_all_native_profile_source_page_charge_catalogu
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(21)))
     ));
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 35);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 36);
     let old = profiles::revise_discovery_profile(
         root.path(),
         library,

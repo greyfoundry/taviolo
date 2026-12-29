@@ -1510,6 +1510,9 @@ mod feed_configuration_queue_tests;
 mod feed_run_queue_tests;
 
 #[cfg(test)]
+#[path = "store_opds12_document_tests.rs"]
+mod opds12_document_queue_tests;
+#[cfg(test)]
 #[path = "store_opds_admission_tests.rs"]
 mod opds2_admission_queue_tests;
 #[cfg(test)]
