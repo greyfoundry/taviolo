@@ -396,6 +396,9 @@ pub(super) async fn apply(
             if super::feed_runs::bound_schedule(c, reference.schedule).await? {
                 return Err(AcquisitionError::FeedRunInterface);
             }
+            if super::opds_runs::bound_schedule(c, scope, reference.schedule).await? {
+                return Err(AcquisitionError::Opds2RunInterface);
+            }
             next(c, scope, reference, previous, observed_at)
                 .await
                 .map(IntervalOutcome::Next)
@@ -580,6 +583,16 @@ async fn next(
 }
 
 pub(super) async fn next_for_feed(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    reference: IntervalScheduleRef,
+    previous: Option<IntervalSchedulePosition>,
+    observed_at: i64,
+) -> Result<Option<IntervalCycleReceipt>, AcquisitionError> {
+    next(c, scope, reference, previous, observed_at).await
+}
+
+pub(super) async fn next_for_opds2(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: IntervalScheduleRef,

@@ -10,11 +10,13 @@ pub(super) use cycles::feed_run_26_fixture;
 #[cfg(test)]
 pub(super) use cycles::feed_run_26_upgrade_fixture_on_connection;
 #[cfg(test)]
-pub(super) use cycles::opds_admission_fixture;
-#[cfg(test)]
 pub(super) use cycles::opds_catalog_29_fixture_on_connection;
+#[cfg(test)]
+pub(super) use cycles::{opds_admission_fixture, opds_projection_30_fixture_on_connection};
 mod cooldowns;
 pub(super) mod cycles;
+#[cfg(test)]
+pub(in crate::persistence) use cycles::opds_run_31_fixture;
 pub(crate) use cycles::validate_recurring_source_page_input;
 pub use cycles::{
     DiscoveryCycleId, DiscoveryCycleKey, DiscoveryCycleOpened, DiscoveryCycleRecord,
@@ -35,15 +37,19 @@ pub use cycles::{
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
     Opds2CatalogInput, Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
     Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
-    Opds2PublicationStatus, Opds2RepresentationRef, Opds2SourceConfigurationInput,
-    Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
-    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
-    PendingFeedLease, RecurringAdmissionLimits, RecurringCandidateRecord,
-    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
-    RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
-    RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
-    RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
-    RecurringOpds2HttpItem, RecurringOpds2ItemAdmission, RecurringPageCandidate,
+    Opds2PublicationStatus, Opds2RepresentationRef, Opds2RunAdapter, Opds2RunAttempt,
+    Opds2RunClaim, Opds2RunClaimDecision, Opds2RunClaimLimits, Opds2RunDeferReason,
+    Opds2RunFailureDisposition, Opds2RunLease, Opds2RunLeaseStatus, Opds2RunStoppedRecord,
+    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
+    Opds2SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
+    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
+    RecurringCandidateRecord, RecurringCyclePolicyInput, RecurringCyclePolicySaved,
+    RecurringCyclePolicySnapshot, RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput,
+    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
+    RecurringFeedScheduleBound, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
+    RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
+    RecurringOpds2RunId, RecurringOpds2RunInput, RecurringOpds2RunPlanned, RecurringOpds2RunRecord,
+    RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound, RecurringPageCandidate,
     RecurringPageInput, RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord,
     RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
     RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
@@ -282,6 +288,10 @@ pub struct AcquisitionQueuePage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
     InvalidOpds2Projection,
+    InvalidOpds2Run,
+    Opds2RunInterface,
+    Opds2RunConflict,
+    Opds2RunNotFound,
     Opds2ProjectionConflict,
     Opds2ResolutionRequired,
     InvalidOpds2Catalog,
@@ -334,6 +344,10 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Opds2RunInterface => "owned OPDS2 run interface required",
+            Self::InvalidOpds2Run => "invalid OPDS2 source run",
+            Self::Opds2RunConflict => "OPDS2 source run intent conflicts",
+            Self::Opds2RunNotFound => "OPDS2 source run not found",
             Self::InvalidOpds2Projection => "invalid bounded OPDS2 projection or selection",
             Self::Opds2ProjectionConflict => "OPDS2 projection conflicts with original observation",
             Self::Opds2ResolutionRequired => {
