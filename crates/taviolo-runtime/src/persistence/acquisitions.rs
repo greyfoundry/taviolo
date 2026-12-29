@@ -9,6 +9,10 @@ mod attempts;
 pub(super) use cycles::feed_run_26_fixture;
 #[cfg(test)]
 pub(super) use cycles::feed_run_26_upgrade_fixture_on_connection;
+#[cfg(test)]
+pub(super) use cycles::opds_admission_fixture;
+#[cfg(test)]
+pub(super) use cycles::opds_catalog_29_fixture_on_connection;
 mod cooldowns;
 pub(super) mod cycles;
 pub(crate) use cycles::validate_recurring_source_page_input;
@@ -30,21 +34,24 @@ pub use cycles::{
     IntervalCycleReceipt, IntervalPolicy, IntervalScheduleId, IntervalScheduleKey,
     IntervalSchedulePosition, IntervalScheduleRecord, IntervalScheduleRef, IntervalScheduleSaved,
     Opds2CatalogInput, Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
-    Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
-    Opds2SourceConfigurationSaved, PendingFeedClaim, PendingFeedClaimDecision,
-    PendingFeedClaimLimits, PendingFeedDrained, PendingFeedLease, RecurringAdmissionLimits,
-    RecurringCandidateRecord, RecurringCyclePolicyInput, RecurringCyclePolicySaved,
-    RecurringCyclePolicySnapshot, RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput,
-    RecurringFeedRunPlanned, RecurringFeedRunRecord, RecurringFeedScheduleBinding,
-    RecurringFeedScheduleBound, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
-    RecurringObservationRef, RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput,
-    RecurringPageObservation, RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor,
-    RecurringPendingPage, RecurringSourceHttpItem, RecurringSourceItemAdmission,
-    RecurringSourcePageInput, RecurringSourcePageRecord, RecurringSourcePageSaved,
-    ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog, ResolvedOpds2SourceConfiguration,
-    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
-    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
-    SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
+    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
+    Opds2PublicationStatus, Opds2RepresentationRef, Opds2SourceConfigurationInput,
+    Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef, Opds2SourceConfigurationSaved,
+    PendingFeedClaim, PendingFeedClaimDecision, PendingFeedClaimLimits, PendingFeedDrained,
+    PendingFeedLease, RecurringAdmissionLimits, RecurringCandidateRecord,
+    RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePurpose, RecurringFeedRunId, RecurringFeedRunInput, RecurringFeedRunPlanned,
+    RecurringFeedRunRecord, RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
+    RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge, RecurringObservationRef,
+    RecurringOpds2HttpItem, RecurringOpds2ItemAdmission, RecurringPageCandidate,
+    RecurringPageInput, RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord,
+    RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
+    RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
+    RecurringSourcePageSaved, ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog,
+    ResolvedOpds2SourceConfiguration, ResolvedOpds2SourceRepresentation, ResolvedSourceDocument,
+    ResolvedSourceRepresentation, SourceAdapterTag, SourceItemMaterialInput,
+    SourceItemMaterialRecord, SourcePublicationInput, SourcePublicationStatus,
+    SourceRepresentationInput, SourceRepresentationRef,
 };
 pub(crate) use cycles::{PendingFeedCommand, PendingFeedReply};
 mod key_file;
@@ -274,6 +281,9 @@ pub struct AcquisitionQueuePage {
 /// Fixed diagnostics, never raw paths, URLs, SQL, parser errors or secret bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcquisitionError {
+    InvalidOpds2Projection,
+    Opds2ProjectionConflict,
+    Opds2ResolutionRequired,
     InvalidOpds2Catalog,
     Opds2CatalogConflict,
     InvalidFeedRun,
@@ -324,6 +334,11 @@ pub enum AcquisitionError {
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidOpds2Projection => "invalid bounded OPDS2 projection or selection",
+            Self::Opds2ProjectionConflict => "OPDS2 projection conflicts with original observation",
+            Self::Opds2ResolutionRequired => {
+                "OPDS2 collection, identity or capture requires explicit resolution"
+            }
             Self::InvalidOpds2Catalog => "invalid bounded supplied OPDS2 catalog",
             Self::Opds2CatalogConflict => "OPDS2 catalog conflicts with original observation",
             Self::InvalidFeedRun => "invalid bounded recurring feed run",

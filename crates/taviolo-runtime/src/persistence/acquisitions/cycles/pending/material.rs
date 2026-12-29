@@ -377,12 +377,14 @@ pub(super) async fn apply(
             limits,
         } => {
             super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+            super::opds::require_absent(c, scope, input.cycle).await?;
             admission::admit(c, runtime, scope, *input, limits)
                 .await
                 .map(SourceOutcome::Admitted)
         }
         SourceOperation::Record { scope, input } => {
             super::super::feed_runs::require_unowned_cycle(c, scope, input.page.cycle).await?;
+            super::opds::require_absent(c, scope, input.page.cycle).await?;
             pages::record(c, runtime, scope, *input)
                 .await
                 .map(|v| SourceOutcome::Saved(Box::new(v)))
@@ -450,7 +452,7 @@ pub(super) async fn insert_charge(
 pub(super) async fn check_charge(
     c: &mut SqliteConnection,
     charge: RecurringItemCharge,
-) -> Result<(), AcquisitionError> {
+) -> Result<bool, AcquisitionError> {
     admission::check(c, charge).await
 }
 

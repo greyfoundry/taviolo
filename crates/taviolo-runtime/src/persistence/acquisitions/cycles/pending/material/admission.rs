@@ -51,8 +51,8 @@ async fn original(
 pub(super) async fn check(
     c: &mut SqliteConnection,
     charge: RecurringItemCharge,
-) -> Result<(), AcquisitionError> {
-    original(c, charge).await.map(|_| ())
+) -> Result<bool, AcquisitionError> {
+    original(c, charge).await.map(|v| v.is_some())
 }
 
 pub(super) async fn insert(
@@ -61,7 +61,7 @@ pub(super) async fn insert(
     cycle: DiscoveryCycleId,
     job: AcquisitionId,
 ) -> Result<(), AcquisitionError> {
-    let Some(reference) = input.source else {
+    let Some(CanonicalSource::Material(reference)) = input.source else {
         return Ok(());
     };
     validate_reference(reference)?;
@@ -188,7 +188,7 @@ pub(super) async fn admit_with_window(
             request,
         },
         limits,
-        Some(input.representation),
+        Some(CanonicalSource::Material(input.representation)),
     )
     .await?;
     if original(c, admission.charge).await? != Some(input.representation) {

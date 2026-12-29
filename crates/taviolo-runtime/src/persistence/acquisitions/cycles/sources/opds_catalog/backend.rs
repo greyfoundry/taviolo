@@ -36,7 +36,7 @@ async fn head(
     .transpose()
 }
 type Stored = (i64, i64, i64, i64, i64, i64, i64, i64, i64);
-async fn metadata(
+pub(super) async fn metadata(
     c: &mut SqliteConnection,
     scope: Scope,
     reference: Opds2CatalogRef,
@@ -123,7 +123,7 @@ fn record_summary(record: Opds2CatalogRecord) -> (u16, u16, u8, OpdsNavigationSt
         record.continuation,
     )
 }
-async fn resolve(
+pub(super) async fn resolve(
     c: &mut SqliteConnection,
     runtime: &mut SourceRuntime<'_>,
     scope: Scope,

@@ -1,0 +1,363 @@
+//! Complete original root mapping, separate from actual transport and capture authority.
+use super::super::pages as canonical;
+use super::*;
+use crate::{
+    adapters::sources::opds::{OpdsIdentity, OpdsPublication},
+    persistence::acquisitions::{ResolvedOpds2Catalog, cycles::sources::opds_catalog as catalogs},
+};
+
+pub(super) fn publication(value: OpdsPublicationState) -> Opds2PublicationStatus {
+    match value {
+        OpdsPublicationState::Missing => Opds2PublicationStatus::Missing,
+        OpdsPublicationState::Unrecognized => Opds2PublicationStatus::Unrecognized,
+        OpdsPublicationState::DateOnly(_) => Opds2PublicationStatus::DateOnly,
+        OpdsPublicationState::Known(t) if t >= 0 => Opds2PublicationStatus::KnownNative,
+        OpdsPublicationState::Known(_) => Opds2PublicationStatus::KnownOutsideNative,
+    }
+}
+fn stored(value: Opds2PublicationStatus) -> i64 {
+    match value {
+        Opds2PublicationStatus::Missing => 0,
+        Opds2PublicationStatus::Unrecognized => 1,
+        Opds2PublicationStatus::KnownNative => 2,
+        Opds2PublicationStatus::KnownOutsideNative => 3,
+        Opds2PublicationStatus::DateOnly => 4,
+    }
+}
+fn load(value: i64) -> Result<Opds2PublicationStatus, AcquisitionError> {
+    match value {
+        0 => Ok(Opds2PublicationStatus::Missing),
+        1 => Ok(Opds2PublicationStatus::Unrecognized),
+        2 => Ok(Opds2PublicationStatus::KnownNative),
+        3 => Ok(Opds2PublicationStatus::KnownOutsideNative),
+        4 => Ok(Opds2PublicationStatus::DateOnly),
+        _ => Err(AcquisitionError::Integrity),
+    }
+}
+pub(super) async fn mode(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+) -> Result<Option<i64>, AcquisitionError> {
+    let policy = policy(c, scope, cycle).await?;
+    let row: Option<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT kind,source_id,projected_cycle_id FROM recurring_opds2_modes WHERE cycle_id=?",
+    )
+    .bind(cycle.get() as i64)
+    .fetch_optional(c)
+    .await?;
+    row.map(|(kind, source, projected)| {
+        if !(0..=1).contains(&kind)
+            || source != policy.binding.source.get() as i64
+            || (kind == 0 && projected != Some(cycle.get() as i64))
+            || (kind == 1 && projected.is_some())
+        {
+            return Err(AcquisitionError::Integrity);
+        }
+        Ok(kind)
+    })
+    .transpose()
+}
+pub(super) async fn bind_mode(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+    kind: i64,
+) -> Result<(), AcquisitionError> {
+    let snapshot = policy(c, scope, cycle).await?;
+    if let Some(current) = mode(c, scope, cycle).await? {
+        return if current == kind || kind == 1 {
+            Ok(())
+        } else {
+            Err(AcquisitionError::Opds2ProjectionConflict)
+        };
+    }
+    super::super::super::feed_runs::require_unowned_cycle(c, scope, cycle).await?;
+    material::require_plain(c, scope, cycle).await?;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    if now < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let inserted=sqlx::query("INSERT INTO recurring_opds2_modes(cycle_id,source_id,kind,projected_cycle_id,recorded_at) VALUES(?,?,?,?,?)")
+        .bind(cycle.get() as i64).bind(snapshot.binding.source.get() as i64).bind(kind).bind(if kind==0 {Some(cycle.get() as i64)} else {None}).bind(now).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1 || mode(c, scope, cycle).await? != Some(kind) {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(())
+}
+pub(super) async fn metadata(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+) -> Result<Option<Opds2ProjectionRecord>, AcquisitionError> {
+    let snapshot = policy(c, scope, cycle).await?;
+    let Some(kind) = mode(c, scope, cycle).await? else {
+        return Ok(None);
+    };
+    if kind == 1 {
+        return Ok(None);
+    }
+    let (source,revision,count,recorded_at):(i64,i64,i64,i64)=sqlx::query_as("SELECT catalog_source_id,catalog_revision,observation_count,recorded_at FROM recurring_opds2_pages WHERE cycle_id=? AND sequence=1 AND interest_id=?")
+        .bind(cycle.get() as i64).bind(snapshot.interest.interest.id.get() as i64).fetch_optional(&mut *c).await?.ok_or(AcquisitionError::Integrity)?;
+    if source != snapshot.binding.source.get() as i64
+        || revision <= 0
+        || !(0..=256).contains(&count)
+        || recorded_at < 0
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    let catalog = catalogs::metadata(
+        c,
+        scope,
+        Opds2CatalogRef {
+            source: snapshot.binding.source,
+            revision: NonZeroU64::new(revision as u64).ok_or(AcquisitionError::Integrity)?,
+        },
+    )
+    .await?
+    .ok_or(AcquisitionError::Integrity)?;
+    if catalog.groups != 0
+        || catalog.root_publications != catalog.publications
+        || i64::from(catalog.publications) != count
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    let reference = DiscoveryPageRef {
+        cycle,
+        sequence: NonZeroU64::MIN,
+    };
+    let page = canonical::inspect(c, scope, reference)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    if page.observations.len() != count as usize {
+        return Err(AcquisitionError::Integrity);
+    }
+    let rows:Vec<(i64,i64,i64)>=sqlx::query_as("SELECT ordinal,representation_count,publication_status FROM recurring_opds2_items WHERE cycle_id=? AND sequence=1 ORDER BY ordinal LIMIT 257")
+        .bind(cycle.get() as i64).fetch_all(c).await?;
+    if rows.len() != page.observations.len() {
+        return Err(AcquisitionError::Integrity);
+    }
+    let mut items = Vec::with_capacity(rows.len());
+    for (index, (ordinal, links, status)) in rows.into_iter().enumerate() {
+        if ordinal != (index + 1) as i64 || !(0..=64).contains(&links) {
+            return Err(AcquisitionError::Integrity);
+        }
+        let publication = load(status)?;
+        if (publication == Opds2PublicationStatus::KnownNative)
+            != page.observations[index].published_at.is_some()
+        {
+            return Err(AcquisitionError::Integrity);
+        }
+        let observation = RecurringObservationRef {
+            page: reference,
+            ordinal: NonZeroU16::new(ordinal as u16).ok_or(AcquisitionError::Integrity)?,
+        };
+        let representations = (1..=links)
+            .map(|link| {
+                Ok(Opds2RepresentationRef {
+                    observation,
+                    ordinal: NonZeroU8::new(link as u8).ok_or(AcquisitionError::Integrity)?,
+                })
+            })
+            .collect::<Result<Vec<_>, AcquisitionError>>()?;
+        items.push(Opds2ProjectedItem {
+            observation,
+            publication,
+            representations,
+        });
+    }
+    Ok(Some(Opds2ProjectionRecord {
+        page,
+        catalog,
+        items,
+    }))
+}
+fn item<'a>(
+    raw: &'a ResolvedOpds2Catalog,
+    record: &Opds2ProjectionRecord,
+    index: usize,
+) -> Result<&'a OpdsPublication, AcquisitionError> {
+    if !raw.catalog().groups().is_empty()
+        || raw.catalog().publications().len() != record.items.len()
+        || raw.record.reference != record.catalog.reference
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    let actual = raw
+        .catalog()
+        .publications()
+        .get(index)
+        .ok_or(AcquisitionError::Integrity)?;
+    let wanted = record.items.get(index).ok_or(AcquisitionError::Integrity)?;
+    let identity = match actual.identity() {
+        OpdsIdentity::Explicit(v) => v,
+        _ => return Err(AcquisitionError::Integrity),
+    };
+    let published_at = match actual.publication().state() {
+        OpdsPublicationState::Known(t) if t >= 0 => Some(t),
+        _ => None,
+    };
+    if identity != &record.page.observations[index].identifier
+        || actual.links().len() != wanted.representations.len()
+        || publication(actual.publication().state()) != wanted.publication
+        || published_at != record.page.observations[index].published_at
+    {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(actual)
+}
+pub(super) async fn representation(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    reference: Opds2RepresentationRef,
+) -> Result<Option<ResolvedOpds2SourceRepresentation>, AcquisitionError> {
+    validate_reference(reference)?;
+    let Some(record) = metadata(c, scope, reference.observation.page.cycle).await? else {
+        return Ok(None);
+    };
+    if record.page.reference != reference.observation.page {
+        return Ok(None);
+    }
+    let index = usize::from(reference.observation.ordinal.get()) - 1;
+    let Some(row) = record.items.get(index) else {
+        return Ok(None);
+    };
+    if usize::from(reference.ordinal.get()) > row.representations.len() {
+        return Ok(None);
+    }
+    let raw = catalogs::resolve(c, runtime, scope, record.catalog.reference)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    let original = item(&raw, &record, index)?;
+    let link = &original.links()[usize::from(reference.ordinal.get()) - 1];
+    let source = link
+        .address()
+        .map(|v| SourceUri::from_owned(v.expose_address().to_owned()))
+        .transpose()?;
+    Ok(Some(ResolvedOpds2SourceRepresentation {
+        reference,
+        source,
+        media_type: link.media_type().map(str::to_owned),
+        original_size: link.original_size(),
+        kind: link.kind(),
+    }))
+}
+pub(super) async fn record(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: Opds2ProjectionInput,
+) -> Result<Opds2ProjectionSaved, AcquisitionError> {
+    validate_catalog(input.catalog)?;
+    if input.eligibility.len() > 256 {
+        return Err(AcquisitionError::InvalidOpds2Projection);
+    }
+    let snapshot = policy(c, scope, input.cycle).await?;
+    if let Some(record) = metadata(c, scope, input.cycle).await? {
+        if record.catalog.reference != input.catalog
+            || record.page.observations.len() != input.eligibility.len()
+            || record
+                .page
+                .observations
+                .iter()
+                .zip(&input.eligibility)
+                .any(|(o, w)| o.eligibility != *w)
+        {
+            return Err(AcquisitionError::Opds2ProjectionConflict);
+        }
+        return Ok(Opds2ProjectionSaved {
+            record,
+            replayed: true,
+        });
+    }
+    if snapshot.binding.source != input.catalog.source {
+        return Err(AcquisitionError::CycleConflict);
+    }
+    super::super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
+    material::require_plain(c, scope, input.cycle).await?;
+    if !interest(c, scope, snapshot.interest.interest.id)
+        .await?
+        .enabled
+    {
+        return Err(AcquisitionError::RecurringInterestDisabled);
+    }
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recurring_opds2_pages WHERE interest_id=? AND catalog_source_id=? AND catalog_revision=?)")
+        .bind(snapshot.interest.interest.id.get() as i64).bind(input.catalog.source.get() as i64).bind(input.catalog.revision.get() as i64).fetch_one(&mut *c).await?;
+    if exists {
+        return Err(AcquisitionError::Opds2ProjectionConflict);
+    }
+    let raw = catalogs::resolve(c, runtime, scope, input.catalog)
+        .await?
+        .ok_or(AcquisitionError::RecurringCandidateUnavailable)?;
+    if !raw.catalog().groups().is_empty() {
+        return Err(AcquisitionError::Opds2ResolutionRequired);
+    }
+    if raw.catalog().publications().len() != input.eligibility.len() {
+        return Err(AcquisitionError::InvalidOpds2Projection);
+    }
+    let mut items = Vec::with_capacity(input.eligibility.len());
+    for (publication, eligibility) in raw.catalog().publications().iter().zip(&input.eligibility) {
+        let identifier = match publication.identity() {
+            OpdsIdentity::Explicit(v) => v.clone(),
+            _ => return Err(AcquisitionError::Opds2ResolutionRequired),
+        };
+        let published_at = match publication.publication().state() {
+            OpdsPublicationState::Known(t) if t >= 0 => Some(t),
+            _ => None,
+        };
+        items.push(RecurringPageItemInput {
+            identifier,
+            eligibility: *eligibility,
+            published_at,
+        });
+    }
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    if now < 0 {
+        return Err(AcquisitionError::Clock);
+    }
+    let page = RecurringPageInput {
+        cycle: input.cycle,
+        key: DiscoveryPageKey::parse(&format!(
+            "opds2-root-{}-{}",
+            input.catalog.source.get(),
+            input.catalog.revision.get()
+        ))?,
+        expected_previous: 0,
+        observed_at: now,
+        end: DiscoveryPageEnd::Exhausted,
+        items,
+    };
+    // Exhausted is this finite native root mapping, never provider exhaustion or withdrawal.
+    canonical::preflight_record(c, scope, &page).await?;
+    bind_mode(c, scope, input.cycle, 0).await?;
+    let inserted=sqlx::query("INSERT INTO recurring_opds2_pages(cycle_id,sequence,interest_id,catalog_source_id,catalog_revision,observation_count,recorded_at) VALUES(?,1,?,?,?,?,?)")
+        .bind(input.cycle.get() as i64).bind(snapshot.interest.interest.id.get() as i64).bind(input.catalog.source.get() as i64).bind(input.catalog.revision.get() as i64).bind(page.items.len() as i64).bind(now).execute(&mut *c).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(AcquisitionError::Integrity);
+    }
+    for (index, pubitem) in raw.catalog().publications().iter().enumerate() {
+        let inserted=sqlx::query("INSERT INTO recurring_opds2_items(cycle_id,sequence,ordinal,representation_count,publication_status) VALUES(?,1,?,?,?)")
+            .bind(input.cycle.get() as i64).bind((index+1) as i64).bind(pubitem.links().len() as i64).bind(stored(publication(pubitem.publication().state()))).execute(&mut *c).await?;
+        if inserted.rows_affected() != 1 {
+            return Err(AcquisitionError::Integrity);
+        }
+    }
+    let saved = canonical::record(c, scope, page).await?;
+    if saved.replayed {
+        return Err(AcquisitionError::Integrity);
+    }
+    let record = metadata(c, scope, input.cycle)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    if record.catalog.reference != input.catalog || record.items.len() != input.eligibility.len() {
+        return Err(AcquisitionError::Integrity);
+    }
+    for index in 0..record.items.len() {
+        item(&raw, &record, index)?;
+    }
+    Ok(Opds2ProjectionSaved {
+        record,
+        replayed: false,
+    })
+}

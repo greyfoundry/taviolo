@@ -18,14 +18,19 @@ pub use feed_runs::{
     RecurringFeedScheduleBinding, RecurringFeedScheduleBound,
 };
 mod pending;
+#[cfg(test)]
+pub(in crate::persistence) use pending::opds_admission_fixture;
 pub use pending::{
-    RecurringAdmissionLimits, RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission,
-    RecurringItemCharge, RecurringObservationRef, RecurringPageCandidate, RecurringPageInput,
-    RecurringPageItemInput, RecurringPageObservation, RecurringPageRecord, RecurringPageSaved,
-    RecurringPendingCursor, RecurringPendingPage, RecurringSourceHttpItem,
-    RecurringSourceItemAdmission, RecurringSourcePageInput, RecurringSourcePageRecord,
-    RecurringSourcePageSaved, ResolvedSourceDocument, ResolvedSourceRepresentation,
-    SourceAdapterTag, SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
+    Opds2ProjectedItem, Opds2ProjectionInput, Opds2ProjectionRecord, Opds2ProjectionSaved,
+    Opds2PublicationStatus, Opds2RepresentationRef, RecurringAdmissionLimits,
+    RecurringCandidateRecord, RecurringHttpItem, RecurringItemAdmission, RecurringItemCharge,
+    RecurringObservationRef, RecurringOpds2HttpItem, RecurringOpds2ItemAdmission,
+    RecurringPageCandidate, RecurringPageInput, RecurringPageItemInput, RecurringPageObservation,
+    RecurringPageRecord, RecurringPageSaved, RecurringPendingCursor, RecurringPendingPage,
+    RecurringSourceHttpItem, RecurringSourceItemAdmission, RecurringSourcePageInput,
+    RecurringSourcePageRecord, RecurringSourcePageSaved, ResolvedOpds2SourceRepresentation,
+    ResolvedSourceDocument, ResolvedSourceRepresentation, SourceAdapterTag,
+    SourceItemMaterialInput, SourceItemMaterialRecord, SourcePublicationInput,
     SourcePublicationStatus, SourceRepresentationInput, SourceRepresentationRef,
 };
 mod recurring_policy;
@@ -737,4 +742,94 @@ pub(in crate::persistence) async fn opds2_configuration_28_fixture_on_connection
     references
         .try_into()
         .map_err(|_| AcquisitionError::Integrity)
+}
+
+#[cfg(test)]
+pub(in crate::persistence) async fn opds_catalog_29_fixture_on_connection(
+    c: &mut SqliteConnection,
+    root: &std::path::Path,
+    principal: PrincipalId,
+    library: LibraryId,
+    configurations: [Opds2SourceConfigurationRef; 2],
+    existing_cycle: DiscoveryCycleId,
+) -> Result<([Opds2CatalogRef; 2], DiscoveryCycleId), AcquisitionError> {
+    let scope = Scope::new(principal, library, true).map_err(|_| AcquisitionError::Denied)?;
+    let mut runtime = SourceRuntime::new(root);
+    let mut records = Vec::new();
+    for (index, configuration) in configurations.into_iter().enumerate() {
+        let mut value = serde_json::json!({"metadata":{"title":"genuine29 protected root"},"links":[{"rel":"self","href":"ignored-self.json"},{"rel":"next","href":"{?page}","templated":true}],
+            "publications":[{"metadata":{"title":"one","identifier":"urn:owned:genuine29:one","published":"2026-12-01"},"links":[{"href":"one.bin","rel":"http://opds-spec.org/acquisition/open-access","size":999999}]},
+                {"metadata":{"title":"two","identifier":"urn:owned:genuine29:two"},"links":[{"href":"two.bin","rel":"http://opds-spec.org/acquisition/open-access"}]}],"extension":{"protectedOriginal":"genuine29-complete-record"}});
+        if index == 1 {
+            value["groups"] = serde_json::json!([{"metadata":{"title":"genuine separate collection"},"publications":[{"metadata":{"title":"retained repeated identifier","identifier":"urn:owned:genuine29:one"},"links":[]}]}]);
+        }
+        let mut bytes = serde_json::to_vec(&value).map_err(|_| AcquisitionError::Integrity)?;
+        bytes.resize(8193 + index, b' ');
+        let result = apply(
+            c,
+            &mut runtime,
+            CycleOperation::Opds2Catalog(sources::opds_catalog::CatalogOperation::Record {
+                scope,
+                expected: index as u64,
+                input: Opds2CatalogInput::new(
+                    configuration,
+                    super::SourceUri::from_owned(
+                        "https://owned.example.test/genuine29-root/catalog.json".into(),
+                    )?,
+                    bytes,
+                )?,
+            }),
+        )
+        .await?;
+        match result {
+            CycleOutcome::Opds2Catalog(sources::opds_catalog::CatalogOutcome::Saved(v)) => {
+                records.push(v.catalog.reference)
+            }
+            _ => return Err(AcquisitionError::Integrity),
+        }
+    }
+    let old = match apply(
+        c,
+        &mut runtime,
+        CycleOperation::Recurring(recurring_policy::RecurringOperation::Inspect {
+            scope,
+            cycle: existing_cycle,
+        }),
+    )
+    .await?
+    {
+        CycleOutcome::Recurring(recurring_policy::RecurringOutcome::Record(Some(v))) => *v,
+        _ => return Err(AcquisitionError::Integrity),
+    };
+    let cycle = open_cycle(
+        c,
+        scope,
+        &DiscoveryCycleKey::parse("genuine29-opds-projection")?,
+        old.explanation.policy.recurring_item_limit,
+    )
+    .await?
+    .cycle
+    .id;
+    apply(
+        c,
+        &mut runtime,
+        CycleOperation::Recurring(recurring_policy::RecurringOperation::Bind {
+            scope,
+            input: Box::new(RecurringCyclePolicyInput {
+                cycle,
+                interest: old.interest.interest.id,
+                revision: old.interest.revision,
+                purpose: RecurringCyclePurpose::Recurring,
+                alias: None,
+                context: old.context,
+            }),
+        }),
+    )
+    .await?;
+    Ok((
+        records
+            .try_into()
+            .map_err(|_| AcquisitionError::Integrity)?,
+        cycle,
+    ))
 }
