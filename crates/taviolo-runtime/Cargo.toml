@@ -29,7 +29,7 @@ rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_r
 tokio-rustls = { version = "=0.26.6", default-features = false }
 rustls-pki-types = { version = "=1.16.0", default-features = false, features = ["std"] }
 hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server", "client"] }
-hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio", "service"] }
+hyper-util = { version = "=0.1.23", default-features = false, features = ["tokio", "service"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
 hickory-resolver = { version = "=0.26.4", default-features = false, features = ["tokio", "system-config"] }
 webpki-roots = { version = "=1.0.12", default-features = false }
