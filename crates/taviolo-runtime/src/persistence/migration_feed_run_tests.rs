@@ -173,12 +173,12 @@ fn genuine25_feed_run_upgrade_preserves_configuration_history_protected_pages_or
         observe(root.path(), &tables) == before,
         "failed run DDL changed genuine25 data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 35);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 36);
     assert!(
         observe(root.path(), &tables) == before,
         "run preparation changed original data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 35);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 36);
     assert!(
         observe(root.path(), &tables) == before,
         "repeated preparation changed original data"

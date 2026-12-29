@@ -1,0 +1,11 @@
+# Complete supplied OPDS 1.2 document custody
+
+Retains a complete original Atom document through the existing acquisition owner and held native transaction. Each immutable supplied observation pins its exact typed OPDS 1.2 configuration, all eight original XML parser ceilings and the supplied actual resolution base. Full-input retries recover the original receipt before later observation or configuration heads are considered.
+
+The original whole XML is retained in finite 4,096-byte parts, at most 1,024 parts, under the unchanged native private-value limit and maintained source-key wrapper. Resolution reconstructs every original byte and parses the whole document once with its pinned context. Entry/link spans retain their original ancestor namespaces and XML bases rather than being reparsed as independent documents. Native metadata records the observed document kind, entry count and continuation state; acquisition, navigation, mixed, unclassified feeds and standalone entries remain distinct.
+
+Origin is explicitly `Supplied`. Custody grants no HTTP success, run, canonical page, provider completeness, charge or capture permission. Metadata requires current scoped grants without opening the original key; explicit private resolution and original retries require the compatible key. Diagnostics omit private material. Decoded XML metadata does not promise memory erasure.
+
+Migration36 adds immutable headers, parts, completions and sequential complete heads while preserving SQL1–35. The genuine accepted-format35 fixture retains both XML configuration revisions and the earlier reviewed group selection, complete maps, six charges, keys and offline objects. Failed DDL, repeated preparation and old-manifest refusal preserve every predecessor row, column, sequence, ledger and native file. Held rollback, ignored/refused writes, uncertain commit, abandoned replies and an owned killed/reaped process cover ordinary recovery guarantees. These tests do not certify hardware power-loss durability, installers, general restore or application releases.
+
+Owned XML transport, configured runs, explicit canonical projection and selected original-link admission remain following integrations through the same owners.

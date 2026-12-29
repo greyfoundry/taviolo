@@ -88,9 +88,11 @@ pub use sources::{
     FeedSourceConfigurationRef, FeedSourceConfigurationSaved, Opds2CatalogInput,
     Opds2CatalogOrigin, Opds2CatalogRecord, Opds2CatalogRef, Opds2CatalogSaved,
     Opds2SourceConfigurationInput, Opds2SourceConfigurationRecord, Opds2SourceConfigurationRef,
-    Opds2SourceConfigurationSaved, Opds12SourceConfigurationInput, Opds12SourceConfigurationRecord,
-    Opds12SourceConfigurationRef, Opds12SourceConfigurationSaved, ResolvedFeedSourceConfiguration,
-    ResolvedOpds2Catalog, ResolvedOpds2SourceConfiguration, ResolvedOpds12SourceConfiguration,
+    Opds2SourceConfigurationSaved, Opds12DocumentInput, Opds12DocumentOrigin, Opds12DocumentRecord,
+    Opds12DocumentRef, Opds12DocumentSaved, Opds12SourceConfigurationInput,
+    Opds12SourceConfigurationRecord, Opds12SourceConfigurationRef, Opds12SourceConfigurationSaved,
+    ResolvedFeedSourceConfiguration, ResolvedOpds2Catalog, ResolvedOpds2SourceConfiguration,
+    ResolvedOpds12Document, ResolvedOpds12SourceConfiguration,
 };
 
 use super::{
@@ -218,6 +220,7 @@ pub(in crate::persistence) enum CycleOperation {
     Opds12Configuration(sources::opds12_configuration::Opds12Operation),
     Opds2Configuration(sources::opds_configuration::Opds2Operation),
     Opds2Catalog(sources::opds_catalog::CatalogOperation),
+    Opds12Document(sources::opds12_document::DocumentOperation),
     Pending(pending::PendingOperation),
     Recurring(recurring_policy::RecurringOperation),
     Page(pages::PageOperation),
@@ -249,6 +252,7 @@ pub(in crate::persistence) enum CycleOutcome {
     Opds12Configuration(sources::opds12_configuration::Opds12Outcome),
     Opds2Configuration(sources::opds_configuration::Opds2Outcome),
     Opds2Catalog(sources::opds_catalog::CatalogOutcome),
+    Opds12Document(sources::opds12_document::DocumentOutcome),
     Pending(pending::PendingOutcome),
     Recurring(recurring_policy::RecurringOutcome),
     Page(pages::PageOutcome),
@@ -441,6 +445,7 @@ pub(super) async fn apply(
         CycleOperation::Opds12Configuration(op) => op.scope(),
         CycleOperation::Opds2Configuration(op) => op.scope(),
         CycleOperation::Opds2Catalog(op) => op.scope(),
+        CycleOperation::Opds12Document(op) => op.scope(),
         CycleOperation::Pending(operation) => operation.scope(),
         CycleOperation::Recurring(operation) => operation.scope(),
         CycleOperation::Page(operation) => operation.scope(),
@@ -479,6 +484,9 @@ pub(super) async fn apply(
                 .await
                 .map(CycleOutcome::Opds2Configuration)
         }
+        CycleOperation::Opds12Document(op) => sources::opds12_document::apply(c, runtime, op)
+            .await
+            .map(CycleOutcome::Opds12Document),
         CycleOperation::Opds2Catalog(op) => sources::opds_catalog::apply(c, runtime, op)
             .await
             .map(CycleOutcome::Opds2Catalog),
