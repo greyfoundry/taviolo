@@ -4,6 +4,11 @@
 //! destinations or start transfers. Source material is encrypted; job metadata
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
+pub use cycles::{
+    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
+    Opds12PublicationStatus, Opds12RepresentationRef, ResolvedOpds12Representation,
+};
+
 mod attempts;
 #[cfg(test)]
 pub(super) use cycles::feed_run_26_fixture;
@@ -316,6 +321,10 @@ pub struct AcquisitionQueuePage {
 pub enum AcquisitionError {
     InvalidOpds2Projection,
     InvalidOpds12Run,
+    InvalidOpds12Projection,
+    Opds12ProjectionInterface,
+    Opds12ProjectionConflict,
+    Opds12ResolutionRequired,
     Opds12RunInterface,
     Opds12RunConflict,
     Opds12RunNotFound,
@@ -378,6 +387,12 @@ impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Opds12RunInterface => "owned OPDS 1.2 run interface required",
+            Self::InvalidOpds12Projection => "invalid bounded OPDS 1.2 projection",
+            Self::Opds12ProjectionInterface => "original XML projection interface required",
+            Self::Opds12ProjectionConflict => {
+                "OPDS 1.2 projection conflicts with original observation"
+            }
+            Self::Opds12ResolutionRequired => "OPDS 1.2 identity resolution required",
             Self::InvalidOpds12Run => "invalid OPDS 1.2 source run",
             Self::Opds12RunConflict => "OPDS 1.2 source run intent conflicts",
             Self::Opds12RunNotFound => "OPDS 1.2 source run not found",
