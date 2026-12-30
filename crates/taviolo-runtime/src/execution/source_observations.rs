@@ -90,6 +90,15 @@ pub enum PlannedObservationOutcome<E, O> {
     Replayed(O),
 }
 
+/// Original feed attempt or completed receipt, selected by an existing run handle.
+pub type OriginalFeedObservation = PlannedObservationOutcome<FeedObservationEvent, FeedRunObserved>;
+/// Original OPDS2 attempt or completed receipt, selected by an existing run handle.
+pub type OriginalOpds2Observation =
+    PlannedObservationOutcome<Opds2ObservationEvent, Opds2RunObserved>;
+/// Original OPDS 1.2 attempt or completed receipt, selected by an existing run handle.
+pub type OriginalOpds12Observation =
+    PlannedObservationOutcome<Opds12ObservationEvent, Opds12RunObserved>;
+
 /// Retains an acknowledged original plan even when the later observation cannot proceed.
 /// Planning and HTTP observation are separate existing effects, never one atomic transaction.
 #[derive(Debug)]

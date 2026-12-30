@@ -77,3 +77,10 @@ anchored plan methods compose the existing SDK with observation of that exact
 original, retain an acknowledged plan on later failure and replay complete
 receipts without new I/O. See its
 [ownership contract](source_observations/README.md).
+
+The `observe_original_*` methods resume one existing typed source-run handle
+without a planning recipe or ready-page traversal. Cold completed originals
+replay their retained receipts; other originals use the existing exact claim and
+joined observation, with current grants, explicit feed eligibility and normal
+capacity deferrals. They create no plan or media job and retain the same borrowed
+owners, conservative halt and recovery responsibilities.
