@@ -781,7 +781,7 @@ mod tests {
                         .fetch_all(&mut c)
                         .await
                         .unwrap();
-                assert_eq!(versions, (1..=42).collect::<Vec<_>>());
+                assert_eq!(versions, (1..=43).collect::<Vec<_>>());
                 c.close().await.unwrap();
             });
         }
@@ -985,7 +985,7 @@ mod tests {
     fn embedded_history_preserves_identity_and_adds_authority_and_profiles() {
         let history = embedded();
         validate(&history).unwrap();
-        assert_eq!(history.len(), 42);
+        assert_eq!(history.len(), 43);
         assert_eq!(history[0].version, 1);
         assert_eq!(history[1].version, 2);
         assert_eq!(history[2].version, 3);
@@ -1028,6 +1028,7 @@ mod tests {
         assert_eq!(history[39].version, 40);
         assert_eq!(history[40].version, 41);
         assert_eq!(history[41].version, 42);
+        assert_eq!(history[42].version, 43);
         assert!(
             history
                 .iter()
@@ -2475,12 +2476,12 @@ mod tests {
                 .await
                 .unwrap();
             let rows: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42) AND success=1",
+                "SELECT count(*) FROM _sqlx_migrations WHERE version IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43) AND success=1",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(rows, 42);
+            assert_eq!(rows, 43);
             let partial: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name='fixture'")
                     .fetch_one(&mut connection)
