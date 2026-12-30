@@ -373,6 +373,56 @@ fn managed_originals(collection: Option<NonZeroU16>, reviewed: bool) {
         );
         jobs
     });
+    // Replaying the original observation reports its current canonical charge count.
+    // The original document is already stopped, so this must require no refetch.
+    let replay_runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let replay_source = network(&[media[0].as_ref().unwrap()]);
+    let mut host = taviolo_runtime::execution::source_observations::SourceObservationContext::new(
+        &f.owner,
+        &replay_source,
+        &replay_runtime,
+        f.scope.principal,
+        f.scope.library,
+        true,
+    )
+    .unwrap();
+    let replay = host
+        .plan_and_observe_opds2(
+            RecurringOpds2RunInput {
+                configuration: run.configuration.reference,
+                ..f.input(100)
+            },
+            limits(),
+            Opds2RunFailureDisposition::Fail,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(replay.plan.replayed);
+    assert_eq!(replay.plan.record.id, run.id);
+    assert_eq!(replay.plan.record.trigger.cycle.admitted, 4);
+    let taviolo_runtime::execution::source_observations::PlannedObservationOutcome::Replayed(
+        retained,
+    ) = replay.outcome.unwrap()
+    else {
+        panic!("completed original did not return its retained receipt");
+    };
+    assert_eq!(retained.run.id, observed.run.id);
+    assert_eq!(retained.run.state, JobState::Completed);
+    assert_eq!(retained.run.attempts, observed.run.attempts);
+    assert_eq!(retained.run.configuration, observed.run.configuration);
+    assert_eq!(retained.catalog, observed.catalog);
+    assert_eq!(retained.http, observed.http);
+    assert_eq!(retained.generation, observed.generation);
+    assert_eq!(retained.recorded_at, observed.recorded_at);
+    assert_eq!(observed.run.trigger.cycle.admitted, 0);
+    assert_eq!(retained.run.trigger.cycle.admitted, 4);
+    assert!(!host.is_halted());
+    drop(host);
+    assert_eq!(replay_source.health().active_requests, 0);
+    replay_source.shutdown().unwrap();
     let fixtures = media
         .iter()
         .map(|f| f.as_ref().unwrap())

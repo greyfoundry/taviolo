@@ -72,5 +72,8 @@ observations or deferrals. Claim/read failures retain typed partial outcomes and
 stop this instance without advancing beyond unattempted rows. Callback unwind
 also leaves admission stopped. The existing owners retain cancellation, physical
 shutdown and recovery; this context starts no worker or recurring timer and does
-not plan new occurrences, infer eligibility or admit media jobs. See its
+not run an unattended scheduler, infer eligibility or admit media jobs. Explicit
+anchored plan methods compose the existing SDK with observation of that exact
+original, retain an acknowledged plan on later failure and replay complete
+receipts without new I/O. See its
 [ownership contract](source_observations/README.md).
