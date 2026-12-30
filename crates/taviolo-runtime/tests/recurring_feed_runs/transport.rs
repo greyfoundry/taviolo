@@ -585,3 +585,6 @@ fn owned_feed_read_commits_complete_original_page_and_stopped_generation_without
     drop(network);
     block_on(f.owner.shutdown()).unwrap();
 }
+
+#[path = "transport/original_observation_host.rs"]
+mod original_observation_host;
