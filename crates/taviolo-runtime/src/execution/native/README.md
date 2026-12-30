@@ -49,3 +49,12 @@ future input; it starts no request, observation, schedule or media job. Original
 predecessor/body retries retain their original revision and limits after later
 edits, while `current` and `replayed` report their present SDK meanings. Owner
 shutdown is acknowledged before the CLI prints any copied observation.
+
+### Configured-source run metadata
+
+The six `inspect_recurring_*_run` / `inspect_recurring_*_run_observation`
+functions copy the existing typed feed/OPDS2/OPDS1.2 SDK results through the same
+acknowledged `owned` lifecycle. Scope, current grants, original references and
+compatible-state validation remain SDK responsibilities. They start no claim,
+network request or worker and do not resolve document addresses. Current run
+state is distinct from the original complete bounded observation receipt.

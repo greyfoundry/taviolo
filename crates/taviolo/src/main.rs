@@ -13,6 +13,7 @@ mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
+mod source_runs;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -66,6 +67,10 @@ const USAGE: &str = "usage:
   revise-interval-schedule reads a bounded key document from piped stdin only
   taviolo inspect-interval-schedule --config <path> --principal <id> --library <id> --schedule <id> --revision <n>
   taviolo plan-next-interval-cycle --config <path> --principal <id> --library <id> --schedule <id> --revision <n> --previous-tick <none-or-n> --observed-at <UTC-seconds>
+  taviolo inspect-feed-source-run|inspect-feed-source-run-observation --config <path> --principal <id> --library <id> --run <id>
+  taviolo inspect-opds2-source-run|inspect-opds2-source-run-observation --config <path> --principal <id> --library <id> --run <id>
+  taviolo inspect-opds12-source-run|inspect-opds12-source-run-observation --config <path> --principal <id> --library <id> --run <id>
+  source-run metadata commands read no stdin and start no source request or work claim
   taviolo revise-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
   taviolo inspect-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
   taviolo inspect-feed-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
@@ -230,6 +235,12 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| source_runs::recognizes(command))
+    {
+        return source_runs::execute(arguments, output);
+    }
     if arguments
         .first()
         .is_some_and(|command| source_configurations::recognizes(command))
