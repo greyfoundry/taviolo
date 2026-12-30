@@ -363,3 +363,42 @@ The patch uses the same native grammar as recurring interests. Omitted/null fiel
 Optional `group_parallelism` and `operation_parallelism` are nonzero scalar replacements; optional discovery patches inherit when omitted. The bootstrap's current `max_parallelism` is the authoritative parallelism ceiling and cannot be supplied in the document. Discovery bounds are explicit current caller observations; zero upper ceilings are valid observations (disabled backfill remains representable with zero backfill ceilings). Unsupported effective preferences fail without clamping. Legacy schema1/2 profile revisions project their omitted discovery fields through these explicit defaults. A later parent revision does not rewrite a historical reference.
 
 Both commands require prepared, current, exclusively available trusted local state and acknowledge the existing SDK owner closure before copied output. They print policy observations, numeric revisions, origin kinds and depth without private profile names or paths. An explanation is a current observation, not a persisted job plan, permission, cursor, timer or reservation. It starts no source effects, and later execution still needs fresh bounds and authority.
+
+## Declared source configuration commands
+
+Prepared state, a registered source and its existing scoped download grant are
+required. The `feed`, `opds2` and `opds12` families each expose
+`revise-<family>-source-configuration`,
+`inspect-<family>-source-configuration` and
+`inspect-<family>-source-configuration-head`. For example:
+
+```sh
+taviolo revise-feed-source-configuration --config operator.json --principal 1 --library 1 --source 1 --expected-revision 0 < desired-feed.json
+taviolo inspect-feed-source-configuration --config operator.json --principal 1 --library 1 --source 1 --revision 1
+taviolo inspect-feed-source-configuration-head --config operator.json --principal 1 --library 1 --source 1
+```
+
+Revision input is one strict piped JSON document, limited to 8 KiB including
+whitespace. It has `document` and `limits` fields. All limits are explicit:
+
+| Family | Required `limits` fields |
+| --- | --- |
+| `feed` | `bytes`, `entries`, `depth`, `text`, `representations` |
+| `opds2` | `bytes`, `publications`, `depth`, `text`, `links`, `nodes` |
+| `opds12` | `bytes`, `entries`, `depth`, `text`, `links`, `events`, `attributes`, `namespaces` |
+
+The existing parser constructors enforce their positive bounded ranges. For an
+owned feed, an example desired document is:
+
+```json
+{"document":"https://owned.example.test/feed.xml","limits":{"bytes":65536,"entries":64,"depth":16,"text":4096,"representations":4}}
+```
+
+Metadata commands consume no stdin and return numeric revision/current-head,
+recorded-time and parser-limit observations, without exposing the document
+address. A missing current head reports `found false`; a missing exact revision
+is an error. Output follows acknowledged native closure. Retrying the original
+predecessor and complete desired body recovers its original revision even after
+later edits; `current` can then be false and `replayed` true. Different input at
+the same original target conflicts. These commands save declared inputs without
+fetching a document, scheduling a run or admitting media.

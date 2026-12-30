@@ -12,6 +12,7 @@ mod discovery_pages;
 mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
+mod source_configurations;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -65,6 +66,16 @@ const USAGE: &str = "usage:
   revise-interval-schedule reads a bounded key document from piped stdin only
   taviolo inspect-interval-schedule --config <path> --principal <id> --library <id> --schedule <id> --revision <n>
   taviolo plan-next-interval-cycle --config <path> --principal <id> --library <id> --schedule <id> --revision <n> --previous-tick <none-or-n> --observed-at <UTC-seconds>
+  taviolo revise-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
+  taviolo inspect-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
+  taviolo inspect-feed-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
+  taviolo revise-opds2-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
+  taviolo inspect-opds2-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
+  taviolo inspect-opds2-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
+  taviolo revise-opds12-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
+  taviolo inspect-opds12-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
+  taviolo inspect-opds12-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
+  source-configuration revisions read bounded private JSON from piped stdin; metadata commands read none
   taviolo revise-discovery-profile --config <path> --library <id> --expected-revision <n>
   taviolo explain-discovery-profile --config <path> --library <id> --revision <n>
   discovery-profile commands read bounded desired or current-context JSON from piped stdin only
@@ -219,6 +230,19 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| source_configurations::recognizes(command))
+    {
+        let input = io::stdin();
+        return source_configurations::execute(
+            arguments,
+            output,
+            input.lock(),
+            input.is_terminal(),
+        );
+    }
+
     if arguments
         .first()
         .is_some_and(|command| discovery_profiles::recognizes(command))
