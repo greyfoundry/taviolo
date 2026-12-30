@@ -61,3 +61,16 @@ The native interval consumers edit exact policy revisions, inspect history/progr
 `try_finish` returns no receipt while eligible work remains inside the original window and budget. Capacity refusal leaves that work open so a host can continue servicing the existing media executor and renew the run. Successful native drain is derived on the held connection and retained separately from HTTP observations and assets. `stop` closes further admission before requesting its original negative/cancelled result; a missing acknowledgement requires inspection/recovery. Drop attempts that same negative boundary. Every command completes synchronously before the next is accepted; no native work is detached. `reconcile_pending_feed_run` retains the existing exact-lease/prior-owner recovery contract and cannot retire a currently dispatched context by expiry.
 
 `opds12_pending::PendingOpds12Run` applies the same blocking ownership pattern to retained original XML candidates. Distinct native planning and claims do not resolve or request the initial XML document. Each admission retains its original entry, explicit identity decision when present, selected link and finite HTTP intent through the canonical job and permanent charge transaction. A fixed-window drain receipt closes admission separately from actual HTTP execution and offline verification. Retry, cancellation, lease renewal, shared active capacity, dropped output and ended-owner reconciliation retain their existing native authorities; no new scheduler, thread, grant or provider history is created.
+
+## Finite source observation composition
+
+`source_observations::SourceObservationContext` borrows the native caller's
+runtime, `StoreOwner` and `HttpSourceOwner` for reusable bounded feed, OPDS2 and
+OPDS 1.2 observation pages. Each page selects only the explicit source's due
+Observe records, applies current typed claims and returns original joined
+observations or deferrals. Claim/read failures retain typed partial outcomes and
+stop this instance without advancing beyond unattempted rows. Callback unwind
+also leaves admission stopped. The existing owners retain cancellation, physical
+shutdown and recovery; this context starts no worker or recurring timer and does
+not plan new occurrences, infer eligibility or admit media jobs. See its
+[ownership contract](source_observations/README.md).

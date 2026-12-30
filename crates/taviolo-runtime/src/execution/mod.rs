@@ -5,6 +5,7 @@ mod interrupt;
 pub mod native;
 
 pub mod recurring;
+pub mod source_observations;
 
 pub mod opds12_pending;
 pub mod opds_pending;

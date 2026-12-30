@@ -3,6 +3,8 @@ use super::*;
 mod cooldown;
 #[path = "transport/native.rs"]
 mod native;
+#[path = "transport/observation_host.rs"]
+mod observation_host;
 #[path = "transport/platform.rs"]
 mod platform;
 #[path = "transport/process.rs"]

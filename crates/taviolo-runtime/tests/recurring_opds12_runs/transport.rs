@@ -1,4 +1,6 @@
 use super::*;
+#[path = "transport/observation_host.rs"]
+mod observation_host;
 use std::{net::SocketAddr, time::Duration};
 use taviolo_runtime::{
     persistence::acquisitions::{
