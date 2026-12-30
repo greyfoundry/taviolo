@@ -10,6 +10,7 @@ mod discovery_cycles;
 mod discovery_intervals;
 mod discovery_pages;
 mod discovery_sources;
+mod recurring_interests;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -45,6 +46,10 @@ const USAGE: &str = "usage:
   taviolo register-discovery-source|find-discovery-source --config <path> --principal <id> --library <id>
   register-discovery-source and find-discovery-source read bounded identity JSON from piped stdin only
   taviolo inspect-discovery-source --config <path> --principal <id> --library <id> --source <id>
+  taviolo revise-recurring-interest --config <path> --principal <id> --library <id> --expected-revision <n>
+  taviolo find-recurring-interest --config <path> --principal <id> --library <id>
+  revise-recurring-interest and find-recurring-interest read bounded desired/key JSON from piped stdin only
+  taviolo inspect-recurring-interest --config <path> --principal <id> --library <id> --interest <id> --revision <n>
   taviolo revise-discovery-source-alias --config <path> --principal <id> --library <id> --expected-revision <n> --target-source <none-or-id> --observed-at <UTC-seconds>
   taviolo resolve-discovery-source-alias --config <path> --principal <id> --library <id>
   revise-discovery-source-alias and resolve-discovery-source-alias read bounded name JSON from piped stdin only
@@ -91,6 +96,7 @@ enum Failure {
     PasswordTerminal,
     Output,
     Content(taviolo_runtime::execution::native::NativeContentError),
+    RecurringInterest(taviolo_runtime::execution::native::NativeRecurringInterestError),
 }
 
 impl fmt::Display for Failure {
@@ -105,6 +111,7 @@ impl fmt::Display for Failure {
             Self::PasswordTerminal => f.write_str("password input must come from piped stdin"),
             Self::Output => f.write_str("offline command output failed"),
             Self::Content(error) => error.fmt(f),
+            Self::RecurringInterest(error) => error.fmt(f),
         }
     }
 }
@@ -208,6 +215,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| recurring_interests::recognizes(command))
+    {
+        let input = io::stdin();
+        return recurring_interests::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| discovery_intervals::recognizes(command))
