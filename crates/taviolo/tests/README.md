@@ -35,3 +35,9 @@ The copied-CLI case copies the actual built executable into a fresh temporary di
 `recurring_interest_commands.rs` exercises desired recurring-interest revisions through the actual binary: original retry after a later edit, exact cold historical inspection, current lookup, immutable source binding, current scoped grants and foreign-library refusal. Metadata stdin remains held open under the existing 20-second child deadline. Four native input units retain bounded strict documents and the full sparse discovery patch; two CLI units cover pre-configuration grammar/input boundaries and output rejection after acknowledged closure. These commands save or inspect desired intent without planning occurrences or admitting media.
 
 `discovery_profile_commands.rs` exercises immutable schema3 retry after later child/parent edits, cold exact explanations, legacy schema1/2 projection through explicit defaults, current bounds and the bootstrap ceiling. The existing 20-second child deadline includes concurrent bounded stdout/stderr drains on both OSes. Four native reader units retain strict documents/context/bounds and private diagnostics; two CLI units retain pre-input grammar/terminal refusal and lost-output recovery after acknowledged native close.
+
+`source_configuration_commands.rs` exercises all three declared source families
+through the actual CLI. It checks original revision/body retries after later
+heads, exact parser-limit history, input-free cold metadata, current scope and
+grant decisions, and absence of HTTP job admission. Its owned subprocesses drain
+bounded stdout/stderr concurrently and retain the 20-second child deadline.

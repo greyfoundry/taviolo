@@ -7,6 +7,7 @@ mod discovery_preferences;
 mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
+mod source_configurations;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
 };
@@ -53,6 +54,14 @@ pub use recurring_interests::{
     CandidateOrder, InitialBackfill, NativeRecurringInterestError, RecurringInterestDesiredInput,
     RecurringInterestNameInput, find_recurring_interest, inspect_recurring_interest,
     revise_recurring_interest,
+};
+pub use source_configurations::{
+    FeedSourceConfigurationDesiredInput, Opds2SourceConfigurationDesiredInput,
+    Opds12SourceConfigurationDesiredInput, inspect_feed_source_configuration,
+    inspect_feed_source_configuration_head, inspect_opds2_source_configuration,
+    inspect_opds2_source_configuration_head, inspect_opds12_source_configuration,
+    inspect_opds12_source_configuration_head, revise_feed_source_configuration,
+    revise_opds2_source_configuration, revise_opds12_source_configuration,
 };
 use std::{
     fmt,

@@ -33,3 +33,19 @@ error type and all other consumers retain their established behavior. These
 metadata operations plan no occurrence and start no source, timer or acquisition.
 
 Discovery-profile input and current explanation share the strict private discovery grammar with recurring interests. The desired reader retains the exact optional parent and sparse fields; explanation requires explicit defaults/bounds and takes its parallelism ceiling from the validated bootstrap. The facade delegates directly to the established acknowledged `local_profiles` root SDK rather than opening a second owner. It preserves original schema1/2/3 identities, retries and bounded lineage, and creates no source effect or execution authority.
+
+## Declared source configuration consumers
+
+`source_configurations` provides strict private desired inputs and acknowledged
+revision, exact metadata and current-head functions for feed, OPDS2 JSON and
+OPDS 1.2 XML configuration. Each input includes its document address and every
+family-specific parser ceiling. Existing typed constructors validate those
+ceilings; the native consumer supplies no defaults. Raw input, including trailing
+whitespace, is bounded to 8192 bytes. Debug and error output omit the address.
+
+All operations use the established `owned` lifecycle and scoped `StoreClient`.
+Metadata does not resolve the private body. A desired revision only declares
+future input; it starts no request, observation, schedule or media job. Original
+predecessor/body retries retain their original revision and limits after later
+edits, while `current` and `replayed` report their present SDK meanings. Owner
+shutdown is acknowledged before the CLI prints any copied observation.
