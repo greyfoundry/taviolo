@@ -328,3 +328,38 @@ private input for recovery after a failed output or uncertain acknowledgement;
 changing keys is not recovery. These commands open no source key, start no
 network reader or timer, plan no occurrence and admit no media. They do not
 change native persistence format 43 or the configuration schema.
+
+## Composite discovery profile commands
+
+`revise-discovery-profile --config operator.json --library 1 --expected-revision 0` reads one strict private JSON document from piped stdin, bounded to 8192 raw bytes including whitespace. Supply `key`, optional nonzero `parallelism`, an optional exact `parent` (`key` and `revision`), and a sparse `discovery` patch. For example:
+
+```json
+{"key":"creator-profile","parallelism":2,"discovery":{"cadence":{"interval_seconds":300,"catch_up":"latest"},"recurring_item_limit":4,"initial_backfill":{"kind":"disabled"},"order":"oldest_observed"}}
+```
+
+The patch uses the same native grammar as recurring interests. Omitted/null fields inherit; explicit disabled backfill is distinct. Parent keys and revisions retain their original same-library identity. The existing SDK appends schema3 to the same immutable profile chain; profile payload schema3, bootstrap schema1 and database format43 are separate axes. An identical expected target and complete desired body recover the original snapshot after later edits or lost output. Changed contents conflict. Saving desired preferences does not grant execution permission or clamp them to current conditions.
+
+`explain-discovery-profile --config operator.json --library 1 --revision 1` also reads a bounded private JSON document. It requires `key` and an explicit `context`:
+
+```json
+{
+  "key":"creator-profile",
+  "context":{
+    "default_parallelism":1,
+    "default_discovery":{
+      "cadence":{"interval_seconds":600,"catch_up":"all"},
+      "recurring_item_limit":8,
+      "initial_backfill":{"kind":"disabled"},
+      "order":"oldest_observed"
+    },
+    "group_discovery":{},
+    "subscription_discovery":{},
+    "operation_discovery":{},
+    "bounds":{"minimum_interval_seconds":30,"max_recurring_items":16,"max_backfill_admissions":4,"max_recent_selection":64}
+  }
+}
+```
+
+Optional `group_parallelism` and `operation_parallelism` are nonzero scalar replacements; optional discovery patches inherit when omitted. The bootstrap's current `max_parallelism` is the authoritative parallelism ceiling and cannot be supplied in the document. Discovery bounds are explicit current caller observations; zero upper ceilings are valid observations (disabled backfill remains representable with zero backfill ceilings). Unsupported effective preferences fail without clamping. Legacy schema1/2 profile revisions project their omitted discovery fields through these explicit defaults. A later parent revision does not rewrite a historical reference.
+
+Both commands require prepared, current, exclusively available trusted local state and acknowledge the existing SDK owner closure before copied output. They print policy observations, numeric revisions, origin kinds and depth without private profile names or paths. An explanation is a current observation, not a persisted job plan, permission, cursor, timer or reservation. It starts no source effects, and later execution still needs fresh bounds and authority.

@@ -9,6 +9,7 @@ mod discovery_cycle_sources;
 mod discovery_cycles;
 mod discovery_intervals;
 mod discovery_pages;
+mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 
@@ -64,6 +65,9 @@ const USAGE: &str = "usage:
   revise-interval-schedule reads a bounded key document from piped stdin only
   taviolo inspect-interval-schedule --config <path> --principal <id> --library <id> --schedule <id> --revision <n>
   taviolo plan-next-interval-cycle --config <path> --principal <id> --library <id> --schedule <id> --revision <n> --previous-tick <none-or-n> --observed-at <UTC-seconds>
+  taviolo revise-discovery-profile --config <path> --library <id> --expected-revision <n>
+  taviolo explain-discovery-profile --config <path> --library <id> --revision <n>
+  discovery-profile commands read bounded desired or current-context JSON from piped stdin only
   taviolo revise-behavior-profile --config <path> --library <id> --profile-key <key> --expected-revision <n> --parallelism <inherit-or-n> [--parent-profile <key> --parent-revision <n>]
   taviolo explain-behavior-profile --config <path> --library <id> --profile-key <key> --revision <n> [--parallelism <n>]
   taviolo set-local-password --config <path> --principal <id> --login-name <name> --expected-revision <n>
@@ -215,6 +219,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| discovery_profiles::recognizes(command))
+    {
+        let input = io::stdin();
+        return discovery_profiles::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| recurring_interests::recognizes(command))
