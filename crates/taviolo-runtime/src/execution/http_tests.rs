@@ -492,6 +492,7 @@ fn coordinator_unwind_child() {
     let content = LocalContent::open(&owner, nz(2), nz(1)).unwrap();
     let (output, _events) = HttpExecutionOutput::channel(nz(1)).unwrap();
     FAULT.with(|slot| slot.set(Some(Fault::Coordinator)));
+    publish_http_child_ready();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_with(
             &content,
@@ -527,6 +528,8 @@ fn coordinator_unwind_stops_and_joins_owned_work_before_root_closure() {
             let _ = self.0.wait();
         }
     }
+    let control = tempfile::tempdir().unwrap();
+    let ready = control.path().join("ready");
     let mut child = Child(
         std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -536,11 +539,13 @@ fn coordinator_unwind_stops_and_joins_owned_work_before_root_closure() {
                 "--nocapture",
             ])
             .env("TAVIOLO_HTTP_COORDINATOR_CHILD", "1")
+            .env("TAVIOLO_HTTP_CHILD_READY", &ready)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::inherit())
             .spawn()
             .unwrap(),
     );
+    wait_for_http_child_ready(&mut child.0, &ready);
     let status = child.0.wait_timeout(Duration::from_secs(12)).unwrap();
     assert!(
         status.is_some(),
@@ -563,6 +568,7 @@ fn closed_completion_child() {
     let mut config = limits(1).one_job(AcquisitionId::from_u64(1).unwrap());
     config.lease_seconds = nz(60);
     FAULT.with(|slot| slot.set(Some(Fault::ClosedCompletion)));
+    publish_http_child_ready();
     let report = run_with(
         &content,
         source(1),
@@ -592,6 +598,8 @@ fn completion_channel_close_cannot_wait_for_an_unrelated_renewal_deadline() {
             let _ = self.0.wait();
         }
     }
+    let control = tempfile::tempdir().unwrap();
+    let ready = control.path().join("ready");
     let mut child = Child(
         std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -600,15 +608,55 @@ fn completion_channel_close_cannot_wait_for_an_unrelated_renewal_deadline() {
                 "execution::http::tests::closed_completion_child",
             ])
             .env("TAVIOLO_COMPLETION_CLOSE_CHILD", "1")
+            .env("TAVIOLO_HTTP_CHILD_READY", &ready)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::inherit())
             .spawn()
             .unwrap(),
     );
+    wait_for_http_child_ready(&mut child.0, &ready);
     let status = child.0.wait_timeout(Duration::from_secs(8)).unwrap();
     assert!(
         status.is_some(),
         "closed completion channel lost its shutdown wakeup"
     );
     assert!(status.unwrap().success());
+}
+
+// Native fixture preparation grows with retained migration history. Bound it
+// separately so the existing shutdown deadlines measure the operation they test.
+fn publish_http_child_ready() {
+    let ready = std::path::PathBuf::from(std::env::var_os("TAVIOLO_HTTP_CHILD_READY").unwrap());
+    let preparing = ready.with_extension("preparing");
+    // Close the complete marker before publication; the parent never sees a partial write.
+    std::fs::write(&preparing, b"ready\n").unwrap();
+    std::fs::rename(preparing, ready).unwrap();
+}
+
+fn wait_for_http_child_ready(child: &mut std::process::Child, ready: &std::path::Path) {
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(20);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "owned HTTP child fixture readiness deadline"
+        );
+        match std::fs::read(ready) {
+            Ok(bytes) => {
+                assert_eq!(bytes, b"ready\n");
+                eprintln!(
+                    "owned HTTP child fixture ready after {:?}",
+                    started.elapsed()
+                );
+                return;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => panic!("owned HTTP child readiness marker: {error}"),
+        }
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "owned HTTP child exited before fixture readiness"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
