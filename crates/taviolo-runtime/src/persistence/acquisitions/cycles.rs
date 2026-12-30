@@ -921,4 +921,12 @@ pub(in crate::persistence) async fn opds_catalog_29_fixture_on_connection(
 }
 
 #[cfg(test)]
-pub(in crate::persistence) use opds12_runs::{opds12_review_fixture, opds12_run_37_fixture};
+pub(in crate::persistence) use opds12_runs::{
+    opds12_pending_item_fixture, opds12_review_fixture, opds12_run_37_fixture,
+};
+
+pub use opds12_runs::{
+    Opds12RunMode, PendingOpds12Claim, PendingOpds12ClaimDecision, PendingOpds12ClaimLimits,
+    PendingOpds12Drained, PendingOpds12Lease,
+};
+pub(crate) use opds12_runs::{PendingOpds12Command, PendingOpds12Reply};

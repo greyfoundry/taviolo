@@ -207,9 +207,9 @@ fn v21_cycle_policy_upgrade_preserves_native_profile_source_page_charge_catalogu
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
     assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
     assert_eq!(observe(), before);
     assert!(matches!(
         prepare_with(root.path(), prior),

@@ -511,7 +511,7 @@ fn v2_profile_operations_refuse_pending_history_until_explicit_preparation() {
             connection.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
     let existing =
         provision_local_scope(root.path(), &ProvisioningKey::parse("existing").unwrap()).unwrap();
     assert_eq!(existing.library, LibraryId(1));

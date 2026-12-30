@@ -1544,3 +1544,7 @@ mod opds12_run_queue_tests;
 #[cfg(test)]
 #[path = "store_opds12_review_tests.rs"]
 mod opds12_review_queue_tests;
+
+#[cfg(test)]
+#[path = "store_opds12_pending_tests.rs"]
+mod opds12_pending_queue_tests;

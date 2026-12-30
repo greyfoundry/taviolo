@@ -241,6 +241,9 @@ async fn apply_at(
             let record = planning::read(c, runtime, scope, id)
                 .await?
                 .ok_or(AcquisitionError::Opds12RunNotFound)?;
+            if record.mode != Opds12RunMode::Observe {
+                return Err(AcquisitionError::Opds12RunInterface);
+            }
             let deferred = match record.state {
                 JobState::Ready { not_before } if now < not_before => {
                     Some(Opds12RunDeferReason::NotDue)

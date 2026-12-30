@@ -97,7 +97,7 @@ mod contracts;
 #[path = "projection/supplied.rs"]
 mod supplied;
 
-fn observed(
+pub(super) fn observed(
     body: Vec<u8>,
 ) -> (
     Fixture,
@@ -123,10 +123,10 @@ fn observed(
     network.close();
     (f, run)
 }
-fn xml(entries: &str) -> Vec<u8> {
+pub(super) fn xml(entries: &str) -> Vec<u8> {
     format!(r#"<feed xmlns="http://www.w3.org/2005/Atom" xml:base="editions/"><link rel="next" href="next.xml"/>{entries}</feed>"#).into_bytes()
 }
-fn entry(id: &str, published: &str, links: &str) -> String {
+pub(super) fn entry(id: &str, published: &str, links: &str) -> String {
     format!("<entry><id>{id}</id><updated>2030-01-01T00:00:00Z</updated>{published}{links}</entry>")
 }
 
@@ -207,7 +207,7 @@ fn projection_fixture() -> Fixture {
     }
 }
 
-fn prepare_projection(
+pub(super) fn prepare_projection(
     uri: &str,
     on_failure: Opds12RunFailureDisposition,
 ) -> (

@@ -231,3 +231,58 @@ pub(in crate::persistence) fn opds12_review_fixture() -> (
     block_on(owner.shutdown()).unwrap();
     (root, scope, review)
 }
+
+/// One completed original reviewed XML entry, retained for later native admission tests.
+pub(in crate::persistence) fn opds12_pending_item_fixture() -> (
+    tempfile::TempDir,
+    ProvisionedScope,
+    RecurringOpds12RunInput,
+    Opds12RepresentationRef,
+) {
+    let (root, scope, review) = opds12_review_fixture();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    let (input, reference) = block_on(async {
+        let c = owner.client();
+        c.review_recurring_opds12_identity(scope.principal, scope.library, true, review)
+            .await
+            .unwrap();
+        let observed = c
+            .inspect_recurring_opds12_run_observation(
+                scope.principal,
+                scope.library,
+                true,
+                review.run,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let projection = c
+            .project_recurring_opds12_run(
+                scope.principal,
+                scope.library,
+                true,
+                review.run,
+                vec![DiscoveryEligibility::Eligible],
+            )
+            .await
+            .unwrap()
+            .record;
+        let input = RecurringOpds12RunInput {
+            schedule: observed.run.trigger.occurrence.reference,
+            previous: Some(IntervalSchedulePosition {
+                reference: observed.run.trigger.occurrence.reference,
+                tick: observed.run.trigger.occurrence.tick,
+            }),
+            observed_at: observed.run.trigger.occurrence.scheduled_for + 3600,
+            interest_revision: observed.run.policy.interest.revision,
+            configuration: observed.run.configuration.reference,
+            alias: observed.run.policy.binding.alias,
+            context: observed.run.policy.context,
+            adapter: observed.run.adapter,
+            max_attempts: observed.run.max_attempts,
+        };
+        owner.shutdown().await.unwrap();
+        (input, projection.items[0].representations[0])
+    });
+    (root, scope, input, reference)
+}

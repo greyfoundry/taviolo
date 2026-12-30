@@ -6,4 +6,5 @@ pub mod native;
 
 pub mod recurring;
 
+pub mod opds12_pending;
 pub mod opds_pending;
