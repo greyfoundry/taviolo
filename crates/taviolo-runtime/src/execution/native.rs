@@ -3,6 +3,8 @@ mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_intervals;
 mod discovery_pages;
+mod discovery_preferences;
+mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 use super::http::{
@@ -38,6 +40,10 @@ pub use discovery_intervals::{
 pub use discovery_pages::{
     DiscoveryPageObservationInput, inspect_discovery_page, inspect_discovery_page_head,
     record_discovery_page,
+};
+pub use discovery_profiles::{
+    DiscoveryProfileDesiredInput, DiscoveryProfileExplanationInput, explain_discovery_profile,
+    revise_discovery_profile,
 };
 pub use discovery_sources::{
     DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,

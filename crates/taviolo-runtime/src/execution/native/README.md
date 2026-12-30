@@ -31,3 +31,5 @@ native wrappers preserve the original typed SDK request error after successful
 closure, separately from startup/close failures. The existing copyable content
 error type and all other consumers retain their established behavior. These
 metadata operations plan no occurrence and start no source, timer or acquisition.
+
+Discovery-profile input and current explanation share the strict private discovery grammar with recurring interests. The desired reader retains the exact optional parent and sparse fields; explanation requires explicit defaults/bounds and takes its parallelism ceiling from the validated bootstrap. The facade delegates directly to the established acknowledged `local_profiles` root SDK rather than opening a second owner. It preserves original schema1/2/3 identities, retries and bounded lineage, and creates no source effect or execution authority.

@@ -1,5 +1,5 @@
 //! Desired recurring intent through the existing store owner; no source effect.
-use super::NativeContentError;
+use super::{NativeContentError, discovery_preferences::Patch};
 use crate::{
     configuration::BootstrapConfig,
     persistence::{
@@ -16,13 +16,9 @@ use crate::{
 use std::{
     fmt,
     io::Read,
-    num::{NonZeroI64, NonZeroU32, NonZeroU64},
+    num::{NonZeroI64, NonZeroU64},
 };
 pub use taviolo_core::policy::discovery::{CandidateOrder, InitialBackfill};
-use taviolo_core::{
-    policy::discovery::{DiscoveryCadence, DiscoveryPatch},
-    subscriptions::intervals::IntervalCatchUp,
-};
 
 /// Keeps the original SDK error separate from native startup/close failures.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,75 +108,6 @@ impl RecurringInterestDesiredInput {
         })
     }
 }
-#[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Patch {
-    cadence: Option<Cadence>,
-    recurring_item_limit: Option<NonZeroU32>,
-    initial_backfill: Option<Backfill>,
-    order: Option<Order>,
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Cadence {
-    interval_seconds: NonZeroU32,
-    catch_up: CatchUp,
-}
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum CatchUp {
-    All,
-    Latest,
-}
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Backfill {
-    Disabled {},
-    AllDiscovered {
-        admission_limit: NonZeroU32,
-    },
-    MostRecentObserved {
-        selection_limit: NonZeroU32,
-        admission_limit: NonZeroU32,
-    },
-}
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Order {
-    OldestObserved,
-    NewestObserved,
-}
-impl Patch {
-    fn into_sdk(self) -> DiscoveryPatch {
-        DiscoveryPatch {
-            cadence: self.cadence.map(|c| DiscoveryCadence {
-                interval_seconds: c.interval_seconds,
-                catch_up: match c.catch_up {
-                    CatchUp::All => IntervalCatchUp::All,
-                    CatchUp::Latest => IntervalCatchUp::Latest,
-                },
-            }),
-            recurring_item_limit: self.recurring_item_limit,
-            initial_backfill: self.initial_backfill.map(|b| match b {
-                Backfill::Disabled {} => InitialBackfill::Disabled,
-                Backfill::AllDiscovered { admission_limit } => {
-                    InitialBackfill::AllDiscovered { admission_limit }
-                }
-                Backfill::MostRecentObserved {
-                    selection_limit,
-                    admission_limit,
-                } => InitialBackfill::MostRecentObserved {
-                    selection_limit,
-                    admission_limit,
-                },
-            }),
-            order: self.order.map(|o| match o {
-                Order::OldestObserved => CandidateOrder::OldestObserved,
-                Order::NewestObserved => CandidateOrder::NewestObserved,
-            }),
-        }
-    }
-}
 fn request<T>(
     config: &BootstrapConfig,
     operation: impl FnOnce(
@@ -256,6 +183,11 @@ pub fn inspect_recurring_interest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::num::NonZeroU32;
+    use taviolo_core::{
+        policy::discovery::{DiscoveryCadence, DiscoveryPatch},
+        subscriptions::intervals::IntervalCatchUp,
+    };
     const MINIMAL: &str = r#"{"key":"private-interest","source":1,"profile":{"key":"private-profile","revision":1},"enabled":false}"#;
     #[test]
     fn desired_input_keeps_the_exact_profile_and_sparse_inheritance_without_echoing_names() {
