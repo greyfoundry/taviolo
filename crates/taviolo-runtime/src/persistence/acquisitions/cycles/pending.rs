@@ -21,7 +21,8 @@ pub(in crate::persistence) use opds::{
 pub(in crate::persistence) use opds::{opds_collection_fixture, opds_review_fixture};
 pub use opds12::{
     Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
-    Opds12PublicationStatus, Opds12RepresentationRef, ResolvedOpds12Representation,
+    Opds12PublicationStatus, Opds12RepresentationRef, RecurringOpds12HttpItem,
+    RecurringOpds12ItemAdmission, ResolvedOpds12Representation,
 };
 mod pages;
 #[cfg(test)]
@@ -559,6 +560,7 @@ pub(super) async fn apply(
 pub(super) enum CanonicalSource {
     Material(SourceRepresentationRef),
     Opds2(Opds2RepresentationRef),
+    Opds12(Opds12RepresentationRef),
 }
 #[derive(Clone, Copy)]
 pub(super) struct CanonicalChargeInput {
@@ -575,7 +577,7 @@ pub(super) async fn insert_charge(
     ordinal: NonZeroU32,
     job: AcquisitionId,
 ) -> Result<(), AcquisitionError> {
-    opds12::require_charge_interface(c, input, cycle).await?;
+    opds12::insert_charge(c, input, cycle, job).await?;
     opds::insert_charge(c, input, cycle, job).await?;
     material::insert_charge(c, input, cycle, job).await?;
     admission::insert(c, input, cycle, ordinal, job).await

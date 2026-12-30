@@ -6,7 +6,8 @@
 
 pub use cycles::{
     Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
-    Opds12PublicationStatus, Opds12RepresentationRef, ResolvedOpds12Representation,
+    Opds12PublicationStatus, Opds12RepresentationRef, RecurringOpds12HttpItem,
+    RecurringOpds12ItemAdmission, ResolvedOpds12Representation,
 };
 
 mod attempts;

@@ -45,7 +45,7 @@ pub(super) async fn read_charge(
         ordinal,
         job,
     };
-    if !material::check_charge(c, charge).await? {
+    if !opds12::check_charge(c, charge).await? && !material::check_charge(c, charge).await? {
         opds::check_charge(c, charge).await?;
     }
     Ok(Some(charge))

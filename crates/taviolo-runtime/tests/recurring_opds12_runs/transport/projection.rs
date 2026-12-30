@@ -269,3 +269,15 @@ fn prepare_projection(
 
 #[path = "projection/metadata.rs"]
 mod metadata;
+
+#[path = "projection/admission.rs"]
+mod admission;
+
+#[path = "projection/admission_native.rs"]
+mod admission_native;
+
+#[path = "projection/admission_metadata.rs"]
+mod admission_metadata;
+
+#[path = "projection/admission_transfer.rs"]
+mod admission_transfer;

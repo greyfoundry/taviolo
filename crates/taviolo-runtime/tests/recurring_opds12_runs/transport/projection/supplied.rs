@@ -4,7 +4,7 @@ use taviolo_runtime::persistence::acquisitions::{
     DiscoveryCycleKey, Opds12DocumentInput, Opds12ProjectionInput, Opds12PublicationStatus,
     RecurringCyclePolicyInput, RecurringCyclePurpose,
 };
-fn prepare_supplied(bytes: Vec<u8>) -> (Fixture, Opds12ProjectionInput) {
+pub(super) fn prepare_supplied(bytes: Vec<u8>) -> (Fixture, Opds12ProjectionInput) {
     let f = projection_fixture();
     let input = block_on(async {
         let c = f.owner.client();
