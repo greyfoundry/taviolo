@@ -7,6 +7,8 @@ pub use pending::{
     PendingFeedLease,
 };
 pub(crate) use pending::{PendingFeedCommand, PendingFeedReply};
+mod ready;
+pub use ready::{FeedRunReadyCursor, FeedRunReadyPage, FeedRunReadyQuery};
 mod cooldown;
 pub(super) use cooldown::gate as source_specific_cooldown;
 mod host_cooldown;
@@ -140,6 +142,10 @@ pub struct RecurringFeedRunPlanned {
     pub replayed: bool,
 }
 pub(in crate::persistence) enum FeedRunOperation {
+    Ready {
+        scope: Scope,
+        query: FeedRunReadyQuery,
+    },
     Bind {
         scope: Scope,
         interest: RecurringInterestId,
@@ -261,6 +267,7 @@ pub(in crate::persistence) enum FeedRunOperation {
 impl FeedRunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
         match self {
+            Self::Ready { scope, .. } => *scope,
             Self::Bind { scope, .. }
             | Self::Binding { scope, .. }
             | Self::Plan { scope, .. }
@@ -307,6 +314,7 @@ impl FeedRunOperation {
     }
 }
 pub(in crate::persistence) enum FeedRunOutcome {
+    Ready(FeedRunReadyPage),
     Bound(RecurringFeedScheduleBound),
     Binding(Option<RecurringFeedScheduleBinding>),
     Planned(Option<Box<RecurringFeedRunPlanned>>),
@@ -501,6 +509,9 @@ pub(in crate::persistence) async fn apply(
     op: FeedRunOperation,
 ) -> Result<FeedRunOutcome, AcquisitionError> {
     match op {
+        FeedRunOperation::Ready { scope, query } => ready::read(c, runtime, scope, query)
+            .await
+            .map(FeedRunOutcome::Ready),
         FeedRunOperation::Bind {
             scope,
             interest,

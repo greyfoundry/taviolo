@@ -1,5 +1,8 @@
 //! Scoped logical-item charges through the existing acquisition transaction.
 
+pub use feed_runs::{FeedRunReadyCursor, FeedRunReadyPage, FeedRunReadyQuery};
+pub use opds_runs::{Opds2RunReadyCursor, Opds2RunReadyPage, Opds2RunReadyQuery};
+pub use opds12_runs::{Opds12RunReadyCursor, Opds12RunReadyPage, Opds12RunReadyQuery};
 mod feed_runs;
 mod opds12_runs;
 mod opds_runs;

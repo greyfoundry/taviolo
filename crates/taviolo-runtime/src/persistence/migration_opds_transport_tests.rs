@@ -108,7 +108,7 @@ fn genuine31_original_opds_plan_claim_catalog_projection_charge_ledger_and_files
         });
     }
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 43);
         assert_eq!(
             observe_prefix(root.path(), Some(&columns), 31).1,
             before,

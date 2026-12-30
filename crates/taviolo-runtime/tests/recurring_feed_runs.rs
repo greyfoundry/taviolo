@@ -899,3 +899,6 @@ fn generic_page_writes_and_manual_close_refuse_a_run_owned_cycle_before_private_
         owner.shutdown().await.unwrap();
     });
 }
+
+#[path = "recurring_feed_runs/ready.rs"]
+mod ready;

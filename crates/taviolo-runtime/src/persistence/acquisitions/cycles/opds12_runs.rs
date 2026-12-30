@@ -1,4 +1,6 @@
 //! Typed OPDS1.2 configured ownership through the existing acquisition owner.
+mod ready;
+pub use ready::{Opds12RunReadyCursor, Opds12RunReadyPage, Opds12RunReadyQuery};
 mod cooldown;
 mod execution;
 mod host_cooldown;
@@ -38,6 +40,10 @@ pub use model::{
 use std::num::NonZeroU64;
 use taviolo_core::jobs::JobState;
 pub(in crate::persistence) enum Opds12RunOperation {
+    Ready {
+        scope: Scope,
+        query: Opds12RunReadyQuery,
+    },
     PlanPending {
         scope: Scope,
         input: Box<RecurringOpds12RunInput>,
@@ -158,6 +164,7 @@ pub(in crate::persistence) enum Opds12RunOperation {
 impl Opds12RunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
         match self {
+            Self::Ready { scope, .. } => *scope,
             Self::Feedback(proof) => {
                 let input = proof.input();
                 Scope {
@@ -210,6 +217,7 @@ impl Opds12RunOperation {
     }
 }
 pub(in crate::persistence) enum Opds12RunOutcome {
+    Ready(Opds12RunReadyPage),
     Pending(PendingOpds12Reply),
     PendingClaimed(PendingOpds12ClaimDecision),
     PendingResult(Option<Box<PendingOpds12Drained>>),
@@ -356,6 +364,9 @@ pub(in crate::persistence) async fn apply(
     op: Opds12RunOperation,
 ) -> Result<Opds12RunOutcome, AcquisitionError> {
     match op {
+        Opds12RunOperation::Ready { scope, query } => ready::read(c, runtime, scope, query)
+            .await
+            .map(Opds12RunOutcome::Ready),
         Opds12RunOperation::PlanPending { scope, input } => {
             planning::plan_mode(c, runtime, scope, *input, Opds12RunMode::PendingDrain)
                 .await

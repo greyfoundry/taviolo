@@ -5,3 +5,5 @@ The parent and `planning.rs` verify original anchored plans, catch-up omissions,
 `leases.rs` and `lease_contracts.rs` verify cancellation, bounded prior-owner recovery, exact original reconciliation, fresh eight-field XML ceilings and retained generation/capacity. `mixed.rs` and `json_capacity.rs` check mutual feed/XML and JSON/XML capacity and exclusive interest/schedule bindings in both directions.
 
 `native.rs` checks ignored/refused plan/claim/retirement stages, complete original row/sequence/position snapshots, genuine deferred commit failures and the ownership-stage guards against invented source success or capture. `recovery.rs` invokes its owned ignored child under the unchanged20-second readiness deadline, then kills and reaps it before cold recovery. No HTTP effect, private production state or credential is used.
+
+`ready.rs` owns live due-run ordering, mode separation, finite pages and cursor ties, invalid prequeue windows, current scoped grants, foreign-source isolation, cancelled/future exclusions, disabled intent and cold keyless metadata contracts.
