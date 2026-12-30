@@ -49,3 +49,15 @@ future input; it starts no request, observation, schedule or media job. Original
 predecessor/body retries retain their original revision and limits after later
 edits, while `current` and `replayed` report their present SDK meanings. Owner
 shutdown is acknowledged before the CLI prints any copied observation.
+
+## Explicit source occurrence adoption
+
+`SourceRunPlanInput` reads one bounded complete recipe, with required original
+schedule/predecessor/configuration/alias choices, interest revision, attempt
+ceiling and current caller preferences. It shares the established discovery
+policy/patch grammar and derives the operator ceiling from `BootstrapConfig`.
+The nine typed schedule bind/inspect and plan functions use the existing `owned`
+lifecycle and per-family SDK. `SourceRunMode` selects observe or pending-drain;
+this immutable adoption kind is separate from fetching or executing anything.
+Original retries require the original complete context, while current grants
+remain mandatory. No new schema, queue, registry, listener or backend is added.

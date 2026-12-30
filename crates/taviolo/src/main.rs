@@ -13,6 +13,7 @@ mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
+mod source_plans;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -66,6 +67,16 @@ const USAGE: &str = "usage:
   revise-interval-schedule reads a bounded key document from piped stdin only
   taviolo inspect-interval-schedule --config <path> --principal <id> --library <id> --schedule <id> --revision <n>
   taviolo plan-next-interval-cycle --config <path> --principal <id> --library <id> --schedule <id> --revision <n> --previous-tick <none-or-n> --observed-at <UTC-seconds>
+  taviolo bind-feed-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-feed-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-feed-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  taviolo bind-opds2-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-opds2-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-opds2-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  taviolo bind-opds12-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-opds12-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-opds12-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  source-run planning reads one bounded complete JSON recipe; binding commands read no stdin
   taviolo revise-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
   taviolo inspect-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
   taviolo inspect-feed-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
@@ -230,6 +241,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| source_plans::recognizes(command))
+    {
+        let input = io::stdin();
+        return source_plans::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| source_configurations::recognizes(command))

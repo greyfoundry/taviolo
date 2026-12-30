@@ -41,3 +41,16 @@ through the actual CLI. It checks original revision/body retries after later
 heads, exact parser-limit history, input-free cold metadata, current scope and
 grant decisions, and absence of HTTP job admission. Its owned subprocesses drain
 bounded stdout/stderr concurrently and retain the 20-second child deadline.
+
+## Explicit source planning contracts
+
+`source_plan_commands.rs` covers both observe and pending-drain for feed, OPDS2
+and OPDS1.2 through the actual CLI. Owned synthetic fixtures verify exact binding,
+no-due/no-progress, original occurrence recovery after configuration/alias edits
+and later plans, mode conflicts, current grants and scope, and zero media jobs,
+attempts or completed observations. Scalar binding/inspection leave stdin open.
+The shared test-only fixture lives in `support/source_plan_fixture.rs`.
+CLI units prove closure before rejected binding/plan output and exact retry in
+both modes. Native readers cover full references/context, bootstrap ceilings,
+explicit first/after and none/exact choices, strict private diagnostics and the
+8192-raw-byte bound. No test creates a source HTTP owner or contacts a provider.
