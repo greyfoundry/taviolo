@@ -296,3 +296,6 @@ mod collections;
 
 #[path = "transport/reviews.rs"]
 mod reviews;
+
+#[path = "transport/original_observation_host.rs"]
+mod original_observation_host;

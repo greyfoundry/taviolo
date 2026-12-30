@@ -147,6 +147,75 @@ impl SourceObservationContext<'_> {
         Ok(Some(PlannedObservation { plan, outcome }))
     }
 
+    /// Observes only an already planned original handle; never replans or scans a page.
+    /// Missing handles return `None`. Completed originals replay their retained receipt
+    /// without a claim, source request or admission charge. Current grants still apply.
+    /// # Errors
+    /// Refuses stopped/async contexts, pending-drain mode and invalid retry time.
+    /// Metadata or acknowledgement errors halt admission for exact reconciliation.
+    /// Attempt failures remain typed events and leave this instance stopped.
+    pub fn observe_original_feed<F>(
+        &mut self,
+        run: RecurringFeedRunId,
+        limits: FeedRunClaimLimits,
+        on_failure: FeedRunFailureDisposition,
+        mut eligibility: F,
+    ) -> Result<Option<OriginalFeedObservation>, SourceObservationError>
+    where
+        F: FnMut(&FeedEntry) -> DiscoveryEligibility,
+    {
+        self.ensure_ready()?;
+        if matches!(on_failure, FeedRunFailureDisposition::RetryAt { not_before } if not_before < 0)
+        {
+            return Err(SourceObservationError::InvalidFailureDisposition);
+        }
+        self.halted = true;
+        let record = match self
+            .runtime
+            .block_on(self.client.inspect_recurring_feed_run(
+                self.principal,
+                self.library,
+                self.operator_permits,
+                run,
+            )) {
+            Ok(Some(record)) => record,
+            Ok(None) => {
+                self.halted = false;
+                return Ok(None);
+            }
+            Err(error) => return Err(SourceObservationError::Request(error)),
+        };
+        if record.mode != FeedRunMode::Observe {
+            self.halted = false;
+            return Err(SourceObservationError::InvalidMode);
+        }
+        if record.state == JobState::Completed {
+            return match self
+                .runtime
+                .block_on(self.client.inspect_recurring_feed_run_observation(
+                    self.principal,
+                    self.library,
+                    self.operator_permits,
+                    run,
+                )) {
+                Ok(Some(observation)) => {
+                    self.halted = false;
+                    Ok(Some(PlannedObservationOutcome::Replayed(observation)))
+                }
+                Ok(None) => Err(SourceObservationError::Request(RequestError::Operation(
+                    AcquisitionError::Integrity,
+                ))),
+                Err(error) => Err(SourceObservationError::Request(error)),
+            };
+        }
+        if !self.source_available() {
+            return Err(SourceObservationError::SourceUnavailable);
+        }
+        Ok(Some(PlannedObservationOutcome::Attempted(
+            self.observe_feed_run(run, limits, on_failure, &mut eligibility),
+        )))
+    }
+
     fn observe_feed_run<F>(
         &mut self,
         run: RecurringFeedRunId,
