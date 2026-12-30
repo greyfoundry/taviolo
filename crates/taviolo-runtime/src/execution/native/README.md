@@ -22,3 +22,12 @@ operator consumers add no alias policy, implicit registration or effect routing.
 `discovery_pages.rs` composes the existing record/history/head SDK and carries exact noncredential observations in a typed private DTO. Its strict 65536-byte/256-unique-item parser uses the private parameterized document loader; source/alias callers keep their 8192-byte adapter and extra-byte sentinel. Metadata operations read no stdin. Current original admission joins remain distinct from immutable eligibility observations; output contains only safe local metadata after close. No page/item keys, provider tokens, source addresses, new queue or effect authority are added.
 
 `discovery_intervals.rs` consumes exact anchored policy revision/inspection and one due occurrence/cycle through the existing interval SDK. Its private key DTO uses the strict 8192-byte reader; metadata/planning consume no stdin. Callers supply explicit policy and the exact same-reference predecessor/cutoff, without a current-head/clock substitution. Current grants and original receipt recovery remain SDK rules. These consumers add no timer, independent planner, source/job/key/network effect or profile execution authority.
+
+`recurring_interests.rs` carries exact private interest keys and complete desired
+revision input through the same acknowledged owner lifecycle. Profile selection
+requires its explicit existing key and immutable revision; omitted discovery
+fields inherit, while disabled backfill is a distinct explicit preference. The
+native wrappers preserve the original typed SDK request error after successful
+closure, separately from startup/close failures. The existing copyable content
+error type and all other consumers retain their established behavior. These
+metadata operations plan no occurrence and start no source, timer or acquisition.

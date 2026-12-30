@@ -4,6 +4,7 @@ mod discovery_cycle_sources;
 mod discovery_intervals;
 mod discovery_pages;
 mod discovery_sources;
+mod recurring_interests;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
 };
@@ -41,6 +42,11 @@ pub use discovery_pages::{
 pub use discovery_sources::{
     DiscoverySourceIdentityInput, find_discovery_source, inspect_discovery_source,
     register_discovery_source,
+};
+pub use recurring_interests::{
+    CandidateOrder, InitialBackfill, NativeRecurringInterestError, RecurringInterestDesiredInput,
+    RecurringInterestNameInput, find_recurring_interest, inspect_recurring_interest,
+    revise_recurring_interest,
 };
 use std::{
     fmt,

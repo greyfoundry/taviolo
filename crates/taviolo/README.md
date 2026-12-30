@@ -261,3 +261,70 @@ Database format19 prepares composite discovery-profile storage; no composite com
 Composite desired preferences can now be administered through the native `revise_discovery_profile`/`explain_discovery_profile` SDK and StoreClient. The CLI above continues to expose scalar/sparse operations and explicitly refuses composite selections or fresh edits; a composite command is not available yet. See the [native profile contract](../taviolo-runtime/src/persistence/local_profiles/README.md#composite-discovery-preferences) for exact-history/current-bound semantics. This adds no running service or automatic discovery.
 
 Recurring canonical page/pending/admission integration is available through the trusted native StoreClient and requires explicitly prepared database23. It does not add commands in this CLI. Existing manual page and cycle-admission commands retain their manual-cycle contract and return the explicit interface error for interest-bound cycles; they do not silently append a partial journal. Exact new metadata inspection and page replay do not need the source key, while complete HTTP-intent replay retains established key verification. Provider continuation, trigger policy and owned recurring dispatch remain integration work.
+
+## Recurring-interest desired commands
+
+These trusted local commands save desired recurring intent using the existing
+scoped SDK. First register the source and an exact profile revision with the
+existing commands. Legacy profile revisions retain their existing discovery
+projection; no deployment policy defaults are introduced by these consumers.
+
+```sh
+taviolo revise-recurring-interest --config operator.json --principal 1 --library 1 --expected-revision 0 < interest.json
+taviolo find-recurring-interest --config operator.json --principal 1 --library 1 < interest-name.json
+taviolo inspect-recurring-interest --config operator.json --principal 1 --library 1 --interest 1 --revision 1
+```
+
+`interest.json` is one private UTF-8 JSON document, bounded to 8192 raw bytes
+including whitespace. Keys remain exact and case-sensitive. The profile key and
+positive revision are required references to existing own-library history.
+
+```json
+{
+  "key": "owned-creator",
+  "source": 1,
+  "profile": { "key": "normal", "revision": 1 },
+  "enabled": true,
+  "discovery": {
+    "cadence": { "interval_seconds": 60, "catch_up": "all" },
+    "recurring_item_limit": 4,
+    "initial_backfill": {
+      "kind": "most_recent_observed",
+      "selection_limit": 8,
+      "admission_limit": 3
+    },
+    "order": "oldest_observed"
+  }
+}
+```
+
+The exact source handle must already belong to the current scope. An existing
+interest keeps its original source; an edit does not retarget old work. Each revision
+replaces the complete desired interest payload: omitted discovery fields inherit
+from profile resolution and do not copy the preceding interest's overrides.
+`discovery` may be omitted or empty for an entirely inherited patch. Cadence
+uses `all` or `latest`; order uses `oldest_observed` or `newest_observed`.
+Backfill is one atomic choice: `disabled`, `all_discovered` with a positive
+`admission_limit`, or `most_recent_observed` with positive `selection_limit` and
+`admission_limit`. These are durable observation preferences, not a claim of
+provider completeness, current permission or a physical quota.
+
+`interest-name.json` contains only `{"key":"owned-creator"}`. Lookup reports the
+current desired revision observed now, or `found false` without creating a
+record. Inspection consumes no stdin and reports exactly the requested immutable
+revision; it does not infer whether that revision is still the head. Unknown,
+duplicate, incomplete and invalid fields fail without echoing private input.
+
+Expected revision `0` creates revision 1. Later edits supply the observed head.
+An identical target and payload retry returns its original desired revision even
+after later edits; changed payloads conflict. All reads and original retries
+still require current scoped grants. Disabling intent does not cancel old work,
+refund existing charges or rearm previously admitted items.
+
+Output follows acknowledged exclusive store closure and includes safe local
+handles, profile revision, desired fields, original recording time and replay
+status. Private interest/profile keys are omitted. Keep the exact original
+private input for recovery after a failed output or uncertain acknowledgement;
+changing keys is not recovery. These commands open no source key, start no
+network reader or timer, plan no occurrence and admit no media. They do not
+change native persistence format 43 or the configuration schema.
