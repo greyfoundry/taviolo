@@ -5,6 +5,8 @@ mod cooldown;
 mod native;
 #[path = "transport/observation_host.rs"]
 mod observation_host;
+#[path = "transport/planned_observation_host.rs"]
+mod planned_observation_host;
 #[path = "transport/platform.rs"]
 mod platform;
 #[path = "transport/process.rs"]

@@ -2,10 +2,12 @@ use super::*;
 use crate::{
     persistence::acquisitions::{
         Opds2RunClaimDecision, Opds2RunClaimLimits, Opds2RunFailureDisposition, Opds2RunMode,
-        Opds2RunReadyQuery,
+        Opds2RunReadyQuery, RecurringOpds2RunInput,
     },
     sources::http::Opds2RunExecutionInput,
 };
+
+use taviolo_core::jobs::JobState;
 
 impl SourceObservationContext<'_> {
     /// Processes at most the supplied source's one finite live observe page.
@@ -55,46 +57,11 @@ impl SourceObservationContext<'_> {
                 break;
             }
             let run = record.id;
-            // Keep admission stopped during a possibly committing call or unwind.
-            self.halted = true;
-            let event = match self.runtime.block_on(self.client.claim_recurring_opds2_run(
-                self.principal,
-                self.library,
-                self.operator_permits,
-                run,
-                limits,
-            )) {
-                Ok(Opds2RunClaimDecision::Deferred(reason)) => {
-                    self.halted = false;
-                    ObservationEvent::Deferred { run, reason }
-                }
-                Ok(Opds2RunClaimDecision::Claimed(claim)) => {
-                    let lease = claim.lease;
-                    drop(claim);
-                    match self.source.observe_opds2_run(
-                        self.owner,
-                        Opds2RunExecutionInput {
-                            principal: self.principal,
-                            library: self.library,
-                            lease,
-                            limits,
-                            on_failure,
-                        },
-                    ) {
-                        Ok(observation) => {
-                            self.halted = false;
-                            ObservationEvent::Observed { run, observation }
-                        }
-                        Err(error) => {
-                            report.halted = Some(ObservationHalt::ExecutionFailed);
-                            ObservationEvent::ExecutionFailed { run, error }
-                        }
-                    }
-                }
-                Err(error) => {
-                    report.halted = Some(ObservationHalt::ClaimFailed);
-                    ObservationEvent::ClaimFailed { run, error }
-                }
+            let event = self.observe_opds2_run(run, limits, on_failure);
+            report.halted = match &event {
+                ObservationEvent::ClaimFailed { .. } => Some(ObservationHalt::ClaimFailed),
+                ObservationEvent::ExecutionFailed { .. } => Some(ObservationHalt::ExecutionFailed),
+                _ => None,
             };
             report.events.push(event);
             if self.halted {
@@ -103,5 +70,111 @@ impl SourceObservationContext<'_> {
             }
         }
         Ok(report)
+    }
+
+    /// Plans one explicit anchored occurrence and observes only that original run.
+    /// `None` means no due plan. Acknowledged plans remain available with any later
+    /// outcome error; complete originals return their native receipt without HTTP.
+    /// Document custody implies no media eligibility or admission. Cycle counts
+    /// retain their current canonical SDK meaning across later admissions.
+    /// # Errors
+    /// Refuses invalid/stopped contexts or retry time before planning. A failed
+    /// planning acknowledgement stops admission and requires exact reconciliation.
+    pub fn plan_and_observe_opds2(
+        &mut self,
+        input: RecurringOpds2RunInput,
+        limits: Opds2RunClaimLimits,
+        on_failure: Opds2RunFailureDisposition,
+    ) -> Result<Option<PlannedOpds2Observation>, SourceObservationError> {
+        self.ensure_ready()?;
+        if matches!(on_failure, Opds2RunFailureDisposition::RetryAt { not_before } if not_before < 0)
+        {
+            return Err(SourceObservationError::InvalidFailureDisposition);
+        }
+        self.halted = true;
+        let plan = match self
+            .runtime
+            .block_on(self.client.plan_next_recurring_opds2_run(
+                self.principal,
+                self.library,
+                self.operator_permits,
+                input,
+            )) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => {
+                self.halted = false;
+                return Ok(None);
+            }
+            Err(error) => return Err(SourceObservationError::Request(error)),
+        };
+        let outcome = if plan.record.state == JobState::Completed {
+            match self
+                .runtime
+                .block_on(self.client.inspect_recurring_opds2_run_observation(
+                    self.principal,
+                    self.library,
+                    self.operator_permits,
+                    plan.record.id,
+                )) {
+                Ok(Some(observation)) => {
+                    self.halted = false;
+                    Ok(PlannedObservationOutcome::Replayed(observation))
+                }
+                Ok(None) => Err(SourceObservationError::Request(RequestError::Operation(
+                    AcquisitionError::Integrity,
+                ))),
+                Err(error) => Err(SourceObservationError::Request(error)),
+            }
+        } else if !self.source_available() {
+            Err(SourceObservationError::SourceUnavailable)
+        } else {
+            Ok(PlannedObservationOutcome::Attempted(
+                self.observe_opds2_run(plan.record.id, limits, on_failure),
+            ))
+        };
+        Ok(Some(PlannedObservation { plan, outcome }))
+    }
+
+    fn observe_opds2_run(
+        &mut self,
+        run: RecurringOpds2RunId,
+        limits: Opds2RunClaimLimits,
+        on_failure: Opds2RunFailureDisposition,
+    ) -> Opds2ObservationEvent {
+        // Keep admission stopped through any possibly committing call or unwind.
+        self.halted = true;
+        match self.runtime.block_on(self.client.claim_recurring_opds2_run(
+            self.principal,
+            self.library,
+            self.operator_permits,
+            run,
+            limits,
+        )) {
+            Ok(Opds2RunClaimDecision::Deferred(reason)) => {
+                self.halted = false;
+                ObservationEvent::Deferred { run, reason }
+            }
+            Ok(Opds2RunClaimDecision::Claimed(claim)) => {
+                let lease = claim.lease;
+                drop(claim);
+                match self.source.observe_opds2_run(
+                    self.owner,
+                    Opds2RunExecutionInput {
+                        principal: self.principal,
+                        library: self.library,
+                        lease,
+                        limits,
+                        on_failure,
+                    },
+                ) {
+                    Ok(observation) => {
+                        self.halted = false;
+                        ObservationEvent::Observed { run, observation }
+                    }
+                    Err(error) => ObservationEvent::ExecutionFailed { run, error },
+                }
+            }
+            Err(error) => ObservationEvent::ClaimFailed { run, error },
+        }
     }
 }

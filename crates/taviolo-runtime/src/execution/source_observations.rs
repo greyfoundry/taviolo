@@ -1,4 +1,4 @@
-//! Finite trusted-native composition of existing due pages, claims and joined reads.
+//! Finite native composition of explicit plans, due pages, claims and joined reads.
 //! The caller retains its runtime and both owners; no scheduler or worker is created.
 mod feed;
 mod opds12;
@@ -9,8 +9,9 @@ use crate::{
         acquisitions::{
             AcquisitionError, FeedRunDeferReason, FeedRunObserved, FeedRunReadyCursor,
             Opds2RunDeferReason, Opds2RunObserved, Opds2RunReadyCursor, Opds12RunDeferReason,
-            Opds12RunObserved, Opds12RunReadyCursor, RecurringFeedRunId, RecurringOpds2RunId,
-            RecurringOpds12RunId,
+            Opds12RunObserved, Opds12RunReadyCursor, RecurringFeedRunId, RecurringFeedRunPlanned,
+            RecurringOpds2RunId, RecurringOpds2RunPlanned, RecurringOpds12RunId,
+            RecurringOpds12RunPlanned,
         },
         store::{RequestError, StoreClient, StoreOwner},
     },
@@ -82,7 +83,30 @@ pub type Opds12ObservationEvent = ObservationEvent<
 >;
 pub type Opds12ObservationPage = ObservationPage<Opds12RunReadyCursor, Opds12ObservationEvent>;
 
-/// Fixed startup/pre-admission errors. Effects already attempted remain page events.
+/// Distinguishes a new exact-run attempt from recovery of an already complete receipt.
+#[derive(Debug)]
+pub enum PlannedObservationOutcome<E, O> {
+    Attempted(E),
+    Replayed(O),
+}
+
+/// Retains an acknowledged original plan even when the later observation cannot proceed.
+/// Planning and HTTP observation are separate existing effects, never one atomic transaction.
+#[derive(Debug)]
+pub struct PlannedObservation<P, E, O> {
+    pub plan: P,
+    pub outcome: Result<PlannedObservationOutcome<E, O>, SourceObservationError>,
+}
+
+pub type PlannedFeedObservation =
+    PlannedObservation<RecurringFeedRunPlanned, FeedObservationEvent, FeedRunObserved>;
+pub type PlannedOpds2Observation =
+    PlannedObservation<RecurringOpds2RunPlanned, Opds2ObservationEvent, Opds2RunObserved>;
+pub type PlannedOpds12Observation =
+    PlannedObservation<RecurringOpds12RunPlanned, Opds12ObservationEvent, Opds12RunObserved>;
+
+/// Fixed startup/pre-admission errors. Acknowledged plans and attempted effects remain
+/// in their typed results; a missing acknowledgement still requires reconciliation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceObservationError {
     InvalidContext,
@@ -112,7 +136,7 @@ impl std::error::Error for SourceObservationError {}
 
 /// Reuses the caller's one runtime, acquisition owner and joined HTTP worker.
 /// Methods are synchronous and exclusive. Feed eligibility stays explicit caller
-/// policy; this context does not plan occurrences or admit media jobs.
+/// policy. Explicit anchored planning uses existing SDK rules; no method admits media.
 ///
 /// Failed claims/reads and unwind stop this instance conservatively. Stopping it
 /// is not cancellation, a positive stop receipt or permission to release capacity.
