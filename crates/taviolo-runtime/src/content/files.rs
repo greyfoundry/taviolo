@@ -1436,7 +1436,10 @@ mod tests {
                     .spawn()
                     .unwrap(),
             );
-            let deadline = Instant::now() + Duration::from_secs(30);
+            // Native checkpoint setup exceeded 30s on Windows CI while the child remained alive.
+            // This bounds fixture preparation; kill acknowledgement and recovery checks stay fixed.
+            let checkpoint_seconds = if cfg!(windows) { 60 } else { 30 };
+            let deadline = Instant::now() + Duration::from_secs(checkpoint_seconds);
             while !root.path().join("checkpoint").exists() {
                 assert!(
                     Instant::now() < deadline,
