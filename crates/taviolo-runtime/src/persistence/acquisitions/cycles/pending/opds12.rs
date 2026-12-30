@@ -2,10 +2,15 @@
 mod admission;
 mod mapping;
 mod pages;
+mod reviews;
 use super::*;
 use crate::{
     adapters::sources::opds::{Opds12EntryKind, Opds12LengthState, OpdsLinkKind},
     persistence::acquisitions::{Opds12DocumentRecord, Opds12DocumentRef, SourceUri},
+};
+pub use reviews::{
+    Opds12IdentityReviewInput, Opds12IdentityReviewRecord, Opds12IdentityReviewSaved,
+    Opds12OriginalIdentityKind, Opds12ProjectedIdentityResolution,
 };
 use std::{fmt, num::NonZeroU8};
 
@@ -32,6 +37,7 @@ pub enum Opds12PublicationStatus {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opds12ProjectedItem {
+    pub identity_resolution: Opds12ProjectedIdentityResolution,
     pub observation: RecurringObservationRef,
     pub kind: Opds12EntryKind,
     pub publication: Opds12PublicationStatus,
@@ -76,6 +82,10 @@ pub struct RecurringOpds12ItemAdmission {
     pub representation: Opds12RepresentationRef,
 }
 pub(in crate::persistence) enum Opds12Operation {
+    Review {
+        scope: Scope,
+        input: Opds12IdentityReviewInput,
+    },
     Admit {
         scope: Scope,
         input: Box<RecurringOpds12HttpItem>,
@@ -97,7 +107,8 @@ pub(in crate::persistence) enum Opds12Operation {
 impl Opds12Operation {
     pub(super) fn scope(&self) -> Scope {
         match self {
-            Self::Admit { scope, .. }
+            Self::Review { scope, .. }
+            | Self::Admit { scope, .. }
             | Self::Project { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Resolve { scope, .. } => *scope,
@@ -105,6 +116,7 @@ impl Opds12Operation {
     }
 }
 pub(in crate::persistence) enum Opds12Outcome {
+    Reviewed(Box<Opds12IdentityReviewSaved>),
     Admitted(RecurringOpds12ItemAdmission),
     Saved(Box<Opds12ProjectionSaved>),
     Record(Option<Box<Opds12ProjectionRecord>>),
@@ -242,6 +254,9 @@ pub(super) async fn apply(
     op: Opds12Operation,
 ) -> Result<Opds12Outcome, AcquisitionError> {
     match op {
+        Opds12Operation::Review { scope, input } => reviews::record(c, runtime, scope, input)
+            .await
+            .map(|v| Opds12Outcome::Reviewed(Box::new(v))),
         Opds12Operation::Admit {
             scope,
             input,
@@ -353,3 +368,6 @@ pub(super) async fn check_charge(
 
 #[cfg(test)]
 mod admission_tests;
+
+#[cfg(test)]
+mod review_tests;

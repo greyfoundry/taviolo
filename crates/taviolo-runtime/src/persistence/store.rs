@@ -1507,7 +1507,7 @@ mod feed_configuration_queue_tests;
 
 #[cfg(test)]
 #[path = "store_feed_run_tests.rs"]
-mod feed_run_queue_tests;
+pub(in crate::persistence) mod feed_run_queue_tests;
 
 #[cfg(test)]
 #[path = "store_opds12_admission_tests.rs"]
@@ -1540,3 +1540,7 @@ mod opds12_configuration_queue_tests;
 #[cfg(test)]
 #[path = "store_opds12_run_tests.rs"]
 mod opds12_run_queue_tests;
+
+#[cfg(test)]
+#[path = "store_opds12_review_tests.rs"]
+mod opds12_review_queue_tests;

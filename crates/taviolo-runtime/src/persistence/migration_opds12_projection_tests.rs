@@ -44,7 +44,7 @@ fn genuine38_original_owned_xml_observation_survives39_failed_ddl_reprepare_and_
         38
     );
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 40);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
         assert_eq!(observe_prefix(root.path(), Some(&columns), 38).1, before);
     }
     let after_upgrade = observe_prefix(root.path(), None, 39);

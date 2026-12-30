@@ -5,9 +5,11 @@
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
 pub use cycles::{
-    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
-    Opds12PublicationStatus, Opds12RepresentationRef, RecurringOpds12HttpItem,
-    RecurringOpds12ItemAdmission, ResolvedOpds12Representation,
+    Opds12IdentityReviewInput, Opds12IdentityReviewRecord, Opds12IdentityReviewSaved,
+    Opds12OriginalIdentityKind, Opds12ProjectedIdentityResolution, Opds12ProjectedItem,
+    Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved, Opds12PublicationStatus,
+    Opds12RepresentationRef, RecurringOpds12HttpItem, RecurringOpds12ItemAdmission,
+    ResolvedOpds12Representation,
 };
 
 mod attempts;
@@ -1297,7 +1299,7 @@ pub(super) fn recurring_pending_fixture() -> RecurringPendingFixture {
 }
 
 #[cfg(test)]
-pub(in crate::persistence) use cycles::opds12_run_37_fixture;
+pub(in crate::persistence) use cycles::{opds12_review_fixture, opds12_run_37_fixture};
 
 #[cfg(test)]
 mod queue_index_tests {

@@ -87,7 +87,19 @@ pub(super) async fn metadata(
                 })
             })
             .collect::<Result<Vec<_>, AcquisitionError>>()?;
+        let identity_resolution = reviews::projected(c, scope, cycle, observation.ordinal).await?;
+        if let Opds12ProjectedIdentityResolution::Reviewed(review) = &identity_resolution {
+            let actual = &page.observations[index];
+            if review.document.reference != document.reference
+                || review.identity.id != actual.identity
+                || review.identity.item != actual.item
+                || review.identity.identifier != actual.identifier
+            {
+                return Err(AcquisitionError::Integrity);
+            }
+        }
         items.push(Opds12ProjectedItem {
+            identity_resolution,
             observation,
             kind: mapping::load_kind(kind)?,
             publication,
@@ -121,8 +133,16 @@ fn original<'a>(
         .observations
         .get(index)
         .ok_or(AcquisitionError::Integrity)?;
-    let identifier = match actual.identity() {
-        OpdsIdentity::Explicit(v) => v,
+    let identifier = match (actual.identity(), &item.identity_resolution) {
+        (OpdsIdentity::Explicit(value), Opds12ProjectedIdentityResolution::Original) => value,
+        (value, Opds12ProjectedIdentityResolution::Reviewed(review))
+            if review.original_kind.original(value)
+                && review.document.reference == record.document.reference
+                && review.identity.id == observed.identity
+                && review.identity.item == observed.item =>
+        {
+            &review.identity.identifier
+        }
         _ => return Err(AcquisitionError::Integrity),
     };
     let published_at = match actual.publication().state() {
@@ -223,9 +243,29 @@ pub(in crate::persistence) async fn record(
         return Err(AcquisitionError::InvalidOpds12Projection);
     }
     let mut items = Vec::with_capacity(entries.len());
-    for (entry, eligibility) in entries.iter().zip(&input.eligibility) {
-        let identifier = match entry.identity() {
-            OpdsIdentity::Explicit(v) => v.clone(),
+    for (index, (entry, eligibility)) in entries.iter().zip(&input.eligibility).enumerate() {
+        let resolution = match run {
+            Some(_) => {
+                reviews::projected(
+                    c,
+                    scope,
+                    input.cycle,
+                    NonZeroU16::new(index as u16 + 1).ok_or(AcquisitionError::Integrity)?,
+                )
+                .await?
+            }
+            None => Opds12ProjectedIdentityResolution::Original,
+        };
+        let identifier = match (entry.identity(), resolution) {
+            (OpdsIdentity::Explicit(value), Opds12ProjectedIdentityResolution::Original) => {
+                value.clone()
+            }
+            (value, Opds12ProjectedIdentityResolution::Reviewed(review))
+                if review.original_kind.original(value)
+                    && review.document.reference == input.document =>
+            {
+                review.identity.identifier
+            }
             _ => return Err(AcquisitionError::Opds12ResolutionRequired),
         };
         items.push(RecurringPageItemInput {

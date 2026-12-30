@@ -17,7 +17,7 @@ use taviolo_core::jobs::JobState;
     dead_code,
     reason = "The shared fixture's TLS, IPv6 and held-body cases run in integration targets."
 )]
-mod http_source;
+pub(in crate::persistence) mod http_source;
 fn gate(client: &StoreClient) -> std::sync::mpsc::Sender<()> {
     let (entered, entry) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
