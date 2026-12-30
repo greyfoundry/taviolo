@@ -98,3 +98,136 @@ pub(in crate::persistence) fn opds12_run_37_fixture()
     });
     (f.root, f.scope, input)
 }
+
+/// A real stopped original XML observation with an unresolved entry and existing source identity.
+pub(in crate::persistence) fn opds12_review_fixture() -> (
+    tempfile::TempDir,
+    ProvisionedScope,
+    crate::persistence::acquisitions::Opds12IdentityReviewInput,
+) {
+    use crate::{
+        persistence::{catalogue::SourceItemIdentifier, store::feed_run_queue_tests::http_source},
+        sources::http::{
+            HttpDns, HttpLimits, HttpSourceOwner, HttpTrust, NetworkPolicy,
+            Opds12RunExecutionInput, PinnedOrigin,
+        },
+    };
+    use std::time::Duration;
+    let network = http_source::Fixture::new(|_| {
+        http_source::Reply::Raw(http_source::response(
+        200, "Content-Type: application/atom+xml\r\n",
+        br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><link rel="http://opds-spec.org/acquisition/open-access" href="original.epub"/></entry></feed>"#,
+    ))
+    });
+    let origin = format!(
+        "http://owned-xml-review-unit.test:{}",
+        network.address.port()
+    );
+    let (root, scope, mut planned) = opds12_run_37_fixture();
+    let owner = StoreOwner::open(root.path(), NonZeroU16::new(8).unwrap()).unwrap();
+    let limits = Opds12RunClaimLimits {
+        max_active: NonZeroU16::MIN,
+        lease_seconds: NonZeroU16::new(600).unwrap(),
+        opds: crate::adapters::sources::opds::Opds12Limits::new(
+            crate::adapters::sources::opds::Opds12Bounds {
+                bytes: 65536,
+                entries: 64,
+                depth: 16,
+                text: 4096,
+                links: 4,
+                events: 4096,
+                attributes: 32,
+                namespaces: 128,
+            },
+        )
+        .unwrap(),
+    };
+    let (input, review) = block_on(async {
+        let c = owner.client();
+        planned.configuration = c
+            .revise_opds12_source_configuration(
+                scope.principal,
+                scope.library,
+                true,
+                planned.configuration.source,
+                1,
+                Opds12SourceConfigurationInput {
+                    document: crate::persistence::acquisitions::SourceUri::from_owned(format!(
+                        "{origin}/source.xml"
+                    ))
+                    .unwrap(),
+                    limits: limits.opds,
+                },
+            )
+            .await
+            .unwrap()
+            .configuration
+            .reference;
+        let identity = c
+            .register_source_item(
+                scope.principal,
+                scope.library,
+                true,
+                planned.configuration.source,
+                &SourceItemIdentifier::parse("urn:owned:held-xml-review").unwrap(),
+            )
+            .await
+            .unwrap()
+            .identity
+            .id;
+        let run = c
+            .plan_next_recurring_opds12_run(scope.principal, scope.library, true, planned)
+            .await
+            .unwrap()
+            .unwrap()
+            .record;
+        let Opds12RunClaimDecision::Claimed(claim) = c
+            .claim_recurring_opds12_run(scope.principal, scope.library, true, run.id, limits)
+            .await
+            .unwrap()
+        else {
+            panic!("missing original XML review lease")
+        };
+        (
+            Opds12RunExecutionInput {
+                principal: scope.principal,
+                library: scope.library,
+                lease: claim.lease,
+                limits,
+                on_failure: Opds12RunFailureDisposition::Fail,
+            },
+            crate::persistence::acquisitions::Opds12IdentityReviewInput {
+                run: run.id,
+                entry: NonZeroU16::MIN,
+                identity,
+            },
+        )
+    });
+    let http = HttpSourceOwner::new(
+        NetworkPolicy::new(
+            &[network.address.port()],
+            vec![PinnedOrigin::new(&origin, &[network.address.ip()]).unwrap()],
+        )
+        .unwrap(),
+        HttpTrust::bundled().unwrap(),
+        HttpLimits::new(
+            NonZeroU16::MIN,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            Duration::from_secs(10),
+            4,
+        )
+        .unwrap(),
+        HttpDns::system(),
+    )
+    .unwrap();
+    let observed = http.observe_opds12_run(&owner, input).unwrap();
+    assert_eq!(observed.run.id, review.run);
+    assert_eq!(observed.document.entries, 1);
+    assert_eq!(network.requests().len(), 1);
+    assert_eq!(http.health().active_requests, 0);
+    http.shutdown().unwrap();
+    network.close();
+    block_on(owner.shutdown()).unwrap();
+    (root, scope, review)
+}

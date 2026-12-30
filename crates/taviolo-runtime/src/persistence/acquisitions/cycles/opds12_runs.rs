@@ -438,6 +438,16 @@ pub(super) async fn installed_transport(
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-pub(in crate::persistence) use fixtures::opds12_run_37_fixture;
+pub(in crate::persistence) use fixtures::{opds12_review_fixture, opds12_run_37_fixture};
 #[cfg(test)]
 mod transaction_tests;
+
+// Share the existing complete stopped-observation read with explicit identity review.
+pub(in crate::persistence) async fn read_owned_opds12_observation(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    id: RecurringOpds12RunId,
+) -> Result<Option<Opds12RunObserved>, AcquisitionError> {
+    observation::read(c, runtime, scope, id).await
+}

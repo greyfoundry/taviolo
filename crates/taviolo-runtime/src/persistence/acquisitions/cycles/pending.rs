@@ -20,9 +20,11 @@ pub(in crate::persistence) use opds::{
 #[cfg(test)]
 pub(in crate::persistence) use opds::{opds_collection_fixture, opds_review_fixture};
 pub use opds12::{
-    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
-    Opds12PublicationStatus, Opds12RepresentationRef, RecurringOpds12HttpItem,
-    RecurringOpds12ItemAdmission, ResolvedOpds12Representation,
+    Opds12IdentityReviewInput, Opds12IdentityReviewRecord, Opds12IdentityReviewSaved,
+    Opds12OriginalIdentityKind, Opds12ProjectedIdentityResolution, Opds12ProjectedItem,
+    Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved, Opds12PublicationStatus,
+    Opds12RepresentationRef, RecurringOpds12HttpItem, RecurringOpds12ItemAdmission,
+    ResolvedOpds12Representation,
 };
 mod pages;
 #[cfg(test)]

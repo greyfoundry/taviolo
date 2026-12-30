@@ -281,3 +281,6 @@ mod admission_metadata;
 
 #[path = "projection/admission_transfer.rs"]
 mod admission_transfer;
+
+#[path = "projection/reviews.rs"]
+mod reviews;

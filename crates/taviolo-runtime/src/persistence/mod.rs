@@ -20,3 +20,6 @@ mod native38_fixture;
 
 #[cfg(test)]
 mod native39_fixture;
+
+#[cfg(test)]
+mod native40_fixture;

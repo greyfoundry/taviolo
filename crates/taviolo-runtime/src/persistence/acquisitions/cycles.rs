@@ -58,9 +58,11 @@ pub use feed_runs::{
 };
 mod pending;
 pub use pending::{
-    Opds12ProjectedItem, Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved,
-    Opds12PublicationStatus, Opds12RepresentationRef, RecurringOpds12HttpItem,
-    RecurringOpds12ItemAdmission, ResolvedOpds12Representation,
+    Opds12IdentityReviewInput, Opds12IdentityReviewRecord, Opds12IdentityReviewSaved,
+    Opds12OriginalIdentityKind, Opds12ProjectedIdentityResolution, Opds12ProjectedItem,
+    Opds12ProjectionInput, Opds12ProjectionRecord, Opds12ProjectionSaved, Opds12PublicationStatus,
+    Opds12RepresentationRef, RecurringOpds12HttpItem, RecurringOpds12ItemAdmission,
+    ResolvedOpds12Representation,
 };
 
 pub use pending::{
@@ -919,4 +921,4 @@ pub(in crate::persistence) async fn opds_catalog_29_fixture_on_connection(
 }
 
 #[cfg(test)]
-pub(in crate::persistence) use opds12_runs::opds12_run_37_fixture;
+pub(in crate::persistence) use opds12_runs::{opds12_review_fixture, opds12_run_37_fixture};
