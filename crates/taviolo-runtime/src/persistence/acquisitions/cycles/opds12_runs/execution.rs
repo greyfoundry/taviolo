@@ -73,6 +73,9 @@ pub(super) async fn apply(
     }
     let lease = input.lease;
     let (status, observed) = leases::exact(c, runtime, scope, lease).await?;
+    if status.record.mode != Opds12RunMode::Observe {
+        return Err(AcquisitionError::Opds12RunInterface);
+    }
     if status.record.state != JobState::Running || now < observed || now >= status.lease_until {
         return Err(AcquisitionError::StaleAttempt);
     }

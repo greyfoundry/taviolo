@@ -371,3 +371,42 @@ mod admission_tests;
 
 #[cfg(test)]
 mod review_tests;
+
+pub(in crate::persistence) async fn admit_from_pending(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: super::super::opds12_runs::PendingOpds12Lease,
+    input: RecurringOpds12HttpItem,
+    limits: RecurringAdmissionLimits,
+) -> Result<RecurringOpds12ItemAdmission, AcquisitionError> {
+    admission::admit_from_pending(c, runtime, scope, lease, input, limits).await
+}
+
+async fn pending_mode(
+    c: &mut SqliteConnection,
+    cycle: DiscoveryCycleId,
+) -> Result<bool, AcquisitionError> {
+    let value: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM recurring_opds12_pending_modes WHERE cycle_id=?)",
+    )
+    .bind(cycle.get() as i64)
+    .fetch_one(c)
+    .await?;
+    Ok(value)
+}
+async fn bind_pending_mode(
+    c: &mut SqliteConnection,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+) -> Result<(), AcquisitionError> {
+    let snapshot = policy(c, scope, cycle).await?;
+    if pending_mode(c, cycle).await? {
+        return Ok(());
+    }
+    let changed = sqlx::query("INSERT INTO recurring_opds12_pending_modes(cycle_id,run_id,source_id) SELECT cycle_id,id,source_id FROM recurring_opds12_runs WHERE cycle_id=? AND source_id=? AND mode=1").bind(cycle.get() as i64).bind(snapshot.binding.source.get() as i64).execute(&mut *c).await?;
+    if changed.rows_affected() != 1 || !pending_mode(c, cycle).await? {
+        return Err(AcquisitionError::Integrity);
+    }
+    Ok(())
+}

@@ -175,12 +175,12 @@ fn genuine26_existing_held_run_defaults_to_observe_and_original_data_survives27_
         observe(root.path(), Some(&columns)).1 == before,
         "original rows or first26 ledger changed"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "original rows or first26 ledger changed"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 41);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
     assert!(
         observe(root.path(), Some(&columns)).1 == before,
         "original rows or first26 ledger changed"

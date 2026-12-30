@@ -36,7 +36,31 @@ pub(super) async fn apply(
     lease: Opds12RunLease,
     disposition: Opds12RunFailureDisposition,
 ) -> Result<Opds12RunStoppedRecord, AcquisitionError> {
+    apply_mode(
+        c,
+        runtime,
+        scope,
+        lease,
+        disposition,
+        Opds12RunMode::Observe,
+    )
+    .await
+}
+pub(super) async fn apply_mode(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    lease: Opds12RunLease,
+    disposition: Opds12RunFailureDisposition,
+    expected: Opds12RunMode,
+) -> Result<Opds12RunStoppedRecord, AcquisitionError> {
     let id = lease.attempt.run;
+    let record = planning::read(c, runtime, scope, id)
+        .await?
+        .ok_or(AcquisitionError::StaleAttempt)?;
+    if record.mode != expected {
+        return Err(AcquisitionError::Opds12RunInterface);
+    }
     let (failure, retry) = policy(disposition)?;
     type Original = (
         Option<Vec<u8>>,

@@ -1,4 +1,25 @@
 use super::*;
+/// Original XML observation and retained-window admission are distinct native modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opds12RunMode {
+    Observe,
+    PendingDrain,
+}
+impl Opds12RunMode {
+    pub(super) fn stored(self) -> i64 {
+        match self {
+            Self::Observe => 0,
+            Self::PendingDrain => 1,
+        }
+    }
+    pub(super) fn load(value: i64) -> Result<Self, AcquisitionError> {
+        match value {
+            0 => Ok(Self::Observe),
+            1 => Ok(Self::PendingDrain),
+            _ => Err(AcquisitionError::Integrity),
+        }
+    }
+}
 /// Actual compiled adapter contract selected for a run, separate from desired input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opds12RunAdapter {
@@ -64,6 +85,7 @@ pub struct RecurringOpds12RunInput {
 /// Original plan and current native lifecycle metadata, never source completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecurringOpds12RunRecord {
+    pub mode: Opds12RunMode,
     pub id: RecurringOpds12RunId,
     pub trigger: IntervalCycleReceipt,
     pub policy: RecurringCyclePolicySnapshot,

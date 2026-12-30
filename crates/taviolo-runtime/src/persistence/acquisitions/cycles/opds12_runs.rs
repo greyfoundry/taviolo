@@ -3,6 +3,7 @@ mod cooldown;
 mod execution;
 mod host_cooldown;
 mod observation;
+mod pending;
 mod projection;
 pub(super) use cooldown::gate as source_specific_cooldown;
 pub use cooldown::{Opds12RunCooldown, Opds12RunCooldownCleared};
@@ -13,6 +14,12 @@ pub use host_cooldown::{
     Opds12HostCooldownPage,
 };
 pub use observation::Opds12RunObserved;
+pub(in crate::persistence) use pending::active as active_pending_cycle;
+pub use pending::{
+    PendingOpds12Claim, PendingOpds12ClaimDecision, PendingOpds12ClaimLimits, PendingOpds12Drained,
+    PendingOpds12Lease,
+};
+pub(crate) use pending::{PendingOpds12Command, PendingOpds12Reply};
 mod leases;
 mod model;
 mod planning;
@@ -24,13 +31,30 @@ pub use leases::{
     Opds12RunDeferReason, Opds12RunLease, Opds12RunLeaseStatus,
 };
 pub use model::{
-    Opds12RunAdapter, Opds12RunFailureDisposition, Opds12RunStoppedRecord, RecurringOpds12RunId,
-    RecurringOpds12RunInput, RecurringOpds12RunPlanned, RecurringOpds12RunRecord,
-    RecurringOpds12ScheduleBinding, RecurringOpds12ScheduleBound,
+    Opds12RunAdapter, Opds12RunFailureDisposition, Opds12RunMode, Opds12RunStoppedRecord,
+    RecurringOpds12RunId, RecurringOpds12RunInput, RecurringOpds12RunPlanned,
+    RecurringOpds12RunRecord, RecurringOpds12ScheduleBinding, RecurringOpds12ScheduleBound,
 };
 use std::num::NonZeroU64;
 use taviolo_core::jobs::JobState;
 pub(in crate::persistence) enum Opds12RunOperation {
+    PlanPending {
+        scope: Scope,
+        input: Box<RecurringOpds12RunInput>,
+    },
+    ClaimPending {
+        scope: Scope,
+        id: RecurringOpds12RunId,
+        limits: PendingOpds12ClaimLimits,
+    },
+    PendingResult {
+        scope: Scope,
+        id: RecurringOpds12RunId,
+    },
+    Pending {
+        scope: Scope,
+        command: Box<PendingOpds12Command>,
+    },
     Project {
         scope: Scope,
         id: RecurringOpds12RunId,
@@ -150,7 +174,11 @@ impl Opds12RunOperation {
                     permits: true,
                 }
             }
-            Self::Project { scope, .. }
+            Self::PlanPending { scope, .. }
+            | Self::ClaimPending { scope, .. }
+            | Self::PendingResult { scope, .. }
+            | Self::Pending { scope, .. }
+            | Self::Project { scope, .. }
             | Self::Cooldown { scope, .. }
             | Self::ClearCooldown { scope, .. }
             | Self::HostInspect { scope, .. }
@@ -178,9 +206,13 @@ impl Opds12RunOperation {
 impl Opds12RunOperation {
     pub(super) fn stopped_receipt(&self) -> bool {
         matches!(self, Self::Stopped(_) | Self::Feedback(_))
+            || matches!(self, Self::Pending {command,..} if matches!(command.as_ref(),PendingOpds12Command::Stopped(_)))
     }
 }
 pub(in crate::persistence) enum Opds12RunOutcome {
+    Pending(PendingOpds12Reply),
+    PendingClaimed(PendingOpds12ClaimDecision),
+    PendingResult(Option<Box<PendingOpds12Drained>>),
     Projected(Box<Opds12ProjectionSaved>),
     Observed(Option<Box<Opds12RunObserved>>),
     Dispatch(Box<Opds12RunDispatch>),
@@ -324,6 +356,26 @@ pub(in crate::persistence) async fn apply(
     op: Opds12RunOperation,
 ) -> Result<Opds12RunOutcome, AcquisitionError> {
     match op {
+        Opds12RunOperation::PlanPending { scope, input } => {
+            planning::plan_mode(c, runtime, scope, *input, Opds12RunMode::PendingDrain)
+                .await
+                .map(|v| Opds12RunOutcome::Planned(v.map(Box::new)))
+        }
+        Opds12RunOperation::ClaimPending { scope, id, limits } => {
+            pending::claim(c, runtime, scope, id, limits)
+                .await
+                .map(Opds12RunOutcome::PendingClaimed)
+        }
+        Opds12RunOperation::PendingResult { scope, id } => {
+            pending::read_result(c, runtime, scope, id)
+                .await
+                .map(|v| Opds12RunOutcome::PendingResult(v.map(Box::new)))
+        }
+        Opds12RunOperation::Pending { scope, command } => {
+            pending::apply(c, runtime, scope, *command)
+                .await
+                .map(Opds12RunOutcome::Pending)
+        }
         Opds12RunOperation::KnownObservation { scope, input } => {
             observation::known(c, runtime, scope, input)
                 .await
@@ -438,7 +490,9 @@ pub(super) async fn installed_transport(
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-pub(in crate::persistence) use fixtures::{opds12_review_fixture, opds12_run_37_fixture};
+pub(in crate::persistence) use fixtures::{
+    opds12_pending_item_fixture, opds12_review_fixture, opds12_run_37_fixture,
+};
 #[cfg(test)]
 mod transaction_tests;
 
@@ -450,4 +504,29 @@ pub(in crate::persistence) async fn read_owned_opds12_observation(
     id: RecurringOpds12RunId,
 ) -> Result<Option<Opds12RunObserved>, AcquisitionError> {
     observation::read(c, runtime, scope, id).await
+}
+
+pub(in crate::persistence) async fn pending_installed(
+    c: &mut SqliteConnection,
+) -> Result<bool, AcquisitionError> {
+    planning::installed_pending(c).await
+}
+pub(in crate::persistence) async fn require_completed_pending_cycle(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    cycle: DiscoveryCycleId,
+) -> Result<(), AcquisitionError> {
+    let id: Option<i64> = sqlx::query_scalar("SELECT r.id FROM recurring_opds12_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.cycle_id=? AND d.principal_id=? AND d.library_id=?").bind(cycle.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
+    let id = RecurringOpds12RunId(id.ok_or(AcquisitionError::CycleConflict)?);
+    let record = planning::read(c, runtime, scope, id)
+        .await?
+        .ok_or(AcquisitionError::Integrity)?;
+    if record.mode != Opds12RunMode::PendingDrain {
+        return Err(AcquisitionError::CycleConflict);
+    }
+    pending::read_result(c, runtime, scope, id)
+        .await?
+        .ok_or(AcquisitionError::Opds12RunInterface)?;
+    Ok(())
 }

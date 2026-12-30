@@ -90,7 +90,12 @@ pub use cycles::{
     Opds2RunMode, PendingOpds2Claim, PendingOpds2ClaimDecision, PendingOpds2ClaimLimits,
     PendingOpds2Drained, PendingOpds2Lease,
 };
+pub use cycles::{
+    Opds12RunMode, PendingOpds12Claim, PendingOpds12ClaimDecision, PendingOpds12ClaimLimits,
+    PendingOpds12Drained, PendingOpds12Lease,
+};
 pub(crate) use cycles::{PendingOpds2Command, PendingOpds2Reply};
+pub(crate) use cycles::{PendingOpds12Command, PendingOpds12Reply};
 
 #[cfg(test)]
 pub(in crate::persistence) use cycles::opds_run_31_upgrade_fixture_on_connection;
@@ -1299,7 +1304,9 @@ pub(super) fn recurring_pending_fixture() -> RecurringPendingFixture {
 }
 
 #[cfg(test)]
-pub(in crate::persistence) use cycles::{opds12_review_fixture, opds12_run_37_fixture};
+pub(in crate::persistence) use cycles::{
+    opds12_pending_item_fixture, opds12_review_fixture, opds12_run_37_fixture,
+};
 
 #[cfg(test)]
 mod queue_index_tests {

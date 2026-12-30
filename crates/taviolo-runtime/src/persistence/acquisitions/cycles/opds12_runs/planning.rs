@@ -194,6 +194,7 @@ pub(super) async fn read(
         .and_then(NonZeroU32::new)
         .ok_or(AcquisitionError::Integrity)?;
     let record = RecurringOpds12RunRecord {
+        mode: run_mode(c, id).await?,
         id,
         trigger,
         policy,
@@ -225,14 +226,46 @@ pub(super) async fn plan(
     scope: Scope,
     input: RecurringOpds12RunInput,
 ) -> Result<Option<RecurringOpds12RunPlanned>, AcquisitionError> {
+    plan_mode(c, runtime, scope, input, Opds12RunMode::Observe).await
+}
+pub(super) async fn installed_pending(c: &mut SqliteConnection) -> Result<bool, AcquisitionError> {
+    let version: i64 = sqlx::query_scalar("SELECT coalesce(max(version),0) FROM _sqlx_migrations")
+        .fetch_one(c)
+        .await?;
+    Ok(version >= 42)
+}
+pub(super) async fn run_mode(
+    c: &mut SqliteConnection,
+    id: RecurringOpds12RunId,
+) -> Result<Opds12RunMode, AcquisitionError> {
+    if !installed_pending(c).await? {
+        return Ok(Opds12RunMode::Observe);
+    }
+    let mode: i64 = sqlx::query_scalar("SELECT mode FROM recurring_opds12_runs WHERE id=?")
+        .bind(id.0)
+        .fetch_one(c)
+        .await?;
+    Opds12RunMode::load(mode)
+}
+pub(super) async fn plan_mode(
+    c: &mut SqliteConnection,
+    runtime: &mut SourceRuntime<'_>,
+    scope: Scope,
+    input: RecurringOpds12RunInput,
+    mode: Opds12RunMode,
+) -> Result<Option<RecurringOpds12RunPlanned>, AcquisitionError> {
     validate(input)?;
+    let installed = installed_pending(c).await?;
+    if !installed && mode != Opds12RunMode::Observe {
+        return Err(AcquisitionError::Opds12RunInterface);
+    }
     let original: Option<i64> = sqlx::query_scalar("SELECT r.id FROM recurring_opds12_runs r JOIN discovery_cycles d ON d.id=r.cycle_id WHERE r.schedule_id=? AND r.schedule_revision=? AND r.previous_tick=? AND d.principal_id=? AND d.library_id=?")
         .bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
     if let Some(id) = original {
         let record = read(c, runtime, scope, RecurringOpds12RunId(id))
             .await?
             .ok_or(AcquisitionError::Integrity)?;
-        if !same(&record, input) {
+        if !same(&record, input) || record.mode != mode {
             return Err(AcquisitionError::Opds12RunConflict);
         }
         return Ok(Some(RecurringOpds12RunPlanned {
@@ -313,12 +346,21 @@ pub(super) async fn plan(
     if recorded_at < 0 {
         return Err(AcquisitionError::Clock);
     }
-    let id:i64 = sqlx::query_scalar("INSERT INTO recurring_opds12_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
-        .bind(trigger.cycle.id.get() as i64).bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(input.observed_at).bind(input.configuration.source.get() as i64).bind(input.configuration.revision.get() as i64).bind(input.adapter.stored()).bind(i64::from(input.max_attempts.get())).bind(trigger.occurrence.scheduled_for).bind(recorded_at).fetch_one(&mut *c).await?;
+    let query = if installed {
+        sqlx::query_scalar("INSERT INTO recurring_opds12_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at,mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
+    } else {
+        sqlx::query_scalar("INSERT INTO recurring_opds12_runs(cycle_id,schedule_id,schedule_revision,previous_tick,observed_at,source_id,configuration_revision,adapter,max_attempts,not_before,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
+    }.bind(trigger.cycle.id.get() as i64).bind(input.schedule.schedule.get() as i64).bind(input.schedule.revision.get() as i64).bind(input.previous.map_or(-1,|v|v.tick as i64)).bind(input.observed_at).bind(input.configuration.source.get() as i64).bind(input.configuration.revision.get() as i64).bind(input.adapter.stored()).bind(i64::from(input.max_attempts.get())).bind(trigger.occurrence.scheduled_for).bind(recorded_at);
+    let query = if installed {
+        query.bind(mode.stored())
+    } else {
+        query
+    };
+    let id: i64 = query.fetch_one(&mut *c).await?;
     let record = read(c, runtime, scope, RecurringOpds12RunId(id))
         .await?
         .ok_or(AcquisitionError::Integrity)?;
-    if !same(&record, input) || record.recorded_at != recorded_at {
+    if !same(&record, input) || record.mode != mode || record.recorded_at != recorded_at {
         return Err(AcquisitionError::Integrity);
     }
     Ok(Some(RecurringOpds12RunPlanned {
