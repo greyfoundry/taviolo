@@ -92,6 +92,7 @@ fn one_reusable_context_observes_original_due_opds2_once_then_stops_admission_wi
     assert_eq!(observation.run.state, JobState::Completed);
     assert_eq!(observation.generation.get(), 1);
     assert_eq!(observation.run.trigger.cycle.admitted, 0);
+    let expected = (*observation).clone();
     let empty = host
         .observe_opds2_page(query, limits(), Opds2RunFailureDisposition::Fail)
         .unwrap();
@@ -110,6 +111,18 @@ fn one_reusable_context_observes_original_due_opds2_once_then_stops_admission_wi
     http.shutdown().unwrap();
     network.close();
     block_on(f.owner.shutdown()).unwrap();
+    let cold = StoreOwner::open(f.root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    let restored = block_on(cold.client().inspect_recurring_opds2_run_observation(
+        f.scope.principal,
+        f.scope.library,
+        true,
+        run,
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(restored, expected);
+    eprintln!("cold opds2 observation receipt verified");
+    block_on(cold.shutdown()).unwrap();
 }
 
 fn second_ready(
