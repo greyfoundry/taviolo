@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-async fn abandon<F: Future>(c: &StoreClient, future: F) {
+pub(super) async fn abandon<F: Future>(c: &StoreClient, future: F) {
     let (entered, entry) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
     c.enqueue::<AcquisitionError>(Command::NativeProbe(NativeProbe {

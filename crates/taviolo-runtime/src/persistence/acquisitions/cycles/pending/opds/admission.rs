@@ -63,9 +63,9 @@ pub(super) async fn insert(
 ) -> Result<(), AcquisitionError> {
     let reference = match input.source {
         Some(CanonicalSource::Opds2(v)) => v,
-        // The retained material owner proves its own complete typed companion.
-        // Native guards keep the two source modes mutually exclusive.
-        Some(CanonicalSource::Material(_)) => return Ok(()),
+        // Each source owner proves its own complete typed companion.
+        // Native guards keep the source modes mutually exclusive.
+        Some(CanonicalSource::Material(_) | CanonicalSource::Opds12(_)) => return Ok(()),
         _ => {
             let required:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recurring_opds2_modes WHERE cycle_id=?) OR EXISTS(SELECT 1 FROM recurring_observations o JOIN recurring_opds2_items i ON i.cycle_id=o.cycle_id AND i.sequence=o.sequence AND i.ordinal=o.ordinal WHERE o.id=?)")
                 .bind(cycle.get() as i64).bind(input.observation).fetch_one(c).await?;

@@ -1,4 +1,5 @@
 //! Original XML projection through the existing canonical owner and caller transaction.
+mod admission;
 mod mapping;
 mod pages;
 use super::*;
@@ -60,7 +61,26 @@ impl fmt::Debug for ResolvedOpds12Representation {
         f.write_str("ResolvedOpds12Representation([REDACTED])")
     }
 }
+/// Explicit original XML link and the existing finite HTTP intent limits.
+#[derive(Debug)]
+pub struct RecurringOpds12HttpItem {
+    pub cycle: DiscoveryCycleId,
+    pub representation: Opds12RepresentationRef,
+    pub request_key: AcquisitionKey,
+    pub max_bytes: u64,
+    pub max_attempts: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecurringOpds12ItemAdmission {
+    pub admission: RecurringItemAdmission,
+    pub representation: Opds12RepresentationRef,
+}
 pub(in crate::persistence) enum Opds12Operation {
+    Admit {
+        scope: Scope,
+        input: Box<RecurringOpds12HttpItem>,
+        limits: RecurringAdmissionLimits,
+    },
     Project {
         scope: Scope,
         input: Opds12ProjectionInput,
@@ -77,13 +97,15 @@ pub(in crate::persistence) enum Opds12Operation {
 impl Opds12Operation {
     pub(super) fn scope(&self) -> Scope {
         match self {
-            Self::Project { scope, .. }
+            Self::Admit { scope, .. }
+            | Self::Project { scope, .. }
             | Self::Inspect { scope, .. }
             | Self::Resolve { scope, .. } => *scope,
         }
     }
 }
 pub(in crate::persistence) enum Opds12Outcome {
+    Admitted(RecurringOpds12ItemAdmission),
     Saved(Box<Opds12ProjectionSaved>),
     Record(Option<Box<Opds12ProjectionRecord>>),
     Resolved(Option<ResolvedOpds12Representation>),
@@ -103,7 +125,47 @@ fn validate_reference(reference: Opds12RepresentationRef) -> Result<(), Acquisit
     }
     Ok(())
 }
+fn validate_admission(input: &RecurringOpds12HttpItem) -> Result<(), AcquisitionError> {
+    validate_reference(input.representation)?;
+    if input.max_bytes == 0
+        || input.max_bytes > i64::MAX as u64
+        || input.max_attempts == 0
+        || input.max_attempts > 65535
+    {
+        return Err(AcquisitionError::InvalidLimits);
+    }
+    Ok(())
+}
 impl StoreClient {
+    /// Admits one explicitly selected original direct XML link through the canonical HTTP owner.
+    /// Declared length/media metadata do not replace actual transfer verification or permission.
+    /// # Errors
+    /// Requires complete original custody/projection, current scope/grants and native lineage.
+    /// New effects require current identity/eligibility, enabled intent and finite canonical bounds.
+    /// Exact original retries recover before later heads or closure; changed intent conflicts.
+    pub async fn admit_recurring_opds12_http_item(
+        &self,
+        principal: PrincipalId,
+        library: LibraryId,
+        operator_permits: bool,
+        input: RecurringOpds12HttpItem,
+        limits: RecurringAdmissionLimits,
+    ) -> Result<RecurringOpds12ItemAdmission, RequestError<AcquisitionError>> {
+        let scope = Scope::new(principal, library, operator_permits)?;
+        validate_admission(&input).map_err(RequestError::Operation)?;
+        match self
+            .recurring_opds12(Opds12Operation::Admit {
+                scope,
+                input: Box::new(input),
+                limits,
+            })
+            .await?
+        {
+            Opds12Outcome::Admitted(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     async fn recurring_opds12(
         &self,
         op: Opds12Operation,
@@ -180,6 +242,13 @@ pub(super) async fn apply(
     op: Opds12Operation,
 ) -> Result<Opds12Outcome, AcquisitionError> {
     match op {
+        Opds12Operation::Admit {
+            scope,
+            input,
+            limits,
+        } => admission::admit(c, runtime, scope, *input, limits)
+            .await
+            .map(Opds12Outcome::Admitted),
         Opds12Operation::Project { scope, input } => {
             super::super::feed_runs::require_unowned_cycle(c, scope, input.cycle).await?;
             pages::record(c, runtime, scope, input, None)
@@ -249,7 +318,7 @@ pub(super) async fn require_charge_interface(
         return Ok(());
     }
     let original:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recurring_opds12_pages WHERE cycle_id=?) OR EXISTS(SELECT 1 FROM recurring_observations o JOIN recurring_opds12_items i ON i.cycle_id=o.cycle_id AND i.sequence=o.sequence AND i.ordinal=o.ordinal WHERE o.id=?)").bind(cycle.get()as i64).bind(input.observation).fetch_one(c).await?;
-    if original {
+    if original && !matches!(input.source, Some(CanonicalSource::Opds12(_))) {
         Err(AcquisitionError::Opds12ProjectionInterface)
     } else {
         Ok(())
@@ -265,3 +334,22 @@ async fn installed(c: &mut SqliteConnection) -> Result<bool, AcquisitionError> {
         .await?;
     Ok(version >= 39)
 }
+
+pub(super) async fn insert_charge(
+    c: &mut SqliteConnection,
+    input: CanonicalChargeInput,
+    cycle: DiscoveryCycleId,
+    job: AcquisitionId,
+) -> Result<(), AcquisitionError> {
+    require_charge_interface(c, input, cycle).await?;
+    admission::insert(c, input, cycle, job).await
+}
+pub(super) async fn check_charge(
+    c: &mut SqliteConnection,
+    charge: RecurringItemCharge,
+) -> Result<bool, AcquisitionError> {
+    admission::check(c, charge).await
+}
+
+#[cfg(test)]
+mod admission_tests;
