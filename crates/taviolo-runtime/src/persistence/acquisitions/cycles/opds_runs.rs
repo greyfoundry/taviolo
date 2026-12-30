@@ -1,4 +1,6 @@
 //! Configured OPDS2 run ownership through the existing acquisition owner.
+mod ready;
+pub use ready::{Opds2RunReadyCursor, Opds2RunReadyPage, Opds2RunReadyQuery};
 mod cooldown;
 mod execution;
 #[cfg(test)]
@@ -158,6 +160,10 @@ pub struct Opds2RunStoppedRecord {
     pub state: JobState,
 }
 pub(in crate::persistence) enum Opds2RunOperation {
+    Ready {
+        scope: Scope,
+        query: Opds2RunReadyQuery,
+    },
     PlanPending {
         scope: Scope,
         input: Box<RecurringOpds2RunInput>,
@@ -284,6 +290,7 @@ pub(in crate::persistence) enum Opds2RunOperation {
 impl Opds2RunOperation {
     pub(in crate::persistence) fn scope(&self) -> Scope {
         match self {
+            Self::Ready { scope, .. } => *scope,
             Self::PlanPending { scope, .. }
             | Self::ClaimPending { scope, .. }
             | Self::PendingResult { scope, .. }
@@ -334,6 +341,7 @@ impl Opds2RunOperation {
     }
 }
 pub(in crate::persistence) enum Opds2RunOutcome {
+    Ready(Opds2RunReadyPage),
     Pending(PendingOpds2Reply),
     PendingClaimed(PendingOpds2ClaimDecision),
     PendingResult(Option<Box<PendingOpds2Drained>>),
@@ -480,6 +488,9 @@ pub(in crate::persistence) async fn apply(
     op: Opds2RunOperation,
 ) -> Result<Opds2RunOutcome, AcquisitionError> {
     match op {
+        Opds2RunOperation::Ready { scope, query } => ready::read(c, runtime, scope, query)
+            .await
+            .map(Opds2RunOutcome::Ready),
         Opds2RunOperation::PlanPending { scope, input } => {
             planning::plan_mode(c, runtime, scope, *input, Opds2RunMode::PendingDrain)
                 .await

@@ -48,7 +48,7 @@ fn genuine41_reviewed_original_xml_and_offline_asset_survive42_failure_reprepare
         41
     );
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 42);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 43);
         assert_eq!(observe_prefix(root.path(), Some(&columns), 41).1, before);
     }
     let after = observe_prefix(root.path(), None, 42);

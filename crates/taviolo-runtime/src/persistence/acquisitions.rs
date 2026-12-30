@@ -4,6 +4,8 @@
 //! destinations or start transfers. Source material is encrypted; job metadata
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
+pub use cycles::{FeedRunReadyCursor, FeedRunReadyPage, FeedRunReadyQuery};
+pub use cycles::{Opds2RunReadyCursor, Opds2RunReadyPage, Opds2RunReadyQuery};
 pub use cycles::{
     Opds12IdentityReviewInput, Opds12IdentityReviewRecord, Opds12IdentityReviewSaved,
     Opds12OriginalIdentityKind, Opds12ProjectedIdentityResolution, Opds12ProjectedItem,
@@ -11,6 +13,7 @@ pub use cycles::{
     Opds12RepresentationRef, RecurringOpds12HttpItem, RecurringOpds12ItemAdmission,
     ResolvedOpds12Representation,
 };
+pub use cycles::{Opds12RunReadyCursor, Opds12RunReadyPage, Opds12RunReadyQuery};
 
 mod attempts;
 #[cfg(test)]

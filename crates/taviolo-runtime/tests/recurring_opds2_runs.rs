@@ -913,3 +913,6 @@ mod recovery;
 
 #[path = "recurring_opds2_runs/transport.rs"]
 mod transport;
+
+#[path = "recurring_opds2_runs/ready.rs"]
+mod ready;

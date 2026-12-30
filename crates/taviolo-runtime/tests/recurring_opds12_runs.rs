@@ -382,6 +382,9 @@ impl Fixture {
 #[path = "recurring_opds12_runs/planning.rs"]
 mod planning;
 
+#[path = "recurring_opds12_runs/ready.rs"]
+mod ready;
+
 #[path = "recurring_opds12_runs/metadata.rs"]
 mod metadata;
 
