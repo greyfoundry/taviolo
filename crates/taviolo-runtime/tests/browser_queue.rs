@@ -193,8 +193,23 @@ fn authenticated_queue_resource_pages_only_own_metadata_without_source_material(
         let first = f.admit(f.scope, "first").await;
         f.admit(f.other, "other").await;
         let last = f.admit(f.scope, "last").await;
-        std::fs::remove_file(f.directory.path().join("acquisition.key")).unwrap();
-        let response = read(&router, Some(&cookie), f.scope.library.0, 0, 1).await;
+        // Close the owner and session handles before removing the fixture key.
+        let Fixture {
+            directory,
+            scope,
+            other,
+            owner,
+            credentials,
+        } = f;
+        drop(router);
+        drop(credentials);
+        owner.shutdown().await.unwrap();
+        std::fs::remove_file(directory.path().join("acquisition.key")).unwrap();
+        let owner = StoreOwner::open(directory.path(), NonZeroU16::new(16).unwrap()).unwrap();
+        let credentials =
+            CredentialService::new(owner.client(), NonZeroU16::new(2).unwrap()).unwrap();
+        let router = queue_router(credentials, true, Duration::from_secs(3600));
+        let response = read(&router, Some(&cookie), scope.library.0, 0, 1).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "no-store");
         let page = value(response).await;
@@ -204,17 +219,17 @@ fn authenticated_queue_resource_pages_only_own_metadata_without_source_material(
         assert_eq!(page["entries"][0]["attempts"], 0);
         assert_eq!(page["entries"][0]["state"]["state"], "ready");
         assert_eq!(page["next_after"], first.get().to_string());
-        let tail =
-            value(read(&router, Some(&cookie), f.scope.library.0, first.get(), 1).await).await;
+        let tail = value(read(&router, Some(&cookie), scope.library.0, first.get(), 1).await).await;
         assert_eq!(tail["entries"][0]["id"], last.get().to_string());
         assert_eq!(tail["next_after"], serde_json::Value::Null);
-        let denied = read(&router, Some(&cookie), f.other.library.0, 0, 1).await;
+        let denied = read(&router, Some(&cookie), other.library.0, 0, 1).await;
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         assert!(value(denied).await.get("entries").is_none());
         assert!(!page.to_string().contains("owned-queue-source"));
         assert!(!page.to_string().contains(&cookie));
-        assert!(!f.directory.path().join("acquisition.key").exists());
-        f.owner.shutdown().await.unwrap();
+        assert!(!directory.path().join("acquisition.key").exists());
+        drop(router);
+        owner.shutdown().await.unwrap();
     });
 }
 
