@@ -400,7 +400,11 @@ fn queue_resource_requires_ordinary_authentication_and_explicit_page_inputs() {
         .await;
         assert_eq!(
             discovery["capabilities"],
-            serde_json::json!(["browser-session-v1", "http-queue-read-v1"])
+            serde_json::json!([
+                "browser-session-v1",
+                "http-queue-read-v1",
+                "http-job-read-v1"
+            ])
         );
         f.owner.shutdown().await.unwrap();
     });

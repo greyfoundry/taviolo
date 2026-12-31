@@ -255,12 +255,23 @@ The [feed configuration fixtures](feed_source_configuration/README.md) exercise 
 
 `recurring_opds12_runs.rs` covers distinct typed XML anchored ownership through the existing job policy and acquisition owner. Its contracts preserve original configuration/policy/ticks, exact retries, current grants and all eight fresh XML ceilings, shared feed/JSON/XML capacity, cross-family schedule exclusivity, native rollback/unknown commits and owned killed/reaped recovery. Format37 installs no source consumer or capture path; the mandatory platform fixtures and20-second child readiness stay unchanged.
 
+## Single-job HTTP and SDK observation
+
+`http_job_observation.rs` uses owned synthetic state and normal session lifecycle
+operations to check the read-only single-job route and SDK. It covers exact queue
+projection parity, source-key-independent cold restore, acknowledged SDK closure,
+missing/foreign records, current grants, logout, explicit configuration, unavailable
+owners and the absence of mutation/query semantics. No provider or production
+endpoint is contacted. These in-process tests do not qualify browser cookie/TLS
+enforcement, a deployed host or a stable complete public API.
+
 ## Implemented browser service contract
 
 `browser_contract.rs` drives the real in-process router using the API crate's
 explicit service description: discovery, normal login, restored session status,
-empty/nonempty queue observations, logout and inactive-cookie handling. It checks
-documented status/media/DTO and response headers, plus default queue omission.
+empty/nonempty queue observations, exact single-job projection, missing records,
+logout and inactive-cookie handling. It checks
+documented status/media/DTO and response headers, plus default omission of both job resources.
 Owned metadata admission starts no source request. The test retains the native
 owner through acknowledged shutdown. It qualifies this draft composition, not
 real browser/TLS hosting or a complete supported-client API matrix.

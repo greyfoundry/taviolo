@@ -38,6 +38,7 @@ fn browser_contract_covers_all_accepted_operations_and_explicit_queue_configurat
             "post /api/v1/session".to_owned(),
             "delete /api/v1/session".to_owned(),
             "get /api/v1/libraries/{library}/http-jobs".to_owned(),
+            "get /api/v1/libraries/{library}/http-jobs/{job}".to_owned(),
         ])
     );
     assert!(

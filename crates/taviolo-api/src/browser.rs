@@ -11,7 +11,7 @@ use utoipa::openapi::{
     security::{ApiKey, ApiKeyValue, SecurityRequirement, SecurityScheme},
 };
 
-/// Describes discovery, normal browser sessions and the explicitly enabled queue.
+/// Describes discovery, normal browser sessions and explicitly enabled queue/job reads.
 /// The host supplies HTTPS and the canonical origin; this document binds no
 /// listener, grants no authority and declares no complete stable public API.
 /// Components remain available separately through [`crate::components_schema`].
@@ -85,6 +85,17 @@ pub fn browser_service_schema(http_queue: bool) -> OpenApi {
             "/api/v1/libraries/{library}/http-jobs",
             PathItemBuilder::new()
                 .operation(HttpMethod::Get, queue)
+                .build(),
+        );
+        let job = operation("getHttpJob", "200", Some("HttpJobObservation"))
+            .securities(Some([session_requirement()]))
+            .parameters(Some(job_parameters()))
+            .response("401", response("A current normal browser session is required; an inactive supplied cookie may be deleted.", Some(("application/problem+json", "Problem"))).header("Set-Cookie", session_cookie_header()).build())
+            .response("404", problem("No existing job was found in the current principal/library scope."));
+        paths = paths.path(
+            "/api/v1/libraries/{library}/http-jobs/{job}",
+            PathItemBuilder::new()
+                .operation(HttpMethod::Get, job)
                 .build(),
         );
     }
@@ -195,5 +206,15 @@ fn queue_parameters() -> [Parameter; 3] {
         ParameterBuilder::new().name("limit").parameter_in(ParameterIn::Query).required(Required::True)
             .description(Some("Canonical decimal page bound, 1..=255, with no default."))
             .schema(Some(ObjectBuilder::new().schema_type(Type::Integer).minimum(Some(1)).maximum(Some(255)))).build(),
+    ]
+}
+
+fn job_parameters() -> [Parameter; 2] {
+    let [library, _, _] = queue_parameters();
+    [
+        library,
+        ParameterBuilder::new().name("job").parameter_in(ParameterIn::Path).required(Required::True)
+            .description(Some("Positive canonical decimal installation-local job ID, at most 9223372036854775807. The read accepts no query or body, observes current session/library/operator authority and starts no source. It does not certify physical stop or completion."))
+            .schema(Some(ObjectBuilder::new().schema_type(Type::String).max_length(Some(19)).pattern(Some("^[1-9][0-9]*$")))).build(),
     ]
 }

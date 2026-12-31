@@ -9,7 +9,11 @@ use std::{
 };
 use taviolo_api::{
     browser_service_schema,
-    v1::{Capabilities, Problem, queue::HttpQueuePage, session::SessionStatus},
+    v1::{
+        Capabilities, Problem,
+        queue::{HttpJobObservation, HttpQueuePage},
+        session::SessionStatus,
+    },
 };
 use taviolo_core::security::Action;
 use taviolo_runtime::{
@@ -48,17 +52,23 @@ fn request(method: &str, target: &str, body: &str, cookie: Option<&str>) -> Requ
     }
     r.body(Body::from(body.to_owned())).unwrap()
 }
-fn target(document: &serde_json::Value, operation_id: &str, library: u128) -> (String, String) {
+fn operation_template<'a>(
+    document: &'a serde_json::Value,
+    operation_id: &str,
+) -> (&'a str, &'a str) {
     let mut found = Vec::new();
     for (path, item) in document["paths"].as_object().unwrap() {
         for method in ["get", "post", "delete"] {
             if item[method]["operationId"] == operation_id {
-                found.push((path, method));
+                found.push((path.as_str(), method));
             }
         }
     }
     assert_eq!(found.len(), 1);
-    let (path, method) = found[0];
+    found[0]
+}
+fn target(document: &serde_json::Value, operation_id: &str, library: u128) -> (String, String) {
+    let (path, method) = operation_template(document, operation_id);
     let mut path = path.replace("{library}", &library.to_string());
     if operation_id == "listHttpJobs" {
         path.push_str("?after=0&limit=50");
@@ -80,20 +90,31 @@ async fn exchange(
         .await
         .unwrap()
 }
+async fn exchange_job(
+    router: &Router,
+    document: &serde_json::Value,
+    library: u128,
+    job: u64,
+    cookie: Option<&str>,
+) -> Response<Body> {
+    let (method, target) = target(document, "getHttpJob", library);
+    assert!(target.contains("{job}"));
+    let target = target.replace("{job}", &job.to_string());
+    router
+        .clone()
+        .oneshot(request(&method, &target, "", cookie))
+        .await
+        .unwrap()
+}
 async fn contract_response(
     document: &serde_json::Value,
     id: &str,
     response: Response<Body>,
     expected_status: StatusCode,
-    library: u128,
+    _library: u128,
 ) -> serde_json::Value {
     assert_eq!(response.status(), expected_status);
-    let (method, target) = target(document, id, library);
-    let template = if target.contains("/http-jobs") {
-        "/api/v1/libraries/{library}/http-jobs"
-    } else {
-        target.as_str()
-    };
+    let (template, method) = operation_template(document, id);
     let description =
         &document["paths"][template][method.to_lowercase()]["responses"][expected_status.as_str()];
     assert!(description.is_object());
@@ -144,6 +165,10 @@ async fn contract_response(
             serde_json::to_value(serde_json::from_value::<HttpQueuePage>(body.clone()).unwrap())
                 .unwrap()
         }
+        "#/components/schemas/HttpJobObservation" => serde_json::to_value(
+            serde_json::from_value::<HttpJobObservation>(body.clone()).unwrap(),
+        )
+        .unwrap(),
         "#/components/schemas/Problem" => {
             serde_json::to_value(serde_json::from_value::<Problem>(body.clone()).unwrap()).unwrap()
         }
@@ -342,6 +367,43 @@ fn documented_browser_exchange_matches_native_discovery_sessions_and_queue() {
         assert_eq!(page["entries"].as_array().unwrap().len(), 1);
         assert_eq!(page["entries"][0]["id"], job.get().to_string());
         assert_eq!(page["next_after"], serde_json::Value::Null);
+        let response = exchange_job(
+            &router,
+            &document,
+            scope.library.0,
+            job.get(),
+            Some(&cookie),
+        )
+        .await;
+        let observation = contract_response(
+            &document,
+            "getHttpJob",
+            response,
+            StatusCode::OK,
+            scope.library.0,
+        )
+        .await;
+        assert_eq!(
+            observation,
+            serde_json::json!({"api_major":1,"entry":page["entries"][0]})
+        );
+        let response = exchange_job(
+            &router,
+            &document,
+            scope.library.0,
+            job.get().checked_add(1).unwrap(),
+            Some(&cookie),
+        )
+        .await;
+        let missing = contract_response(
+            &document,
+            "getHttpJob",
+            response,
+            StatusCode::NOT_FOUND,
+            scope.library.0,
+        )
+        .await;
+        assert_eq!(missing["code"], "not_found");
         let response = exchange(
             &router,
             &document,
@@ -406,6 +468,31 @@ fn documented_browser_exchange_matches_native_discovery_sessions_and_queue() {
         .await;
         assert_eq!(problem["status"], 401);
         assert_eq!(problem["code"], "authentication_required");
+        let response = exchange_job(
+            &router,
+            &document,
+            scope.library.0,
+            job.get(),
+            Some(&cookie),
+        )
+        .await;
+        let deletion = cookie::Cookie::parse(
+            response.headers()["set-cookie"]
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        )
+        .unwrap();
+        assert_eq!(deletion.max_age(), Some(time::Duration::ZERO));
+        let inactive = contract_response(
+            &document,
+            "getHttpJob",
+            response,
+            StatusCode::UNAUTHORIZED,
+            scope.library.0,
+        )
+        .await;
+        assert_eq!(inactive["code"], "authentication_required");
         drop(router);
         owner.shutdown().await.unwrap();
     });
@@ -437,6 +524,11 @@ fn session_only_service_contract_and_native_configuration_both_omit_the_queue() 
             .get("/api/v1/libraries/{library}/http-jobs")
             .is_none()
     );
+    assert!(
+        session["paths"]
+            .get("/api/v1/libraries/{library}/http-jobs/{job}")
+            .is_none()
+    );
     block_on(async {
         let response = exchange(&router, &queue, "listHttpJobs", 1, "", None).await;
         // The disabled composition does not admit the queue query at its shared boundary.
@@ -446,6 +538,8 @@ fn session_only_service_contract_and_native_configuration_both_omit_the_queue() 
             .oneshot(request("GET", "/api/v1/libraries/1/http-jobs", "", None))
             .await
             .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let response = exchange_job(&router, &queue, 1, 1, None).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         drop(router);
         owner.shutdown().await.unwrap();

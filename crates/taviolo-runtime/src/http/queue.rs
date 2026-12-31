@@ -23,7 +23,7 @@ pub(super) struct PageRead {
     after: Option<AcquisitionId>,
     limit: NonZeroU8,
 }
-fn decimal(value: &str) -> Option<u64> {
+pub(super) fn decimal(value: &str) -> Option<u64> {
     if value.is_empty()
         || !value.bytes().all(|x| x.is_ascii_digit())
         || (value.len() > 1 && value.starts_with('0'))

@@ -25,6 +25,31 @@ The response is the existing v1 `HttpQueuePage`: decimal strings retain identifi
 
 `browser_queue.rs` uses owned synthetic in-process state to cover scope, pagination, source independence, restoration, ordinary expiry/logout/password updates, current grants, opt-in configuration and closed-owner errors. These checks do not qualify a real browser UI or a deployed host.
 
+## Optional single-job observation
+
+The same `new_with_http_queue` configuration also advertises `http-job-read-v1`
+and enables `GET /api/v1/libraries/{library}/http-jobs/{job}`. Both handles are
+positive canonical decimal identifiers bounded by the native signed 64-bit range.
+This resource accepts no query fields and supports no mutation methods. The
+session-only constructor exposes neither the route nor its capability.
+
+Reads use the same normal session restoration, current CreateJob grant, trusted
+operator decision and native owner as the queue. A present own job returns
+`HttpJobObservation` with required `api_major: 1` and `entry`, using the identical
+safe entry projection and lifecycle vocabulary as the queue. Missing or foreign
+records under an otherwise permitted library return 404 `not_found`; missing or
+inactive sessions return 401, denied scope/operator decisions return 403, and
+unavailable native state returns a value-free 503. Errors are problem responses,
+never fabricated job states or partial metadata. Existing no-store, nosniff,
+request IDs and shared admission limits apply. A read grants no later effect.
+
+`http_job_observation.rs` exercises the real router and blocking native SDK with
+owned synthetic state, including cold key-independent restoration and exact
+queue/SDK parity after acknowledged owner closure. It retains ordinary grant
+changes/logout, opt-in configuration and unavailable-owner behavior. No source
+is contacted. These checks do not qualify a product browser, hosted deployment,
+mutation API, event stream or complete stable public contract.
+
 ## Request boundary
 
 The configured authority must match Host/URI authority. Host comparison tolerates case and an explicit standard 443 port; conflicting/missing authorities and non-HTTPS absolute URIs deny. Query strings are rejected except for the explicitly enabled and bounded queue target above. Forwarded and X-real-IP headers are rejected until an explicit trusted proxy adapter exists; this router never infers scheme, identity or caller IP from them. Authorization headers belong to a future separately scoped native/device/API credential path and are rejected here.

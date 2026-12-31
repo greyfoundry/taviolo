@@ -1705,6 +1705,25 @@
           }
         }
       },
+      "HttpJobObservation": {
+        "type": "object",
+        "description": "One job observed under the caller's current scope. Absence and unavailable\nstate are transport errors, never fabricated job lifecycle states.",
+        "required": [
+          "api_major",
+          "entry"
+        ],
+        "properties": {
+          "api_major": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "entry": {
+            "$ref": "#/components/schemas/HttpQueueEntry"
+          }
+        }
+      },
       "HttpJobState": {
         "oneOf": [
           {
