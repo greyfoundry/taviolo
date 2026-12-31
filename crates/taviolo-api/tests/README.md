@@ -10,3 +10,10 @@ The session suite verifies strict unknown/duplicate request fields, decoded UTF-
 future-kind/state handling, required observations and actual component exports.
 Native mapping and real CLI pagination/current-grant/owner/key-loss tests exercise
 the producer separately; wire DTOs do not validate caller authority.
+
+`browser_service.rs` checks actual draft operation sets for both explicit native
+compositions, cookie/write-header requirements, request and response DTO references,
+query bounds, problems and response headers. Both reviewed service snapshots must
+match deterministic generation and resolve every local reference. The independent
+runtime `browser_contract.rs` harness consumes the description against the real
+router; neither suite establishes a complete stable API or real-browser hosting.

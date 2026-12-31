@@ -1,9 +1,13 @@
-//! Draft wire models and their generated component schemas.
+//! Draft wire models, component schemas and the implemented browser service description.
 //!
-//! Independent of core rules, runtime state and transport frameworks. No routes
-//! or stable client-compatibility guarantee are defined by this crate.
+//! Independent of core rules, runtime state and transport frameworks. The draft
+//! service schema describes explicit native browser routes; it does not implement
+//! them or declare a complete stable client-compatibility guarantee.
 
 #![forbid(unsafe_code)]
+
+mod browser;
+pub use browser::browser_service_schema;
 
 pub mod v1;
 
