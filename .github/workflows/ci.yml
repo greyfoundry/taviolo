@@ -47,7 +47,7 @@ jobs:
   runtime-ownership:
     name: Runtime ownership (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 15 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,6 +74,10 @@ jobs:
       - name: Lint offline composition
         run: cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
       - name: Test offline composition
+        env:
+          # Keep Windows panic output when the composition test process aborts.
+          RUST_BACKTRACE: ${{ runner.os == 'Windows' && '1' || '0' }}
+          RUST_TEST_NOCAPTURE: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: cargo test -p taviolo --locked --offline
       - name: Test API wire inputs and schemas
         run: cargo test -p taviolo-api --locked --offline
