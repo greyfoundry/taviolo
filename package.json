@@ -9,7 +9,7 @@
   "scripts": {
     "lint": "pnpm lint:markdown && pnpm lint:javascript",
     "lint:markdown": "markdownlint-cli2 \"**/*.{md,mdx}\"",
-    "lint:javascript": "eslint scripts/ docs/*.mjs docs/tests/*.mjs eslint.config.mjs",
+    "lint:javascript": "eslint scripts/ docs/*.mjs docs/tests/*.mjs clients/web/ eslint.config.mjs",
     "test": "node --test scripts/*.test.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "check": "pnpm lint && pnpm test && pnpm check:repository"

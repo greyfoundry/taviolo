@@ -66,6 +66,14 @@ test("documentation validation is always available on PRs without deployment aut
   }
 });
 
+test("the static client has frozen tooling and mandatory pinned browser acceptance", () => {
+  const workflow = new Map(workflows()).get("docs-check.yml");
+  const commands = workflow.jobs.docs.steps.map(step => step.run ?? "");
+  assert.ok(commands.includes("pnpm --dir clients/web install --frozen-lockfile --ignore-scripts"));
+  assert.ok(commands.includes("pnpm --dir clients/web test:browser"));
+  assert.ok(workflow.jobs.docs.steps.every(step => step["continue-on-error"] === undefined));
+});
+
 test("production docs require main, successful validation and an isolated deploy job", () => {
   const workflow = new Map(workflows()).get("docs-deploy.yml");
   assert.ok(workflow, "docs-deploy.yml is missing");
