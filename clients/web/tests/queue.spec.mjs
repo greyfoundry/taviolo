@@ -18,6 +18,7 @@ test.afterEach(async ({ page, browser }, info) => {
   expect(errors.runtime).toEqual([]);
   expect(errors.console.filter(message => !/^Failed to load resource: the server responded with a status of (401|403|503)\b/.test(message))).toEqual([]);
   if (info.status === "passed") {
+    await page.evaluate(() => window.scrollTo(0, 0));
     const screenshot = await page.screenshot({ path: info.outputPath("queue-view.png"), fullPage: true });
     await info.attach("queue-view", { body: screenshot, contentType: "image/png" });
     console.log(JSON.stringify({ test: info.title, project: info.project.name, browserVersion: browser.version(), viewport: page.viewportSize(), runtimeErrors: errors.runtime, expectedFixtureHTTPMessages: errors.console, screenshotSHA256: createHash("sha256").update(screenshot).digest("hex") }));

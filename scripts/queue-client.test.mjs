@@ -177,3 +177,18 @@ test("normal unavailable transport and unsupported page observations never appea
     assert.equal(controller.state.nextAfter, null);
   }
 });
+
+test("a pending queue read leaves loading at its normal deadline", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const queue = createQueueController({ fetchPage: (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("owned read stopped")), { once: true });
+  }) });
+  const pending = queue.selectLibrary("1");
+  assert.equal(queue.state.phase, "loading");
+  context.mock.timers.tick(15_000);
+  await pending;
+  assert.equal(queue.state.phase, "error");
+  assert.deepEqual(queue.state.entries, []);
+  assert.equal(queue.state.nextAfter, null);
+  assert.match(queue.state.message, /unavailable/i);
+});

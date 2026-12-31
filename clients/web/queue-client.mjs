@@ -111,7 +111,7 @@ export function createQueueController({ fetchPage = globalThis.fetch, timeoutMs 
       if (current !== generation) return;
       if (page.next_after !== null && BigInt(page.next_after) <= BigInt(after)) invalid();
       publish({ ...state, phase: page.entries.length ? "loaded" : "empty", entries: page.entries, nextAfter: page.next_after,
-        message: page.entries.length ? `${page.entries.length} queue records on this page.` : "No downloads on this page.", httpStatus: null });
+        message: page.entries.length ? `${page.entries.length} queue ${page.entries.length === 1 ? "record" : "records"} on this page.` : "No downloads on this page.", httpStatus: null });
     } catch (error) {
       if (current !== generation) return;
       publish({ ...state, phase: "error", message: error instanceof TypeError && error.message === "Unsupported queue response"
