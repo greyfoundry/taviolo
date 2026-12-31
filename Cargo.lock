@@ -1364,9 +1364,9 @@ dependencies = [
 
 [[package]]
 name = "orion"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84f0aada8804ae528b6e68c4b3c255d41a6ed3d6dfbc4e0d5e90c3af728dbbb6"
+checksum = "9fedf01303214cf4fa50fa3e526766afa85b025260267ec897e2fe19b97ea42c"
 dependencies = [
  "cmov",
  "ct-codecs",
