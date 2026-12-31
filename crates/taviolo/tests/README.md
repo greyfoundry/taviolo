@@ -1,5 +1,20 @@
 # Entry-point tests
 
+`browser_host_commands.rs` runs the foreground executable with a private recipe,
+generated TLS identity, disposable prepared state and an owned verified TLS
+client. It observes actual readiness and all three route compositions, verifies
+exclusive ownership while serving, then requires successful interrupt shutdown
+and state reopening. Unix fixtures deliver SIGINT and SIGTERM to their own held
+child PID. The native Windows parent invokes its explicitly ignored helper in
+a separate owned console; that helper delivers CTRL-BREAK to the positive CLI
+process-group ID only, never group zero or the CI runner's console. Helper
+success and its marker are mandatory, with bounded waits and owned-tree cleanup
+on failure. Readiness and ordinary child shutdown retain 20-second deadlines.
+Malformed recipes and missing identity files give fixed diagnostics without
+opening native state. Binary units also require grammar/terminal refusal before
+input/configuration and acknowledged state closure after readiness write or
+flush failure. These fixtures do not certify a browser client or production host.
+
 `offline_commands.rs` invokes the actual built binary over parent-owned temporary configuration/state. Eleven portable cases verify help/grammar/exits, noncreating validation, real repeated preparation, owned-root contention, fail-before-database validation, byte bounds, safe output and native Unicode source paths.
 
 Additional Unix cases use a non-UTF8 filename and an explicit source symlink. The Linux FIFO fixture uses the system `mkfifo` utility and requires refusal without waiting for a writer. It is an ordinary failing-on-error case, not a setup-dependent successful skip.

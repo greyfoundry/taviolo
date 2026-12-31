@@ -1,8 +1,9 @@
-//! Local operator commands and joined outbound HTTP; no exposed listener.
+//! Explicit local operator commands, outbound capture and foreground TLS hosting.
 
 #![forbid(unsafe_code)]
 
 mod behavior_profiles;
+mod browser_host;
 mod browser_schema;
 mod content;
 mod discovery_aliases;
@@ -39,6 +40,8 @@ use taviolo_runtime::persistence::{DatabaseError, prepare_database};
 const USAGE: &str = "usage:
   taviolo --help
   taviolo export-browser-schema-v1 --composition <session|http-queue>
+  taviolo serve-browser --config <path>
+  serve-browser reads one bounded version-1 private host recipe from piped stdin only
   taviolo check-config --config <path>
   taviolo prepare-state --config <path>
   taviolo provision-local-scope --config <path> --request-key <key>
@@ -131,6 +134,7 @@ enum Failure {
     Output,
     Content(taviolo_runtime::execution::native::NativeContentError),
     RecurringInterest(taviolo_runtime::execution::native::NativeRecurringInterestError),
+    BrowserOperator(taviolo_runtime::execution::native::BrowserOperatorError),
 }
 
 impl fmt::Display for Failure {
@@ -146,6 +150,7 @@ impl fmt::Display for Failure {
             Self::Output => f.write_str("offline command output failed"),
             Self::Content(error) => error.fmt(f),
             Self::RecurringInterest(error) => error.fmt(f),
+            Self::BrowserOperator(error) => error.fmt(f),
         }
     }
 }
@@ -249,6 +254,13 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| command == "serve-browser")
+    {
+        let input = io::stdin();
+        return browser_host::execute(arguments, output, input.lock(), input.is_terminal());
+    }
     if arguments
         .first()
         .is_some_and(|command| command == "export-browser-schema-v1")

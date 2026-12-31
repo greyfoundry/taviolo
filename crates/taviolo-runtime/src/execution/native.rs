@@ -5,6 +5,8 @@ mod browser_host;
 pub use browser_host::{
     BrowserHostComposition, BrowserHostError, BrowserHostSettings, serve_browser_until,
 };
+mod browser_operator;
+pub use browser_operator::{BrowserOperatorError, serve_browser};
 mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_intervals;

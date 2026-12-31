@@ -1,6 +1,74 @@
 # Taviolo entry points
 
-Thin composition for local operator administration and one-shot native content commands. It depends on runtime APIs, not SQLx, a second domain model or a scheduler. These commands expose no incoming listener.
+Thin composition for local operator administration, one-shot native content commands and explicit foreground TLS hosting. It depends on runtime APIs, not SQLx, a second domain model or a scheduler. Only `serve-browser` opens an incoming listener.
+
+## Foreground browser host
+
+`serve-browser --config operator.json` uses an already-prepared, exclusively
+available state root. Prepare state and administer local accounts/grants through
+the existing explicit commands first. Hosting creates none of them and starts
+no acquisition or recurring worker. While running, this host owns the root;
+separate offline commands cannot administer that same root concurrently.
+
+Supply one complete JSON object through **piped stdin**, followed by EOF, with
+at most 8192 raw bytes including whitespace. All fields below are required;
+unknown fields, unsupported versions and incomplete documents are refused.
+Keep the recipe in operator-controlled private storage rather than command
+arguments or shared logs. It contains identity file paths, never inline keys.
+For example, a POSIX operator can pipe their private file into the command:
+
+```sh
+cat private-host.json | taviolo serve-browser --config operator.json
+```
+
+```json
+{
+  "schema_version": 1,
+  "address": "127.0.0.1:8443",
+  "canonical_origin": "https://taviolo.example:8443",
+  "certificate_chain": "/absolute/operator/certificate-chain.pem",
+  "private_key": "/absolute/operator/private-key.pem",
+  "password_workers": 1,
+  "session_lifetime_seconds": 3600,
+  "requests_per_minute": 60,
+  "max_in_flight": 8,
+  "max_connections": 8,
+  "composition": { "kind": "session" }
+}
+```
+
+Use absolute identity paths native to the current platform. The existing TLS
+loader validates the selected PEM identity before native state is opened;
+there is no cleartext fallback or automatic certificate provisioning. The bind
+address is numeric and explicit. The canonical external HTTPS origin is
+independent: a numeric address or port zero does not create a usable DNS name,
+certificate, proxy configuration or browser origin. The operator owns those
+deployment prerequisites. No forwarding-header trust is added.
+
+Use `{"kind":"http_queue","operator_permits":true}` (or explicit `false`)
+to select queue and job observation routes. This enables the existing route
+composition, not library permission. Current authenticated identity and grants
+are still required. `session` selects only the existing session composition.
+Nonzero resource budgets and whole-second session lifetime retain the SDK's
+existing constructor bounds; there are no listener, origin or budget defaults.
+
+The only successful startup line is `browser service ready: <bound-address>`
+on stdout, flushed after binding and signal registration and before serving.
+It discloses the explicit actual address, not the recipe or identity paths.
+Readiness output failure closes the listener and acknowledges store closure
+before returning an error. Diagnostics are fixed categories. Exit codes are
+0 after ordinary acknowledged stop, 1 for an operational failure, and 2 for
+invalid command grammar.
+
+Unix SIGINT/SIGTERM and Windows CTRL-C/CTRL-BREAK request ordinary foreground
+shutdown. Owned network work ends before acknowledged store shutdown. Forced
+termination, process crashes or unwinding give no successful acknowledgment;
+connection closure does not prove admitted work did not commit. Existing
+password-worker cancellation/join limits remain unchanged. Signal registration
+is process-wide and can outlive the receiver; embedded callers should use the
+signal-free `serve_browser_until` SDK entry point with their own stop future.
+This command is developer composition, not complete client, service-manager,
+installer, minimum-OS, physical-device or production-release qualification.
 
 ## Native content commands
 
@@ -247,7 +315,7 @@ Password commands require the current prepared database schema, never initialize
 
 ## Scope and tests
 
-The CLI combines local administration and one-target outbound HTTP using existing OS permissions. Password verification and guarded HTTP/session mapping exist in the runtime library. An exposed listener, remote-client login and device access, external credential providers, other typed profile families/presets, unattended orchestration and packaged installation remain future work.
+The CLI combines local administration, one-target outbound HTTP and explicit foreground browser TLS hosting using existing OS permissions. Password verification and guarded HTTP/session mapping use the runtime library. Device access, external credential providers, other typed profile families/presets, unattended orchestration and packaged installation remain future work. Foreground hosting is not complete client, installation or production acceptance.
 
 ```sh
 cargo clippy -p taviolo --all-targets --locked --offline -- -D warnings
