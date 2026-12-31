@@ -2,7 +2,7 @@
 
 Owns versioned wire DTOs, problem details, capabilities and schema generation.
 
-The `v1` module contains draft discovery, problem, session and read-only HTTP queue responses plus the strict `SessionLogin` request. Unknown response fields and capability names are tolerated; requests reject unknown/duplicate fields and bound decoded UTF-8 inputs. Runtime authority and semantic HTTP validation are separate from deserialisation.
+The `v1` module contains draft discovery, problem, session and read-only HTTP queue and single-job responses plus the strict `SessionLogin` request. Unknown response fields and capability names are tolerated; requests reject unknown/duplicate fields and bound decoded UTF-8 inputs. Runtime authority and semantic HTTP validation are separate from deserialisation.
 
 Password request values use an owned zeroizing wrapper with redacted Debug and no Clone/Display/serialization. Explicit byte transfer moves the allocation into the recipient's secret boundary. This does not erase transport/parser/caller copies or cover process abort. The optional discovery setup flag reveals no account names or counts. Runtime [browser mapping](../taviolo-runtime/src/http/README.md) consumes these independent DTOs.
 
@@ -30,14 +30,22 @@ state changes. The component-only document declares no routes. The separate serv
 below adds implemented operations; neither document completes a product client,
 pause control, event stream or stable API compatibility matrix.
 
+`HttpJobObservation` wraps one entry using the same safe metadata vocabulary.
+The native `inspect_http_job_json_v1` SDK and opt-in runtime single-job read
+exercise it through acknowledged native ownership and the normal session scope,
+respectively. Missing or unavailable records do not acquire invented lifecycle
+states. The envelope requires both `api_major` and `entry`; consumers tolerate
+additive fields and retain unknown kinds/states explicitly.
+
 ## Implemented browser service contract
 
 `browser_service_schema(false)` describes four explicit discovery/session operations.
 `browser_service_schema(true)` additionally describes the explicitly enabled HTTP
-queue read. Configuration is an explicit input, not a remote capability claim.
+queue page and single-job reads (six operations in total). Configuration is an
+explicit input, not a remote capability claim.
 The typed OpenAPI 3.1 document reuses the actual DTO components, supplies operation
 IDs, cookie authentication, required write headers, body/media types, queue
-parameters and fixed application problem responses. It supplies no server address
+parameters, precise single-job handles and fixed application problem responses. It supplies no server address
 or caller authority. Follow the runtime's [browser mapping](../taviolo-runtime/src/http/README.md)
 for the native composition, canonical HTTPS origin and current permission policy.
 
@@ -53,8 +61,9 @@ cargo test -p taviolo-runtime --test browser_contract --locked --offline
 The service snapshots remain separate from `v1-components.json`. Schema tests
 check deterministic bytes and local references; the native harness drives the
 real router using documented methods, paths and response models through discovery,
-login, restored status, empty/nonempty queue observations, logout and inactive
-session handling. It also checks the default composition omits the queue. These
+login, restored status, empty/nonempty queue observations, exact single-job
+projection, missing records, logout and inactive-session handling. It also checks
+the default composition omits both job resources. These
 are owned in-process tests, not browser/TLS-host, network-client or complete
 supported-platform acceptance.
 

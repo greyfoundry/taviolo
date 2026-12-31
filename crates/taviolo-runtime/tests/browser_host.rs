@@ -318,6 +318,12 @@ fn sdk_host_runs_explicit_compositions_over_verified_tls_and_restores_its_sessio
                     let discovery = request(&client, address, "GET", "/api", "", None).await;
                     assert!(discovery.starts_with("HTTP/1.1 200"));
                     assert_eq!(value(&discovery)["local_password_setup_needed"], false);
+                    let expected_capabilities = if matches!(composition, BrowserHostComposition::Session) {
+                        serde_json::json!(["browser-session-v1"])
+                    } else {
+                        serde_json::json!(["browser-session-v1", "http-queue-read-v1", "http-job-read-v1"])
+                    };
+                    assert_eq!(value(&discovery)["capabilities"], expected_capabilities);
                     let cookie = if restart {
                         previous_cookie.unwrap()
                     } else {
@@ -338,6 +344,26 @@ fn sdk_host_runs_explicit_compositions_over_verified_tls_and_restores_its_sessio
                     if expected_queue_status=="HTTP/1.1 200" {
                         assert_eq!(value(&page)["entries"],serde_json::json!([]));
                     }
+                    let missing_job = request(
+                        &client,
+                        address,
+                        "GET",
+                        &format!("/api/v1/libraries/{library}/http-jobs/1"),
+                        "",
+                        Some(&cookie),
+                    ).await;
+                    let expected_job_status = if expected_queue_status == "HTTP/1.1 403" {
+                        "HTTP/1.1 403"
+                    } else {
+                        "HTTP/1.1 404"
+                    };
+                    assert!(missing_job.starts_with(expected_job_status));
+                    let problem = value(&missing_job);
+                    assert_eq!(problem["code"], if expected_job_status == "HTTP/1.1 403" {
+                        "access_denied"
+                    } else {
+                        "not_found"
+                    });
                     stop.send(()).unwrap();
                     cookie
                 })

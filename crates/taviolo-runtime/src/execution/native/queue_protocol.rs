@@ -1,14 +1,16 @@
 //! Versioned queue response through the existing acknowledged native reader.
-use super::{NativeContentError, list_http_jobs};
+use super::{NativeContentError, inspect_http, list_http_jobs};
 use crate::{
     configuration::BootstrapConfig,
     persistence::{
-        acquisitions::{AcquisitionId, AcquisitionQueueEntry, AcquisitionQueuePage},
+        acquisitions::{
+            AcquisitionId, AcquisitionQueueEntry, AcquisitionQueuePage, AcquisitionRecord,
+        },
         local_authority::ProvisionedScope,
     },
 };
 use std::num::NonZeroU8;
-use taviolo_api::v1::queue::{HttpJobState, HttpQueueEntry, HttpQueuePage};
+use taviolo_api::v1::queue::{HttpJobObservation, HttpJobState, HttpQueueEntry, HttpQueuePage};
 use taviolo_core::jobs::JobState;
 
 /// Reads one bounded live page and serializes the draft v1 queue response.
@@ -30,6 +32,31 @@ pub fn list_http_jobs_json_v1(
     serde_json::to_string(&wire_page(page)).map_err(|_| NativeContentError::Output)
 }
 
+/// Reads one scoped job and serializes the draft v1 safe observation only after
+/// the existing native reader acknowledges owner closure. A missing own record
+/// remains `None`; no source material is opened and no state is changed.
+///
+/// # Errors
+/// Preserves native permission/state/closure errors. Serialization returns the
+/// fixed output category and never a partial response.
+pub fn inspect_http_job_json_v1(
+    config: &BootstrapConfig,
+    scope: ProvisionedScope,
+    job: AcquisitionId,
+) -> Result<Option<String>, NativeContentError> {
+    inspect_http(config, scope, job)?
+        .map(|record| serde_json::to_string(&wire_observation(record)))
+        .transpose()
+        .map_err(|_| NativeContentError::Output)
+}
+
+pub(crate) fn wire_observation(record: AcquisitionRecord) -> HttpJobObservation {
+    HttpJobObservation {
+        api_major: 1,
+        entry: wire_record(record),
+    }
+}
+
 pub(crate) fn wire_page(page: AcquisitionQueuePage) -> HttpQueuePage {
     HttpQueuePage {
         api_major: 1,
@@ -40,17 +67,20 @@ pub(crate) fn wire_page(page: AcquisitionQueuePage) -> HttpQueuePage {
                 AcquisitionQueueEntry::Blocked(id) => HttpQueueEntry::Blocked {
                     id: id.get().to_string(),
                 },
-                AcquisitionQueueEntry::Record(record) => HttpQueueEntry::Job {
-                    id: record.id.get().to_string(),
-                    max_bytes: record.max_bytes.to_string(),
-                    attempts: record.snapshot.attempts,
-                    max_attempts: record.snapshot.max_attempts.get(),
-                    created_at_unix_seconds: record.created_at.to_string(),
-                    state: wire_state(record.snapshot.state),
-                },
+                AcquisitionQueueEntry::Record(record) => wire_record(record),
             })
             .collect(),
         next_after: page.next_after.map(|id| id.get().to_string()),
+    }
+}
+fn wire_record(record: AcquisitionRecord) -> HttpQueueEntry {
+    HttpQueueEntry::Job {
+        id: record.id.get().to_string(),
+        max_bytes: record.max_bytes.to_string(),
+        attempts: record.snapshot.attempts,
+        max_attempts: record.snapshot.max_attempts.get(),
+        created_at_unix_seconds: record.created_at.to_string(),
+        state: wire_state(record.snapshot.state),
     }
 }
 fn wire_state(state: JobState) -> HttpJobState {

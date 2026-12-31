@@ -107,6 +107,13 @@ blocked entries retain their place and fixed kind. Every existing operation
 lifecycle is mapped without inventing progress, physical-stop or pause evidence.
 This is a headless native protocol consumer, not an HTTP queue endpoint or UI.
 
+`inspect_http_job_json_v1` observes one existing scoped job through `inspect_http`
+and returns an optional serialized `HttpJobObservation`. It shares the queue's
+exact metadata projection, opens no source key and retains every current native
+grant and owner-closure requirement. Missing or foreign records remain `None`;
+state/permission/closure errors remain typed native errors, with no partial JSON
+on error. It is read-only and grants no authority for a later job effect.
+
 ## State-free service contract export
 
 `browser_contract.rs` exposes `browser_service_json_v1(http_queue)` without a
@@ -124,8 +131,9 @@ their acknowledged owner lifecycle. A complete stable API/SDK is not declared.
 ready, shutdown)` for native SDK hosts. Supply an already-prepared installation,
 caller-loaded `TlsIdentity`, explicit numeric address, canonical external HTTPS
 origin, password-worker/session/admission/connection budgets and either session
-routes or queue routes with an explicit operator decision. Existing constructors
-validate their original bounds. The origin is independent of the bind address;
+routes or HTTP observation routes with an explicit operator decision. `HttpQueue`
+includes both bounded queue pages and single-job observations; selecting that
+composition grants no library authority. Existing constructors validate their original bounds. The origin is independent of the bind address;
 port zero never invents an externally usable origin or browser deployment.
 
 The host rejects a nested Tokio context, owns a current-thread runtime and the
