@@ -374,3 +374,94 @@ fn original_id_opds2_capacity_deferral_retains_exact_run_and_existing_live_lease
     network.close();
     block_on(f.owner.shutdown()).unwrap();
 }
+
+#[test]
+fn native_owned_source_root_reuses_context_and_closes_before_cold_replay() {
+    use taviolo_runtime::{
+        configuration::BootstrapConfig, execution::native as native_root,
+        persistence::StateAuthority,
+    };
+    let network = HttpFixture::new(|_| Reply::Raw(response(200, "", BODY)));
+    let origin = format!("http://owned-native-opds2.test:{}", network.address.port());
+    let address = network.address;
+    let (f, input) = configured(&format!("{origin}/original"));
+    let first = block_on(f.owner.client().plan_next_recurring_opds2_run(
+        f.scope.principal,
+        f.scope.library,
+        true,
+        input,
+    ))
+    .unwrap()
+    .unwrap()
+    .record
+    .id;
+    let second = block_on(f.owner.client().plan_next_recurring_opds2_run(
+        f.scope.principal,
+        f.scope.library,
+        true,
+        next(&f, input),
+    ))
+    .unwrap()
+    .unwrap()
+    .record
+    .id;
+    block_on(f.owner.shutdown()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("operator.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1, "state_root": f.root.path(), "max_parallelism": 8,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let config = BootstrapConfig::from_file(&path).unwrap();
+    let observed =
+        native_root::with_source_observations(&config, f.scope, source(&origin, address), |host| {
+            let mut observed = Vec::new();
+            for original in [first, second] {
+                let Some(PlannedObservationOutcome::Attempted(ObservationEvent::Observed {
+                    run,
+                    observation,
+                })) = host.observe_original_opds2(
+                    original,
+                    limits(),
+                    Opds2RunFailureDisposition::Fail,
+                )?
+                else {
+                    panic!("selected original was not observed")
+                };
+                assert_eq!(run, original);
+                observed.push(observation);
+            }
+            Ok(observed)
+        })
+        .unwrap();
+    assert_eq!(observed.len(), 2);
+    for (observation, original) in observed.iter().zip([first, second]) {
+        assert_eq!(observation.run.id, original);
+        assert_eq!(observation.run.configuration.reference, input.configuration);
+        assert_eq!(observation.run.state, JobState::Completed);
+        assert_eq!(observation.run.attempts, 1);
+        assert_eq!(observation.run.trigger.cycle.admitted, 0);
+    }
+    assert_eq!(network.requests().len(), 2);
+    // The returned receipt follows source shutdown and acknowledged store closure.
+    drop(StateAuthority::try_acquire(f.root.path()).unwrap());
+    network.close();
+    let replay =
+        native_root::with_source_observations(&config, f.scope, source(&origin, address), |host| {
+            host.observe_original_opds2(second, limits(), Opds2RunFailureDisposition::Fail)
+        })
+        .unwrap()
+        .unwrap();
+    let PlannedObservationOutcome::Replayed(retained) = replay else {
+        panic!("cold completed original must replay without a producer")
+    };
+    assert_eq!(retained.run.id, second);
+    assert_eq!(retained.generation, observed[1].generation);
+    assert_eq!(retained.run.attempts, 1);
+    assert_eq!(retained.run.trigger.cycle.admitted, 0);
+    drop(StateAuthority::try_acquire(f.root.path()).unwrap());
+}
