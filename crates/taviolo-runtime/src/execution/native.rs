@@ -8,6 +8,7 @@ mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
+mod source_observation_root;
 mod source_plans;
 mod source_runs;
 use super::http::{
@@ -65,6 +66,7 @@ pub use source_configurations::{
     inspect_opds12_source_configuration_head, revise_feed_source_configuration,
     revise_opds2_source_configuration, revise_opds12_source_configuration,
 };
+pub use source_observation_root::with_source_observations;
 pub use source_plans::{
     SourceRunMode, SourceRunPlanInput, bind_recurring_feed_schedule, bind_recurring_opds2_schedule,
     bind_recurring_opds12_schedule, inspect_recurring_feed_schedule,
@@ -105,6 +107,7 @@ pub enum NativeContentError {
     Request(RequestError<AcquisitionError>),
     Content(ContentError),
     Source(HttpError),
+    Observation(super::source_observations::SourceObservationError),
     Execution(super::http::HttpExecutionError),
 }
 impl fmt::Display for NativeContentError {
@@ -147,6 +150,7 @@ impl fmt::Display for NativeContentError {
                 Ok(())
             }
             Self::Source(error) => error.fmt(f),
+            Self::Observation(error) => error.fmt(f),
             Self::Execution(error) => error.fmt(f),
         }
     }

@@ -78,3 +78,22 @@ lifecycle and per-family SDK. `SourceRunMode` selects observe or pending-drain;
 this immutable adoption kind is separate from fetching or executing anything.
 Original retries require the original complete context, while current grants
 remain mandatory. No new schema, queue, registry, listener or backend is added.
+
+## Owned source observation root
+
+`with_source_observations` transfers a caller-created `HttpSourceOwner` into one
+existing native `owned` lifecycle. Its trusted callback can reuse the same
+`SourceObservationContext` across finite source operations with explicit original
+handles, bounds and feed eligibility. No second store, source worker factory,
+timer, automatic plan or media admission is added. The borrowed lower-level
+context remains available for hosts that retain their own owners and controls.
+
+On ordinary return the transferred HTTP owner is positively joined before
+acknowledged store closure, including when the callback returns a typed error.
+Closure errors take precedence over its outcome; inspect original durable records
+before retrying. Callback unwind produces no success receipt and retains existing
+Drop responsibilities. This root installs no process signals or in-flight control
+and does not implement unattended scheduling. Tests in all three source fixture families exercise two original runs within
+one root and producer-offline cold replay. The feed fixture additionally verifies
+retained receipts after a typed callback error. A compile-fail example prevents
+the borrowed context from escaping its owners.
