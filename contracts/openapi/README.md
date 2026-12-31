@@ -25,3 +25,9 @@ review and native contract-test commands. Deterministic snapshot/reference tests
 and the real in-process runtime harness qualify the stated composition. Server
 addresses, trusted hosting, browser enforcement and wider API/SDK compatibility
 remain separate responsibilities.
+
+The standalone executable can export the same reviewed service descriptions with
+`export-browser-schema-v1 --composition session` or `--composition http-queue`.
+The [command guide](../../crates/taviolo/README.md#state-free-browser-contract-export)
+describes state-free use and output failure handling. This reuses the existing
+API generator; it adds no independently maintained route/schema definition.

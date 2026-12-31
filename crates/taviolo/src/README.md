@@ -14,3 +14,9 @@ The original text command is unchanged. Listing is read-only and acknowledges
 owner closure before output. Error diagnostics stay on stderr with nonzero exit;
 there is no success-shaped empty page on permission or ownership failure. See
 API queue components for exact string scalars and live-pagination semantics.
+
+`browser_schema.rs` handles only `export-browser-schema-v1` with one explicit
+`--composition session|http-queue`. It delegates generation to the state-free
+native SDK, writes and flushes the complete document, and maps output failures to
+the existing fixed diagnostic. It consumes no config/stdin, creates no owner or
+listener and changes no other command's routing or policy.

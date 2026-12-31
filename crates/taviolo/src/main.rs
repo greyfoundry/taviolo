@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod behavior_profiles;
+mod browser_schema;
 mod content;
 mod discovery_aliases;
 mod discovery_cycle_sources;
@@ -37,6 +38,7 @@ use taviolo_runtime::persistence::{DatabaseError, prepare_database};
 
 const USAGE: &str = "usage:
   taviolo --help
+  taviolo export-browser-schema-v1 --composition <session|http-queue>
   taviolo check-config --config <path>
   taviolo prepare-state --config <path>
   taviolo provision-local-scope --config <path> --request-key <key>
@@ -247,6 +249,12 @@ fn execute_profile(arguments: &[OsString], output: &mut impl Write) -> Result<()
 }
 
 fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failure> {
+    if arguments
+        .first()
+        .is_some_and(|command| command == "export-browser-schema-v1")
+    {
+        return browser_schema::execute(arguments, output);
+    }
     if arguments
         .first()
         .is_some_and(|command| source_runs::recognizes(command))

@@ -1,7 +1,7 @@
 # Blocking local operator composition
 
 This directory holds focused consumers of the existing native store APIs.
-The parent `owned` lifecycle retains the single authoritative `StoreOwner`
+For stateful operations, the parent `owned` lifecycle retains the single authoritative `StoreOwner`
 through operation completion and acknowledged shutdown.
 
 `discovery_sources.rs` accepts bounded exact identity input and composes stable
@@ -105,3 +105,14 @@ state mutation. Handles, 64-bit ceilings and times use exact decimal strings;
 blocked entries retain their place and fixed kind. Every existing operation
 lifecycle is mapped without inventing progress, physical-stop or pause evidence.
 This is a headless native protocol consumer, not an HTTP queue endpoint or UI.
+
+## State-free service contract export
+
+`browser_contract.rs` exposes `browser_service_json_v1(http_queue)` without a
+bootstrap/root argument. It reuses the API crate's implemented draft service
+generator and returns deterministic pretty JSON with one newline, matching the
+reviewed session-only or explicitly queue-enabled snapshot. This export opens no
+state, source, network, worker or listener; it requires no owner shutdown and
+supplies no current runtime capability or authority. Serialization errors use the
+existing value-free output category. The original stateful native operations keep
+their acknowledged owner lifecycle. A complete stable API/SDK is not declared.
