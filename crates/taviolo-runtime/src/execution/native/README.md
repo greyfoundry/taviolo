@@ -58,3 +58,15 @@ acknowledged `owned` lifecycle. Scope, current grants, original references and
 compatible-state validation remain SDK responsibilities. They start no claim,
 network request or worker and do not resolve document addresses. Current run
 state is distinct from the original complete bounded observation receipt.
+
+## Explicit source occurrence adoption
+
+`SourceRunPlanInput` reads one bounded complete recipe, with required original
+schedule/predecessor/configuration/alias choices, interest revision, attempt
+ceiling and current caller preferences. It shares the established discovery
+policy/patch grammar and derives the operator ceiling from `BootstrapConfig`.
+The nine typed schedule bind/inspect and plan functions use the existing `owned`
+lifecycle and per-family SDK. `SourceRunMode` selects observe or pending-drain;
+this immutable adoption kind is separate from fetching or executing anything.
+Original retries require the original complete context, while current grants
+remain mandatory. No new schema, queue, registry, listener or backend is added.

@@ -52,3 +52,16 @@ The cases retain the original configuration after later edits and enforce
 current grants and native scope. CLI units cover exact grammar before config
 loading, every native lifecycle state including reconciliation uncertainty,
 and acknowledged owner closure even when output rejects a missing result.
+
+## Explicit source planning contracts
+
+`source_plan_commands.rs` covers both observe and pending-drain for feed, OPDS2
+and OPDS1.2 through the actual CLI. Owned synthetic fixtures verify exact binding,
+no-due/no-progress, original occurrence recovery after configuration/alias edits
+and later plans, mode conflicts, current grants and scope, and zero media jobs,
+attempts or completed observations. Scalar binding/inspection leave stdin open.
+The shared test-only fixture lives in `support/source_plan_fixture.rs`.
+CLI units prove closure before rejected binding/plan output and exact retry in
+both modes. Native readers cover full references/context, bootstrap ceilings,
+explicit first/after and none/exact choices, strict private diagnostics and the
+8192-raw-byte bound. No test creates a source HTTP owner or contacts a provider.
