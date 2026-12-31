@@ -31,3 +31,15 @@ The standalone executable can export the same reviewed service descriptions with
 The [command guide](../../crates/taviolo/README.md#state-free-browser-contract-export)
 describes state-free use and output failure handling. This reuses the existing
 API generator; it adds no independently maintained route/schema definition.
+
+## Explicit job control composition
+
+`v1-browser-http-queue-control.json` adds one operation to the unchanged
+read-only queue document: `POST /api/v1/libraries/{library}/http-jobs/{job}/cancel`.
+Generate it with the same API example using `http-queue-control`, or export it
+without state through `taviolo export-browser-schema-v1 --composition http-queue-control`.
+It describes an empty request body, required JSON media type and origin/request
+headers, normal cookie authentication, exact string IDs and the existing
+`HttpJobObservation` result. Cancellation records native intent; it does not
+acknowledge physical worker stop or released capacity. This remains a draft
+implemented-resource contract, not complete public API qualification.

@@ -35,3 +35,11 @@ Storage retains at most 32 rows per principal and 4096 per installation, includi
 Migration 5 adds immutable typed bindings without rewriting credential records or migrations 1-4. The state directory, SQLite pages/WAL and backups contain bearer material and need trusted local access protection; deletion is not secure erasure. Fixed errors do not retain bearer values, record JSON or raw library/SQL sources. Owned-buffer zeroization does not cover library/caller/allocator/OS copies or process abort.
 
 This native interface requires no loopback HTTP. Browser cookies, HTTPS/proxy trust, CSRF/origin checks, remote rate limits, native/device/API access policy and external-provider secret references remain separate implementation gates before a network listener.
+
+The crate-private job cancellation adapter passes a restored session as a
+condition to one owned store transaction. It does not turn `check_permission`
+into an effect permit. `session_job_tests.rs` uses only normal completed
+logout, password revision, grant revocation, expiry, operator denial and a
+separate service context to verify unchanged ready jobs after denial; the
+current session cancels and repeats idempotently. No endpoint or external
+provider is used by those synthetic in-process lifecycle cases.

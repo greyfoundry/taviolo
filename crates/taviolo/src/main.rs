@@ -39,7 +39,7 @@ use taviolo_runtime::persistence::{DatabaseError, prepare_database};
 
 const USAGE: &str = "usage:
   taviolo --help
-  taviolo export-browser-schema-v1 --composition <session|http-queue>
+  taviolo export-browser-schema-v1 --composition <session|http-queue|http-queue-control>
   taviolo serve-browser --config <path>
   serve-browser reads one bounded version-1 private host recipe from piped stdin only
   taviolo check-config --config <path>

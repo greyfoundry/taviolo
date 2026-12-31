@@ -58,6 +58,7 @@ struct Recipe {
 enum Composition {
     Session,
     HttpQueue { operator_permits: bool },
+    HttpQueueControl { operator_permits: bool },
 }
 
 /// Serves the native browser host in the foreground until a process interrupt.
@@ -105,6 +106,9 @@ pub fn serve_browser(
             Composition::Session => BrowserHostComposition::Session,
             Composition::HttpQueue { operator_permits } => {
                 BrowserHostComposition::HttpQueue { operator_permits }
+            }
+            Composition::HttpQueueControl { operator_permits } => {
+                BrowserHostComposition::HttpQueueControl { operator_permits }
             }
         },
     };

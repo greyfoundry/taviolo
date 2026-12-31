@@ -20,6 +20,7 @@ use std::{
 pub enum BrowserHostComposition {
     Session,
     HttpQueue { operator_permits: bool },
+    HttpQueueControl { operator_permits: bool },
 }
 
 /// Trusted caller settings, with no default address, origin or resource budgets.
@@ -138,6 +139,15 @@ pub(super) fn serve_browser_with_shutdown<Stop: Future<Output = ()>>(
             ),
             BrowserHostComposition::HttpQueue { operator_permits } => {
                 BrowserAuth::new_with_http_queue(
+                    sessions,
+                    &settings.canonical_origin,
+                    settings.requests_per_minute,
+                    settings.max_in_flight,
+                    operator_permits,
+                )
+            }
+            BrowserHostComposition::HttpQueueControl { operator_permits } => {
+                BrowserAuth::new_with_http_queue_control(
                     sessions,
                     &settings.canonical_origin,
                     settings.requests_per_minute,

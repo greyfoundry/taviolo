@@ -16,7 +16,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use cookie::{Cookie, SameSite};
 use governor::{
@@ -77,6 +77,7 @@ where
 struct Shared {
     sessions: SessionService,
     http_queue: Option<bool>,
+    http_job_control: bool,
     policy: Policy,
     admission: Arc<dyn Admission>,
     slots: Arc<Semaphore>,
@@ -105,7 +106,14 @@ impl BrowserAuth {
         requests_per_minute: NonZeroU32,
         max_in_flight: NonZeroU16,
     ) -> Result<Self, BrowserAuthError> {
-        Self::construct(sessions, origin, requests_per_minute, max_in_flight, None)
+        Self::construct(
+            sessions,
+            origin,
+            requests_per_minute,
+            max_in_flight,
+            None,
+            false,
+        )
     }
     /// Enables the bounded read-only queue resource with an explicit trusted
     /// operator decision. Share clones/router views of one installation instance.
@@ -125,6 +133,29 @@ impl BrowserAuth {
             requests_per_minute,
             max_in_flight,
             Some(operator_permits),
+            false,
+        )
+    }
+    /// Explicitly enables queue/job observation and durable job cancellation.
+    /// Session validity and current library authority are checked in the same
+    /// owned transaction as cancellation. No worker or new grant is created.
+    ///
+    /// # Errors
+    /// Preserves the existing origin and shared admission bounds.
+    pub fn new_with_http_queue_control(
+        sessions: SessionService,
+        origin: &str,
+        requests_per_minute: NonZeroU32,
+        max_in_flight: NonZeroU16,
+        operator_permits: bool,
+    ) -> Result<Self, BrowserAuthError> {
+        Self::construct(
+            sessions,
+            origin,
+            requests_per_minute,
+            max_in_flight,
+            Some(operator_permits),
+            true,
         )
     }
     fn construct(
@@ -133,6 +164,7 @@ impl BrowserAuth {
         requests_per_minute: NonZeroU32,
         max_in_flight: NonZeroU16,
         http_queue: Option<bool>,
+        http_job_control: bool,
     ) -> Result<Self, BrowserAuthError> {
         let policy = Policy::new(origin)?;
         if requests_per_minute.get() > 6000 || max_in_flight.get() > 64 {
@@ -143,6 +175,7 @@ impl BrowserAuth {
             shared: Arc::new(Shared {
                 sessions,
                 http_queue,
+                http_job_control,
                 policy,
                 admission,
                 slots: Arc::new(Semaphore::new(usize::from(max_in_flight.get()))),
@@ -160,6 +193,9 @@ impl BrowserAuth {
             router = router
                 .route(queue::PATH, get(queue::read))
                 .route(job::PATH, get(job::read));
+        }
+        if self.shared.http_job_control {
+            router = router.route(job::CANCEL_PATH, post(job::cancel));
         }
         router
             .fallback(not_found)
@@ -321,6 +357,9 @@ async fn discovery(State(shared): State<Arc<Shared>>, request: Request) -> Respo
                 if shared.http_queue.is_some() {
                     capabilities.push("http-queue-read-v1".into());
                     capabilities.push("http-job-read-v1".into());
+                }
+                if shared.http_job_control {
+                    capabilities.push("http-job-cancel-v1".into());
                 }
                 capabilities
             },

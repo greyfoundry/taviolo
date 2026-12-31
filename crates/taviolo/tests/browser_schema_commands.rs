@@ -114,6 +114,35 @@ fn queue_schema_command_is_exact_and_repeatable_without_native_configuration() {
 }
 
 #[test]
+fn control_schema_command_describes_only_the_explicit_additional_operation() {
+    let directory = owned_directory();
+    let output = run(
+        &[
+            "export-browser-schema-v1",
+            "--composition",
+            "http-queue-control",
+        ],
+        directory.path(),
+    );
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let cancel = &document["paths"]["/api/v1/libraries/{library}/http-jobs/{job}/cancel"]["post"];
+    assert_eq!(cancel["operationId"], "cancelHttpJob");
+    assert!(cancel.get("requestBody").is_none());
+    assert_eq!(
+        cancel["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/HttpJobObservation"
+    );
+    let read_only: serde_json::Value =
+        serde_json::from_slice(&reviewed("v1-browser-http-queue.json")).unwrap();
+    for (path, operation) in read_only["paths"].as_object().unwrap() {
+        assert_eq!(&document["paths"][path], operation);
+    }
+    unchanged(directory.path());
+}
+
+#[test]
 fn schema_composition_is_explicit_and_invalid_syntax_emits_no_document() {
     let directory = owned_directory();
     for arguments in [
@@ -154,10 +183,8 @@ fn help_lists_the_state_free_schema_command_without_loading_configuration() {
     let output = run(&["--help"], directory.path());
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty());
-    assert!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .contains("export-browser-schema-v1 --composition <session|http-queue>")
-    );
+    assert!(String::from_utf8(output.stdout).unwrap().contains(
+        "export-browser-schema-v1 --composition <session|http-queue|http-queue-control>"
+    ));
     unchanged(directory.path());
 }

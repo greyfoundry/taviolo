@@ -569,3 +569,19 @@ or permissions of a running installation. See the [API contract](../taviolo-api/
 for semantic bounds and the [reviewed snapshots](../../contracts/openapi/README.md).
 Wire major 1 remains draft; this command does not declare a complete stable API,
 serve a host, provision accounts or qualify a product client.
+
+## Explicit browser job cancellation
+
+To opt into observation plus cancellation, select
+`{"kind":"http_queue_control","operator_permits":true}` (or explicit `false`)
+in the existing private host recipe. Existing `session` and `http_queue`
+recipes retain their behavior. Current normal sessions, scoped download grants
+and the operator decision remain required. See the
+[browser mapping](../taviolo-runtime/src/http/README.md#explicit-queue-control)
+for the empty-body cancellation request and precise response. Acknowledgment
+records durable cancellation intent, not physical worker stop or freed capacity.
+Export this draft contract without a host or configuration:
+
+```sh
+taviolo export-browser-schema-v1 --composition http-queue-control
+```

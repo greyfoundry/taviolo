@@ -133,6 +133,20 @@ fn discovery(
     client: &tokio_rustls::TlsConnector,
     address: std::net::SocketAddr,
 ) -> serde_json::Value {
+    let response = https(
+        client,
+        address,
+        b"GET /api HTTP/1.1\r\nHost: taviolo.test\r\nConnection: close\r\n\r\n",
+    );
+    assert!(response.starts_with("HTTP/1.1 200"));
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+fn https(
+    client: &tokio_rustls::TlsConnector,
+    address: std::net::SocketAddr,
+    request: &[u8],
+) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -143,20 +157,105 @@ fn discovery(
             let tcp = tokio::net::TcpStream::connect(address).await.unwrap();
             let name = rustls_pki_types::ServerName::try_from("taviolo.test").unwrap();
             let mut tls = client.connect(name, tcp).await.unwrap();
-            tls.write_all(b"GET /api HTTP/1.1\r\nHost: taviolo.test\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
+            tls.write_all(request).await.unwrap();
             tls.flush().await.unwrap();
             let mut response = Vec::new();
             tls.take(32769).read_to_end(&mut response).await.unwrap();
             assert!(response.len() <= 32768);
-            let response = String::from_utf8(response).unwrap();
-            assert!(response.starts_with("HTTP/1.1 200"));
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+            String::from_utf8(response).unwrap()
         })
         .await
         .expect("owned fixture HTTPS deadline")
     })
+}
+
+fn prepare_control_job(
+    config: &Path,
+    root: &Path,
+    scope: taviolo_runtime::persistence::local_authority::ProvisionedScope,
+) -> u64 {
+    use std::num::{NonZeroU16, NonZeroU32};
+    use taviolo_runtime::{
+        credentials::{CredentialService, LoginName, Password},
+        persistence::{
+            acquisitions::{AcquisitionKey, HttpAcquisitionRequest, SourceUri},
+            store::StoreOwner,
+        },
+    };
+    let settings = taviolo_runtime::configuration::BootstrapConfig::from_file(config).unwrap();
+    taviolo_runtime::execution::native::set_download_grant(&settings, scope, true).unwrap();
+    let owner = StoreOwner::open(root, NonZeroU16::new(8).unwrap()).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let job = runtime.block_on(async {
+        CredentialService::new(owner.client(), NonZeroU16::MIN)
+            .unwrap()
+            .set_password(
+                scope.principal,
+                &LoginName::parse("owned-controller").unwrap(),
+                0,
+                Password::new(b"owned control fixture passphrase".to_vec()).unwrap(),
+            )
+            .await
+            .unwrap();
+        owner
+            .client()
+            .admit_http_acquisition(
+                scope.principal,
+                scope.library,
+                true,
+                &AcquisitionKey::parse("owned-control-job").unwrap(),
+                HttpAcquisitionRequest::new(
+                    SourceUri::from_owned("https://fixture.invalid/owned-control".into()).unwrap(),
+                    128,
+                    3,
+                )
+                .unwrap(),
+                NonZeroU32::MIN,
+            )
+            .await
+            .unwrap()
+            .record
+            .id
+            .get()
+    });
+    runtime.block_on(owner.shutdown()).unwrap();
+    job
+}
+
+fn cancel_owned_job(
+    client: &tokio_rustls::TlsConnector,
+    address: std::net::SocketAddr,
+    library: u128,
+    job: u64,
+) {
+    let body = r#"{"login_name":"owned-controller","password":"owned control fixture passphrase"}"#;
+    let response = https(client, address, format!("POST /api/v1/session HTTP/1.1\r\nHost: taviolo.test\r\nOrigin: https://taviolo.test\r\nX-Taviolo-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+    assert!(response.starts_with("HTTP/1.1 200"));
+    let cookie = response
+        .split_once("\r\n\r\n")
+        .unwrap()
+        .0
+        .lines()
+        .find_map(|line| {
+            line.split_once(':')
+                .filter(|(name, _)| name.eq_ignore_ascii_case("set-cookie"))
+                .map(|(_, value)| value.trim().split(';').next().unwrap().to_owned())
+        })
+        .unwrap();
+    for suffix in ["/cancel", "/cancel", ""] {
+        let method = if suffix.is_empty() { "GET" } else { "POST" };
+        let response = https(client, address, format!("{method} /api/v1/libraries/{library}/http-jobs/{job}{suffix} HTTP/1.1\r\nHost: taviolo.test\r\nOrigin: https://taviolo.test\r\nX-Taviolo-Request: 1\r\nContent-Type: application/json\r\nContent-Length: 0\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n").as_bytes());
+        assert!(response.starts_with("HTTP/1.1 200"));
+        let value: serde_json::Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(value["api_major"], 1);
+        assert_eq!(value["entry"]["id"], job.to_string());
+        assert_eq!(value["entry"]["state"]["state"], "cancelled");
+        assert_eq!(value["entry"]["attempts"], 0);
+    }
 }
 
 fn signal_host(process: &mut OwnedChild, signal: &str) {
@@ -216,14 +315,15 @@ fn host_lifecycle(signal: &str) {
         store::StoreOwner,
     };
     // Keep this binary's retired-address observation separate from allocation
-    // by its other signal fixture. All three compositions remain exercised.
+    // by its other signal fixture. The three existing compositions stay exercised.
     static LISTENER_OBSERVATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _observation = LISTENER_OBSERVATION.lock().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let config = bootstrap(directory.path());
     let root = directory.path().join("unprepared-state");
     std::fs::create_dir(&root).unwrap();
-    provision_local_scope(&root, &ProvisioningKey::parse("owned-cli-host").unwrap()).unwrap();
+    let scope =
+        provision_local_scope(&root, &ProvisioningKey::parse("owned-cli-host").unwrap()).unwrap();
     let generated = rcgen::generate_simple_self_signed(vec!["taviolo.test".into()]).unwrap();
     let cert = directory.path().join("PRIVATE_CERTIFICATE_SENTINEL.pem");
     let key = directory.path().join("PRIVATE_KEY_SENTINEL.pem");
@@ -243,7 +343,10 @@ fn host_lifecycle(signal: &str) {
         serde_json::json!({"kind":"session"}),
         serde_json::json!({"kind":"http_queue", "operator_permits":false}),
         serde_json::json!({"kind":"http_queue", "operator_permits":true}),
+        serde_json::json!({"kind":"http_queue_control", "operator_permits":true}),
     ] {
+        let controlled_job = (composition["kind"] == "http_queue_control")
+            .then(|| prepare_control_job(&config, &root, scope));
         let input = serde_json::to_vec(&serde_json::json!({
             "schema_version":1, "address":"127.0.0.1:0",
             "canonical_origin":"https://taviolo.test",
@@ -296,6 +399,13 @@ fn host_lifecycle(signal: &str) {
         let observed = discovery(&client, address);
         let capabilities = if composition["kind"] == "session" {
             serde_json::json!(["browser-session-v1"])
+        } else if controlled_job.is_some() {
+            serde_json::json!([
+                "browser-session-v1",
+                "http-queue-read-v1",
+                "http-job-read-v1",
+                "http-job-cancel-v1"
+            ])
         } else {
             serde_json::json!([
                 "browser-session-v1",
@@ -304,7 +414,13 @@ fn host_lifecycle(signal: &str) {
             ])
         };
         assert_eq!(observed["capabilities"], capabilities);
-        assert_eq!(observed["local_password_setup_needed"], true);
+        assert_eq!(
+            observed["local_password_setup_needed"],
+            controlled_job.is_none()
+        );
+        if let Some(job) = controlled_job {
+            cancel_owned_job(&client, address, scope.library.0, job);
+        }
         signal_host(&mut process, signal);
         let status = process
             .0
@@ -359,7 +475,9 @@ fn foreground_tls_host_acknowledges_owned_console_break_and_releases_state() {
     let err = bounded(helper.0.stderr.take().unwrap());
     let status = helper
         .0
-        .wait_timeout(Duration::from_secs(240))
+        // Four compositions, each retaining 20-second ready/sender/stop bounds;
+        // the control composition also performs five separately bounded TLS calls.
+        .wait_timeout(Duration::from_secs(400))
         .unwrap()
         .expect("owned console fixture deadline");
     let stdout = String::from_utf8(out.join().unwrap()).unwrap();

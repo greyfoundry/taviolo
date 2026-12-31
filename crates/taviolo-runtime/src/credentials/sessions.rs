@@ -204,6 +204,11 @@ pub(crate) struct SessionRow {
     pub id: String,
     pub binding: Binding,
 }
+// An input condition for a single store transaction, never a reusable permit.
+pub(crate) struct SessionCondition {
+    pub id: String,
+    pub binding: Binding,
+}
 impl SessionRow {
     fn record(self) -> Result<Record, SessionError> {
         let binding = self.binding.validate()?;
@@ -519,6 +524,36 @@ impl SessionService {
             _ => Err(SessionError::Integrity),
         }
     }
+    pub(crate) async fn cancel_http_job(
+        &self,
+        current: &AuthenticatedSession,
+        library: LibraryId,
+        operator_permits: bool,
+        job: crate::persistence::acquisitions::AcquisitionId,
+    ) -> Result<
+        Option<crate::persistence::acquisitions::AcquisitionRecord>,
+        RequestError<crate::persistence::acquisitions::AcquisitionError>,
+    > {
+        use crate::persistence::acquisitions::AcquisitionError;
+        if !Arc::ptr_eq(&self.context, &current.context) || !operator_permits {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        let Some(id) = current.session.id() else {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        };
+        self.adapter
+            .store
+            .cancel_authenticated_acquisition(
+                SessionCondition {
+                    id: id.to_string(),
+                    binding: current.binding,
+                },
+                library,
+                operator_permits,
+                job,
+            )
+            .await
+    }
     /// Deletes this bearer session; repetition is harmless. Other sessions survive.
     ///
     /// # Errors
@@ -544,3 +579,7 @@ impl SessionService {
 #[cfg(test)]
 #[path = "session_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "session_job_tests.rs"]
+mod job_tests;

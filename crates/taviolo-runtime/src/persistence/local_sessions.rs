@@ -8,6 +8,34 @@ use crate::credentials::sessions::{
 use sqlx::{Connection, SqliteConnection};
 use taviolo_core::security::PrincipalId;
 
+// Runs only inside the caller's owned write transaction. The existing session
+// check samples current time and checks persisted binding/generation and scope;
+// this function does not begin or commit a separate observation transaction.
+pub(super) async fn permits(
+    connection: &mut SqliteConnection,
+    condition: crate::credentials::sessions::SessionCondition,
+    library: taviolo_core::security::LibraryId,
+    action: taviolo_core::security::Action,
+    operator_permits: bool,
+) -> Result<bool, SessionError> {
+    match apply_at(
+        connection,
+        SessionOperation::Check {
+            id: condition.id,
+            binding: condition.binding,
+            library,
+            action,
+            operator_permits,
+        },
+        now()?,
+    )
+    .await?
+    {
+        SessionOutcome::Allowed(value) => Ok(value),
+        _ => Err(SessionError::Integrity),
+    }
+}
+
 pub(super) async fn apply(
     connection: &mut SqliteConnection,
     operation: SessionOperation,

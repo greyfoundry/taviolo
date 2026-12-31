@@ -641,6 +641,27 @@ impl StoreClient {
         }
     }
 
+    pub(crate) async fn cancel_authenticated_acquisition(
+        &self,
+        session: crate::credentials::sessions::SessionCondition,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    ) -> Result<Option<AcquisitionRecord>, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::CancelAuthenticated {
+                session,
+                library,
+                operator_permits,
+                id,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Record(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     pub(crate) async fn sessions(
         &self,
         operation: SessionOperation,

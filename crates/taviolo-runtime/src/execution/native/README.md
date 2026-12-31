@@ -169,3 +169,14 @@ It reuses the typed host ownership above. Embedded callers should retain
 registers no process signals. The executable's explicit recipe, diagnostics,
 readiness line and stop semantics are described in the
 [foreground CLI guide](../../../../taviolo/README.md#foreground-browser-host).
+
+### Explicit browser job control
+
+`BrowserHostComposition::HttpQueueControl { operator_permits }` selects the
+separate observation-and-cancellation router. Existing `Session` and `HttpQueue`
+variants retain their route/capability behavior. The foreground private recipe
+selects it with `{"kind":"http_queue_control","operator_permits":true}` or
+explicit `false`; this never creates a grant. `browser_control_service_json_v1()`
+exports the corresponding draft service document without opening state.
+Cancellation uses the same owned store and acknowledges durable intent only;
+existing worker ownership, physical-stop and retained-capacity rules remain.
