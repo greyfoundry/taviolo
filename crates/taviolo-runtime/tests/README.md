@@ -254,3 +254,13 @@ The [feed configuration fixtures](feed_source_configuration/README.md) exercise 
 `opds12_document_custody.rs` retains distinct supplied whole XML against exact typed configuration revisions. It covers all parser ceilings, document kinds and inherited context, byte/part boundaries, cold full-input retries, keyless metadata, scopes and complete native recovery without source or capture effects. Its owned child retains the existing20-second readiness deadline; native migration36 uses the separately produced accepted-format35 historical fixture.
 
 `recurring_opds12_runs.rs` covers distinct typed XML anchored ownership through the existing job policy and acquisition owner. Its contracts preserve original configuration/policy/ticks, exact retries, current grants and all eight fresh XML ceilings, shared feed/JSON/XML capacity, cross-family schedule exclusivity, native rollback/unknown commits and owned killed/reaped recovery. Format37 installs no source consumer or capture path; the mandatory platform fixtures and20-second child readiness stay unchanged.
+
+## Single-job HTTP and SDK observation
+
+`http_job_observation.rs` uses owned synthetic state and normal session lifecycle
+operations to check the read-only single-job route and SDK. It covers exact queue
+projection parity, source-key-independent cold restore, acknowledged SDK closure,
+missing/foreign records, current grants, logout, explicit configuration, unavailable
+owners and the absence of mutation/query semantics. No provider or production
+endpoint is contacted. These in-process tests do not qualify browser cookie/TLS
+enforcement, a deployed host or a stable complete public API.

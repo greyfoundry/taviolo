@@ -75,6 +75,7 @@ fn schema_exports_only_real_draft_components_and_no_endpoints() {
         schemas.keys().map(String::as_str).collect::<Vec<_>>(),
         [
             "Capabilities",
+            "HttpJobObservation",
             "HttpJobState",
             "HttpQueueEntry",
             "HttpQueuePage",

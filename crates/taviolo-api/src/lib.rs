@@ -17,6 +17,7 @@ pub mod v1;
         v1::Capabilities,
         v1::Problem,
         v1::queue::HttpQueuePage,
+        v1::queue::HttpJobObservation,
         v1::queue::HttpQueueEntry,
         v1::queue::HttpJobState,
         v1::session::SessionLogin,

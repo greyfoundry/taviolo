@@ -10,3 +10,8 @@ The session suite verifies strict unknown/duplicate request fields, decoded UTF-
 future-kind/state handling, required observations and actual component exports.
 Native mapping and real CLI pagination/current-grant/owner/key-loss tests exercise
 the producer separately; wire DTOs do not validate caller authority.
+
+`job_observation.rs` checks single-record precision, the required envelope,
+additive response compatibility, explicit unknown states/kinds and generated
+schema correspondence. Runtime consumers are covered by the owned HTTP/SDK
+harness; these components do not declare a complete endpoint contract.

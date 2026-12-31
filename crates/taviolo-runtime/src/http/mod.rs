@@ -1,5 +1,6 @@
 //! Browser session HTTP mapping for an explicitly secured host composition.
 //! BrowserAuth binds nothing; BrowserServer supplies explicit native TLS hosting.
+mod job;
 mod policy;
 mod queue;
 mod server;
@@ -156,7 +157,9 @@ impl BrowserAuth {
             .route("/api", get(discovery))
             .route("/api/v1/session", get(status).post(login).delete(logout));
         if self.shared.http_queue.is_some() {
-            router = router.route(queue::PATH, get(queue::read));
+            router = router
+                .route(queue::PATH, get(queue::read))
+                .route(job::PATH, get(job::read));
         }
         router
             .fallback(not_found)
@@ -317,6 +320,7 @@ async fn discovery(State(shared): State<Arc<Shared>>, request: Request) -> Respo
                 let mut capabilities = vec!["browser-session-v1".into()];
                 if shared.http_queue.is_some() {
                     capabilities.push("http-queue-read-v1".into());
+                    capabilities.push("http-job-read-v1".into());
                 }
                 capabilities
             },

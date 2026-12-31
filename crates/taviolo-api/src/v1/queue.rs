@@ -4,6 +4,15 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+/// One job observed under the caller's current scope. Absence and unavailable
+/// state are transport errors, never fabricated job lifecycle states.
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
+pub struct HttpJobObservation {
+    #[schema(maximum = 65535)]
+    pub api_major: u16,
+    pub entry: HttpQueueEntry,
+}
+
 /// One bounded live page; refresh visible entries to observe state changes.
 /// Pagination is not a cross-request snapshot or a change-event stream.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]

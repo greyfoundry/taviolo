@@ -105,3 +105,10 @@ state mutation. Handles, 64-bit ceilings and times use exact decimal strings;
 blocked entries retain their place and fixed kind. Every existing operation
 lifecycle is mapped without inventing progress, physical-stop or pause evidence.
 This is a headless native protocol consumer, not an HTTP queue endpoint or UI.
+
+`inspect_http_job_json_v1` observes one existing scoped job through `inspect_http`
+and returns an optional serialized `HttpJobObservation`. It shares the queue's
+exact metadata projection, opens no source key and retains every current native
+grant and owner-closure requirement. Missing or foreign records remain `None`;
+state/permission/closure errors remain typed native errors, with no partial JSON
+on error. It is read-only and grants no authority for a later job effect.
