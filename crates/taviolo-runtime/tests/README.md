@@ -284,3 +284,16 @@ reviewed service snapshots byte-for-byte, including the trailing newline; repeat
 calls remain deterministic. The standalone CLI suite consumes this same facade.
 No listener or source is started and no owner/permission/transport qualification
 is inferred from exporting the description.
+
+## Owned SDK browser hosting
+
+`browser_host.rs` exercises the blocking native host through generated fixture
+certificates and disposable prepared roots. Six cases retain exclusive native
+ownership until stop, positively reopen the root after ordinary stop/readiness
+failure/occupied bind/invalid budgets, and refuse nested runtime entry before
+root access. Actual verified loopback TLS drives discovery, login, restored
+status and queue observation across two host instances for session-only,
+queue-enabled and explicit operator-denied compositions. A held shutdown channel
+keeps those hosts active until the independent fixture finishes; request and
+readiness deadlines bound fixture waits. No production endpoint, external trust
+change, source acquisition, real browser or complete server release is involved.

@@ -84,6 +84,15 @@ Shutdown stops accepting first, drains existing connections for at most ten seco
 
 `tls_server.rs` uses generated test certificates with normal native hostname/trust verification and actual TCP: login/logout/revocation, plaintext denial, parser/router bounds, saturation/recovery, cancellation, graceful draining and separate native ownership. Private paused-time duplex tests verify handshake/header/HTTP/drain deadlines and dropped ownership. No test changes global OS trust. These tests establish the stated native integration, not actual browser cookie enforcement, a supported deployment profile or a released server command.
 
+The blocking native SDK's [`serve_browser_until`](../execution/native/README.md#owned-browser-host)
+composes this existing listener, one password/session/router instance and the
+prepared store with an explicit caller readiness callback and shutdown future.
+It acknowledges native store closure after transport completion, including typed
+startup or readiness errors. The lower-level constructors retain their existing
+contracts; no new TLS/session policy, implicit authority or executable server
+configuration is added. `browser_host.rs` tests that composition using owned
+loopback fixtures, normal TLS verification and persisted session restoration.
+
 ## Draft service description
 
 The independent API crate's `browser_service_schema(http_queue)` and reviewed
