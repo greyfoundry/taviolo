@@ -367,6 +367,10 @@ pub struct SessionService {
     context: Arc<()>,
 }
 impl SessionService {
+    /// Native request composition stays bound to this service's existing owner.
+    pub(crate) fn store_client(&self) -> crate::persistence::store::StoreClient {
+        self.adapter.store.clone()
+    }
     /// Minimal local-password discovery, not remote provisioning or account inventory.
     ///
     /// # Errors

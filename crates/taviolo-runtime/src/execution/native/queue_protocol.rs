@@ -30,7 +30,7 @@ pub fn list_http_jobs_json_v1(
     serde_json::to_string(&wire_page(page)).map_err(|_| NativeContentError::Output)
 }
 
-fn wire_page(page: AcquisitionQueuePage) -> HttpQueuePage {
+pub(crate) fn wire_page(page: AcquisitionQueuePage) -> HttpQueuePage {
     HttpQueuePage {
         api_major: 1,
         entries: page

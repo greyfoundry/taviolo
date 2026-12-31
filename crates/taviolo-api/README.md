@@ -19,7 +19,8 @@ cargo run -p taviolo-api --example schema --locked --offline > contracts/openapi
 Review generated changes and rerun tests. The snapshot test detects drift from the actual DTO-derived OpenAPI 3.1 components. The document has no operations; it is not a complete endpoint contract.
 
 Queue response components are exercised through the native `list-http-json-v1`
-command. IDs/cursors, byte ceilings and 64-bit times are decimal strings to
+command and the explicitly enabled runtime HTTP queue resource described in the
+[browser mapping](../taviolo-runtime/src/http/README.md). IDs/cursors, byte ceilings and 64-bit times are decimal strings to
 preserve exact values in browser clients. Attempts remain bounded 32-bit numbers.
 Known lifecycle states are explicit; unknown additive kinds/states remain unknown.
 A blocked entry occupies its queue position without fabricated job metadata.
