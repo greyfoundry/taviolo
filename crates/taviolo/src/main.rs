@@ -13,6 +13,7 @@ mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
+mod source_plans;
 mod source_runs;
 
 use std::ffi::{OsStr, OsString};
@@ -71,6 +72,16 @@ const USAGE: &str = "usage:
   taviolo inspect-opds2-source-run|inspect-opds2-source-run-observation --config <path> --principal <id> --library <id> --run <id>
   taviolo inspect-opds12-source-run|inspect-opds12-source-run-observation --config <path> --principal <id> --library <id> --run <id>
   source-run metadata commands read no stdin and start no source request or work claim
+  taviolo bind-feed-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-feed-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-feed-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  taviolo bind-opds2-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-opds2-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-opds2-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  taviolo bind-opds12-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>
+  taviolo inspect-opds12-source-schedule --config <path> --principal <id> --library <id> --interest <id>
+  taviolo plan-next-opds12-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>
+  source-run planning reads one bounded complete JSON recipe; binding commands read no stdin
   taviolo revise-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --expected-revision <n>
   taviolo inspect-feed-source-configuration --config <path> --principal <id> --library <id> --source <id> --revision <n>
   taviolo inspect-feed-source-configuration-head --config <path> --principal <id> --library <id> --source <id>
@@ -240,6 +251,13 @@ fn execute(arguments: &[OsString], output: &mut impl Write) -> Result<(), Failur
         .is_some_and(|command| source_runs::recognizes(command))
     {
         return source_runs::execute(arguments, output);
+    }
+    if arguments
+        .first()
+        .is_some_and(|command| source_plans::recognizes(command))
+    {
+        let input = io::stdin();
+        return source_plans::execute(arguments, output, input.lock(), input.is_terminal());
     }
     if arguments
         .first()

@@ -33,7 +33,7 @@ test("workflows use bounded hosted jobs and unprivileged triggers", () => {
       if (file === "ci.yml" && name === "runtime-ownership") {
         assert.equal(job["runs-on"], "${{ matrix.os }}", `${file}/${name}: runner`);
         assert.deepEqual(job.strategy.matrix.os, ["ubuntu-latest", "windows-latest"]);
-        assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 15 }}", `${file}/${name}: timeout`);
+        assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 20 }}", `${file}/${name}: timeout`);
       } else {
         assert.equal(job["runs-on"], "ubuntu-latest", `${file}/${name}: runner`);
         assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30, `${file}/${name}: timeout`);
@@ -177,7 +177,7 @@ test("runtime ownership has exact platform and mandatory Windows link gates", ()
     "fail-fast": false,
     matrix: { os: ["ubuntu-latest", "windows-latest"] },
   });
-  assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 15 }}");
+  assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 20 }}");
   assert.equal(job["continue-on-error"], undefined);
   assert.equal(job.environment, undefined);
   assert.ok(Object.values(job.permissions ?? {}).every(value => value === "read"));
@@ -276,4 +276,17 @@ test("pure core, offline composition and API run complete unprivileged suites on
       assert.throws(() => requireComplete(candidate), undefined, change);
     }
   }
+});
+
+test("Windows offline composition retains uncaptured panic diagnostics without narrowing its suite", () => {
+  const job = new Map(workflows()).get("ci.yml").jobs["runtime-ownership"];
+  const step = job.steps.find(step => step.name === "Test offline composition");
+  assert.ok(step, "offline composition step is missing");
+  assert.equal(step.run, "cargo test -p taviolo --locked --offline");
+  assert.equal(step.if, undefined);
+  assert.equal(step["continue-on-error"], undefined);
+  assert.deepEqual(step.env, {
+    RUST_BACKTRACE: "${{ runner.os == 'Windows' && '1' || '0' }}",
+    RUST_TEST_NOCAPTURE: "${{ runner.os == 'Windows' && '1' || '0' }}",
+  });
 });

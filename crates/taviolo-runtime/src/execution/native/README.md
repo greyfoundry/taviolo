@@ -66,3 +66,15 @@ Pages retain original run records in due-time/ID order; cursors remain bound to
 the same source, mode and cutoff across cold owner reopen. A due row does not
 establish fresh execution eligibility or reserve capacity, and a live traversal
 is not a snapshot. No run is planned, claimed or observed by listing it.
+
+## Explicit source occurrence adoption
+
+`SourceRunPlanInput` reads one bounded complete recipe, with required original
+schedule/predecessor/configuration/alias choices, interest revision, attempt
+ceiling and current caller preferences. It shares the established discovery
+policy/patch grammar and derives the operator ceiling from `BootstrapConfig`.
+The nine typed schedule bind/inspect and plan functions use the existing `owned`
+lifecycle and per-family SDK. `SourceRunMode` selects observe or pending-drain;
+this immutable adoption kind is separate from fetching or executing anything.
+Original retries require the original complete context, while current grants
+remain mandatory. No new schema, queue, registry, listener or backend is added.

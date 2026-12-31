@@ -421,3 +421,62 @@ Document addresses, provider bodies, local names and keys are omitted. Inspectio
 requires current scoped grants and acknowledges store closure before output.
 It makes no claim, source request, policy adoption or media admission; a complete
 bounded document receipt does not establish provider exhaustion or media success.
+
+## Explicit recurring source planning
+
+For each `feed`, `opds2` and `opds12` family, use:
+
+- `bind-<family>-source-schedule --config <path> --principal <id> --library <id> --interest <id> --schedule <id>`
+- `inspect-<family>-source-schedule --config <path> --principal <id> --library <id> --interest <id>`
+- `plan-next-<family>-source-run --config <path> --principal <id> --library <id> --mode <observe-or-pending-drain>`
+
+Binding and association inspection read no stdin. Planning requires piped JSON
+with one complete original recipe, bounded to 8192 raw bytes including whitespace.
+For a synthetic schedule anchored at UTC second 100, an example recipe is:
+
+```json
+{
+  "schedule": {"id": 1, "revision": 1},
+  "previous": {"kind": "first"},
+  "observed_at": 100,
+  "interest_revision": 1,
+  "configuration": {"source": 1, "revision": 1},
+  "alias": {"kind": "none"},
+  "max_attempts": 2,
+  "context": {
+    "default_parallelism": 2,
+    "default_discovery": {
+      "cadence": {"interval_seconds": 60, "catch_up": "all"},
+      "recurring_item_limit": 4,
+      "initial_backfill": {"kind": "disabled"},
+      "order": "oldest_observed"
+    },
+    "bounds": {
+      "minimum_interval_seconds": 30,
+      "max_recurring_items": 16,
+      "max_backfill_admissions": 4,
+      "max_recent_selection": 64
+    }
+  }
+}
+```
+
+Use `previous: {"kind":"after","tick":0}` for an exact predecessor in the
+selected schedule revision, and `alias: {"kind":"exact","id":1,"revision":1}`
+for original alias provenance. The first/after and none/exact choices are required.
+Group/operation parallelism and discovery patches retain their existing optional
+inheritance grammar; the interest supplies its stored subscription preferences.
+The bootstrap configuration supplies the operator ceiling, which JSON cannot
+replace. Native input does not clamp preferences or adopt current defaults;
+the existing SDK validates the resulting policy and current scoped grants.
+
+Binding is exact and idempotent. Planning commits at most one anchored occurrence;
+`due false` advances no position. Retry uncertain output with the same scope,
+mode, complete JSON and bootstrap-derived context. Changing the bootstrap ceiling
+changes that context. Later desired configuration/alias heads do not reinterpret
+an original occurrence, and changing its mode is refused. New plans still require
+compatible current enabled intent, configuration and policy. Output includes
+original numeric references, effective policy ceilings and current native state;
+addresses, keys and local names are omitted. Success follows acknowledged store
+closure. These commands start no request, claim, worker, timer or media admission;
+a plan establishes no provider exhaustion, completion or physical-stop proof.
