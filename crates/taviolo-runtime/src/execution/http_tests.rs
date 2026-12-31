@@ -635,7 +635,9 @@ fn publish_http_child_ready() {
 
 fn wait_for_http_child_ready(child: &mut std::process::Child, ready: &std::path::Path) {
     let started = Instant::now();
-    let deadline = started + Duration::from_secs(20);
+    // Windows CI exhausted 20s while preparing this native fixture.
+    // The separate 8s/12s shutdown assertions still start only after readiness.
+    let deadline = started + Duration::from_secs(if cfg!(windows) { 45 } else { 20 });
     loop {
         assert!(
             Instant::now() < deadline,

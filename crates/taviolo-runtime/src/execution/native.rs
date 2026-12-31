@@ -11,6 +11,7 @@ mod recurring_interests;
 mod source_configurations;
 mod source_observation_root;
 pub use queue_protocol::list_http_jobs_json_v1;
+pub(crate) use queue_protocol::wire_page as http_queue_page_v1;
 mod source_plans;
 mod source_runs;
 use super::http::{

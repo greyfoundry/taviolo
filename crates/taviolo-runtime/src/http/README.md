@@ -13,9 +13,21 @@ Construct one `BrowserAuth::new(sessions, canonical_https_origin, requests_per_m
 
 Successful login generates a fresh library session ID and retires a supplied prior session after the new state is verified. Request-supplied IDs never select the newly issued session. Current retained-session limits still apply; logout may be required before another login at capacity. A failed response or connection can follow an issued session, which remains bounded by native retention/expiry/maintenance. Lost delivery and uncertain state failures do not prove that no commit occurred.
 
+## Optional queue observation
+
+`BrowserAuth::new_with_http_queue(sessions, origin, requests_per_minute, max_in_flight, operator_permits)` explicitly adds `http-queue-read-v1` to discovery and enables `GET /api/v1/libraries/{library}/http-jobs?after=0&limit=50`. The existing constructor remains session-only. The operator decision is trusted host configuration, never a request field. This constructor binds no address and does not start a transfer.
+
+The library is a positive canonical decimal native identifier. Both query fields are required exactly once, with no other fields: `after=0` starts a page, a positive acquisition ID continues it, and `limit` is 1-255. Identifiers are bounded by the native signed 64-bit range; the ASCII query is at most 64 bytes. Existing routes continue to reject queries.
+
+Each read restores the ordinary native session, checks the current library grant and operator decision, and reads through that same installation owner using the existing bounded queue projection. The principal comes from the session. Current revocation, password-generation changes, fixed expiry and logout still apply. Missing/inactive sessions return 401; a denied current grant/operator decision returns 403; unavailable state returns a value-free 503. A read is an observation, not permission for a later effect.
+
+The response is the existing v1 `HttpQueuePage`: decimal strings retain identifier/byte/time precision, explicit nullable continuation distinguishes the end, and existing lifecycle/blocked states keep their established meaning. Paging is live, not a snapshot or cross-page consistency guarantee. No source URL, source key, attempt identity, progress percentage, paused state or offline-availability claim is added. A source key is unnecessary for this metadata-only read. The host still owns native shutdown and acknowledgment.
+
+`browser_queue.rs` uses owned synthetic in-process state to cover scope, pagination, source independence, restoration, ordinary expiry/logout/password updates, current grants, opt-in configuration and closed-owner errors. These checks do not qualify a real browser UI or a deployed host.
+
 ## Request boundary
 
-The configured authority must match Host/URI authority. Host comparison tolerates case and an explicit standard 443 port; conflicting/missing authorities and non-HTTPS absolute URIs deny. Query strings are rejected. Forwarded and X-real-IP headers are rejected until an explicit trusted proxy adapter exists; this router never infers scheme, identity or caller IP from them. Authorization headers belong to a future separately scoped native/device/API credential path and are rejected here.
+The configured authority must match Host/URI authority. Host comparison tolerates case and an explicit standard 443 port; conflicting/missing authorities and non-HTTPS absolute URIs deny. Query strings are rejected except for the explicitly enabled and bounded queue target above. Forwarded and X-real-IP headers are rejected until an explicit trusted proxy adapter exists; this router never infers scheme, identity or caller IP from them. Authorization headers belong to a future separately scoped native/device/API credential path and are rejected here.
 
 Supplied Origin must exactly match the configured origin. Login/logout additionally require Origin and `X-Taviolo-Request: 1`. Login accepts `application/json` with optional UTF-8 charset forms, with strict unknown/duplicate fields. Simple form/text requests and cross-origin preflights deny, and no CORS permission headers are installed. Supplied fetch-site metadata accepts same-origin/none only. Header/body/origin policy precedes password work or session mutation. Cookie attributes alone are not the CSRF boundary.
 

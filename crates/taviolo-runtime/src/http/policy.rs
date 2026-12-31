@@ -55,7 +55,13 @@ impl Policy {
         Url::parse(&self.origin).is_ok_and(|url| url.port().is_none())
             && value.eq_ignore_ascii_case(&format!("{expected}:443"))
     }
-    pub fn check(&self, method: &Method, uri: &Uri, headers: &HeaderMap) -> Result<(), Rejection> {
+    pub fn check(
+        &self,
+        method: &Method,
+        uri: &Uri,
+        headers: &HeaderMap,
+        validated_queue_query: bool,
+    ) -> Result<(), Rejection> {
         if uri.path().len() > 2048
             || uri
                 .authority()
@@ -73,7 +79,7 @@ impl Policy {
                 "headers_too_large",
             ));
         }
-        if uri.query().is_some() {
+        if uri.query().is_some() && !validated_queue_query {
             return Err((StatusCode::BAD_REQUEST, "invalid_request"));
         }
         let host = one(headers, "host")?;

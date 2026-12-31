@@ -1,6 +1,7 @@
 //! Browser session HTTP mapping for an explicitly secured host composition.
 //! BrowserAuth binds nothing; BrowserServer supplies explicit native TLS hosting.
 mod policy;
+mod queue;
 mod server;
 mod tls;
 use crate::credentials::{
@@ -74,6 +75,7 @@ where
 }
 struct Shared {
     sessions: SessionService,
+    http_queue: Option<bool>,
     policy: Policy,
     admission: Arc<dyn Admission>,
     slots: Arc<Semaphore>,
@@ -102,6 +104,35 @@ impl BrowserAuth {
         requests_per_minute: NonZeroU32,
         max_in_flight: NonZeroU16,
     ) -> Result<Self, BrowserAuthError> {
+        Self::construct(sessions, origin, requests_per_minute, max_in_flight, None)
+    }
+    /// Enables the bounded read-only queue resource with an explicit trusted
+    /// operator decision. Share clones/router views of one installation instance.
+    ///
+    /// # Errors
+    /// Preserves the existing origin and shared admission bounds.
+    pub fn new_with_http_queue(
+        sessions: SessionService,
+        origin: &str,
+        requests_per_minute: NonZeroU32,
+        max_in_flight: NonZeroU16,
+        operator_permits: bool,
+    ) -> Result<Self, BrowserAuthError> {
+        Self::construct(
+            sessions,
+            origin,
+            requests_per_minute,
+            max_in_flight,
+            Some(operator_permits),
+        )
+    }
+    fn construct(
+        sessions: SessionService,
+        origin: &str,
+        requests_per_minute: NonZeroU32,
+        max_in_flight: NonZeroU16,
+        http_queue: Option<bool>,
+    ) -> Result<Self, BrowserAuthError> {
         let policy = Policy::new(origin)?;
         if requests_per_minute.get() > 6000 || max_in_flight.get() > 64 {
             return Err(BrowserAuthError::InvalidLimits);
@@ -110,6 +141,7 @@ impl BrowserAuth {
         Ok(Self {
             shared: Arc::new(Shared {
                 sessions,
+                http_queue,
                 policy,
                 admission,
                 slots: Arc::new(Semaphore::new(usize::from(max_in_flight.get()))),
@@ -120,9 +152,13 @@ impl BrowserAuth {
     /// Builds discovery and session routes sharing this instance's admission state.
     /// Requires a Tokio host with its timer enabled; does not bind any address.
     pub fn router(&self) -> Router {
-        Router::new()
+        let mut router = Router::new()
             .route("/api", get(discovery))
-            .route("/api/v1/session", get(status).post(login).delete(logout))
+            .route("/api/v1/session", get(status).post(login).delete(logout));
+        if self.shared.http_queue.is_some() {
+            router = router.route(queue::PATH, get(queue::read));
+        }
+        router
             .fallback(not_found)
             .method_not_allowed_fallback(method_not_allowed)
             .layer(middleware::from_fn_with_state(
@@ -200,11 +236,12 @@ async fn boundary(State(shared): State<Arc<Shared>>, mut request: Request, next:
 }
 async fn run_boundary(shared: &Shared, request: Request, next: Next) -> Response {
     let request_id = id(&request).to_owned();
-    if let Err((status, code)) =
-        shared
-            .policy
-            .check(request.method(), request.uri(), request.headers())
-    {
+    if let Err((status, code)) = shared.policy.check(
+        request.method(),
+        request.uri(),
+        request.headers(),
+        shared.http_queue.is_some() && queue::page_read(request.method(), request.uri()).is_some(),
+    ) {
         return failure(status, code, &request_id);
     }
     if !shared.admission.check() {
@@ -276,7 +313,13 @@ async fn discovery(State(shared): State<Arc<Shared>>, request: Request) -> Respo
     match shared.sessions.password_setup_needed().await {
         Ok(needed) => Json(Capabilities {
             api_major: 1,
-            capabilities: vec!["browser-session-v1".into()],
+            capabilities: {
+                let mut capabilities = vec!["browser-session-v1".into()];
+                if shared.http_queue.is_some() {
+                    capabilities.push("http-queue-read-v1".into());
+                }
+                capabilities
+            },
             local_password_setup_needed: Some(needed),
         })
         .into_response(),
