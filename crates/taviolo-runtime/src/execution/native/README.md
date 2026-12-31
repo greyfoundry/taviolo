@@ -58,3 +58,11 @@ acknowledged `owned` lifecycle. Scope, current grants, original references and
 compatible-state validation remain SDK responsibilities. They start no claim,
 network request or worker and do not resolve document addresses. Current run
 state is distinct from the original complete bounded observation receipt.
+
+The three `list_ready_recurring_*_runs` functions carry the existing typed bounded
+queries and live cursors through that same acknowledged owner. Callers provide
+the source, observe or pending-drain mode, due cutoff and finite page limit.
+Pages retain original run records in due-time/ID order; cursors remain bound to
+the same source, mode and cutoff across cold owner reopen. A due row does not
+establish fresh execution eligibility or reserve capacity, and a live traversal
+is not a snapshot. No run is planned, claimed or observed by listing it.

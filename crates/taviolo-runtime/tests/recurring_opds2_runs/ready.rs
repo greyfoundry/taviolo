@@ -552,3 +552,177 @@ fn json_due_live_pages_skip_new_earlier_rows_until_restart_and_include_zero_due_
         f.owner.shutdown().await.unwrap();
     });
 }
+
+#[test]
+fn native_ready_pages_preserve_originals_modes_cursors_grants_and_owner_closure() {
+    use taviolo_runtime::{
+        configuration::BootstrapConfig,
+        execution::native,
+        persistence::{StateAuthority, acquisitions::DiscoverySourceId},
+    };
+    let f = Fixture::new(IntervalCatchUp::All);
+    let (first, pending, last) = block_on(async {
+        let c = f.owner.client();
+        let first = c
+            .plan_next_recurring_opds2_run(f.scope.principal, f.scope.library, true, f.input(100))
+            .await
+            .unwrap()
+            .unwrap();
+        let second = c
+            .plan_next_recurring_opds2_pending_drain(
+                f.scope.principal,
+                f.scope.library,
+                true,
+                RecurringOpds2RunInput {
+                    previous: Some(IntervalSchedulePosition {
+                        reference: f.schedule.reference,
+                        tick: first.record.trigger.occurrence.tick,
+                    }),
+                    ..f.input(160)
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let third = c
+            .plan_next_recurring_opds2_run(
+                f.scope.principal,
+                f.scope.library,
+                true,
+                RecurringOpds2RunInput {
+                    previous: Some(IntervalSchedulePosition {
+                        reference: f.schedule.reference,
+                        tick: second.record.trigger.occurrence.tick,
+                    }),
+                    ..f.input(220)
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        (first.record, second.record, third.record)
+    });
+    block_on(f.owner.shutdown()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("operator.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1, "state_root": f.root.path(), "max_parallelism": 8,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let config = BootstrapConfig::from_file(&path).unwrap();
+    let query = Opds2RunReadyQuery {
+        source: f.config.source,
+        mode: Opds2RunMode::Observe,
+        due_at: 500,
+        after: None,
+        limit: NonZeroU8::MIN,
+    };
+    let page = native::list_ready_recurring_opds2_runs(&config, f.scope, query).unwrap();
+    assert_eq!(page.entries, vec![first.clone()]);
+    let next = page.next.expect("one more original observe row is due");
+    let rest = native::list_ready_recurring_opds2_runs(
+        &config,
+        f.scope,
+        Opds2RunReadyQuery {
+            after: Some(next),
+            ..query
+        },
+    )
+    .unwrap();
+    assert_eq!(rest.entries, vec![last.clone()]);
+    assert_eq!(rest.next, None);
+    let drain = native::list_ready_recurring_opds2_runs(
+        &config,
+        f.scope,
+        Opds2RunReadyQuery {
+            mode: Opds2RunMode::PendingDrain,
+            ..query
+        },
+    )
+    .unwrap();
+    assert_eq!(drain.entries, vec![pending.clone()]);
+    assert_eq!(drain.next, None);
+    for invalid in [
+        Opds2RunReadyQuery {
+            due_at: -1,
+            ..query
+        },
+        Opds2RunReadyQuery {
+            source: DiscoverySourceId::from_u64(999_999).unwrap(),
+            after: Some(next),
+            ..query
+        },
+        Opds2RunReadyQuery {
+            due_at: 501,
+            after: Some(next),
+            ..query
+        },
+        Opds2RunReadyQuery {
+            mode: Opds2RunMode::PendingDrain,
+            after: Some(next),
+            ..query
+        },
+    ] {
+        assert!(native::list_ready_recurring_opds2_runs(&config, f.scope, invalid).is_err());
+    }
+    let empty = native::list_ready_recurring_opds2_runs(
+        &config,
+        f.scope,
+        Opds2RunReadyQuery {
+            source: DiscoverySourceId::from_u64(999_999).unwrap(),
+            ..query
+        },
+    )
+    .unwrap();
+    assert!(empty.entries.is_empty());
+    assert_eq!(empty.next, None);
+    native::set_download_grant(&config, f.scope, false).unwrap();
+    assert!(native::list_ready_recurring_opds2_runs(&config, f.scope, query).is_err());
+    native::set_download_grant(&config, f.scope, true).unwrap();
+    for original in [first, pending, last] {
+        assert_eq!(
+            native::inspect_recurring_opds2_run(&config, f.scope, original.id).unwrap(),
+            Some(original)
+        );
+    }
+    // Successful and rejected native calls both return after acknowledged owner shutdown.
+    let authority = StateAuthority::try_acquire(f.root.path()).unwrap();
+    drop(authority);
+    let owner = StoreOwner::open(f.root.path(), NonZeroU16::new(16).unwrap()).unwrap();
+    block_on(async {
+        let c = owner.client();
+        let unchanged = c
+            .list_ready_recurring_opds2_runs(f.scope.principal, f.scope.library, true, query)
+            .await
+            .unwrap();
+        assert_eq!(unchanged.entries, page.entries);
+        assert_eq!(unchanged.next, page.next);
+        assert!(
+            c.inspect_recurring_opds2_run_lease(
+                f.scope.principal,
+                f.scope.library,
+                true,
+                next.run()
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            c.inspect_recurring_opds2_run_observation(
+                f.scope.principal,
+                f.scope.library,
+                true,
+                next.run()
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        owner.shutdown().await.unwrap();
+    });
+}

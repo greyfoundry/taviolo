@@ -68,6 +68,8 @@ pub use source_runs::{
     inspect_recurring_feed_run, inspect_recurring_feed_run_observation,
     inspect_recurring_opds2_run, inspect_recurring_opds2_run_observation,
     inspect_recurring_opds12_run, inspect_recurring_opds12_run_observation,
+    list_ready_recurring_feed_runs, list_ready_recurring_opds2_runs,
+    list_ready_recurring_opds12_runs,
 };
 use std::{
     fmt,
