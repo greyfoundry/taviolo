@@ -65,3 +65,15 @@ CLI units prove closure before rejected binding/plan output and exact retry in
 both modes. Native readers cover full references/context, bootstrap ceilings,
 explicit first/after and none/exact choices, strict private diagnostics and the
 8192-raw-byte bound. No test creates a source HTTP owner or contacts a provider.
+
+## Standalone browser contract export
+
+`browser_schema_commands.rs` runs the real executable against both reviewed
+service snapshots, repeatability, explicit composition, strict usage and help.
+An owned invalid `operator.json` sentinel stays byte-identical and no state files
+appear. Stdin remains open throughout success, so an accidental read fails the
+20-second fixture deadline. Concurrent bounded readers drain stdout (128 KiB)
+and stderr (16 KiB), avoiding a pipe-buffer deadlock for the larger schema.
+Every child is waited for, or killed and reaped on timeout. Separate CLI unit
+cases require write and flush failures to return the fixed output category.
+These are contract-tool checks, not listener, browser or complete-client gates.

@@ -264,3 +264,12 @@ documented status/media/DTO and response headers, plus default queue omission.
 Owned metadata admission starts no source request. The test retains the native
 owner through acknowledged shutdown. It qualifies this draft composition, not
 real browser/TLS hosting or a complete supported-client API matrix.
+
+## State-free SDK contract export
+
+`browser_schema_export.rs` calls the public native JSON export with no state or
+configuration input. Both explicit compositions must match the API crate's
+reviewed service snapshots byte-for-byte, including the trailing newline; repeat
+calls remain deterministic. The standalone CLI suite consumes this same facade.
+No listener or source is started and no owner/permission/transport qualification
+is inferred from exporting the description.

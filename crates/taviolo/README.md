@@ -480,3 +480,24 @@ original numeric references, effective policy ceilings and current native state;
 addresses, keys and local names are omitted. Success follows acknowledged store
 closure. These commands start no request, claim, worker, timer or media admission;
 a plan establishes no provider exhaustion, completion or physical-stop proof.
+
+## State-free browser contract export
+
+```sh
+taviolo export-browser-schema-v1 --composition session > v1-browser-session.json
+taviolo export-browser-schema-v1 --composition http-queue > v1-browser-http-queue.json
+```
+
+These explicit compositions export the API crate's reviewed draft OpenAPI service
+contract through the existing native SDK, as deterministic pretty-printed JSON
+and one newline. They require no bootstrap configuration or stdin, open no state
+or listener, and grant no authority. Output is written and flushed; an output
+failure returns the existing nonzero diagnostic. Discard partial output after
+failure and repeat the export. Missing/unknown composition or extra arguments
+return usage status 2 with no document.
+
+The composition describes the intended host configuration, not the capabilities
+or permissions of a running installation. See the [API contract](../taviolo-api/README.md)
+for semantic bounds and the [reviewed snapshots](../../contracts/openapi/README.md).
+Wire major 1 remains draft; this command does not declare a complete stable API,
+serve a host, provision accounts or qualify a product client.
