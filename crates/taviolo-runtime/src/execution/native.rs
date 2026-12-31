@@ -8,6 +8,7 @@ mod discovery_profiles;
 mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
+mod source_runs;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
 };
@@ -62,6 +63,11 @@ pub use source_configurations::{
     inspect_opds2_source_configuration_head, inspect_opds12_source_configuration,
     inspect_opds12_source_configuration_head, revise_feed_source_configuration,
     revise_opds2_source_configuration, revise_opds12_source_configuration,
+};
+pub use source_runs::{
+    inspect_recurring_feed_run, inspect_recurring_feed_run_observation,
+    inspect_recurring_opds2_run, inspect_recurring_opds2_run_observation,
+    inspect_recurring_opds12_run, inspect_recurring_opds12_run_observation,
 };
 use std::{
     fmt,

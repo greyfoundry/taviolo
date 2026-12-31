@@ -41,3 +41,14 @@ through the actual CLI. It checks original revision/body retries after later
 heads, exact parser-limit history, input-free cold metadata, current scope and
 grant decisions, and absence of HTTP job admission. Its owned subprocesses drain
 bounded stdout/stderr concurrently and retain the 20-second child deadline.
+
+## Configured-source run CLI contracts
+
+`source_run_commands.rs` exercises cold original feed, OPDS2 and OPDS1.2 run
+and observation inspection through the actual CLI with stdin held open. Owned
+loopback producers create one bounded receipt through the existing SDK and are
+positively joined; repeated cold inspection makes no HTTP request or attempt.
+The cases retain the original configuration after later edits and enforce
+current grants and native scope. CLI units cover exact grammar before config
+loading, every native lifecycle state including reconciliation uncertainty,
+and acknowledged owner closure even when output rejects a missing result.
