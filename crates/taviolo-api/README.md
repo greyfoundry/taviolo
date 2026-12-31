@@ -6,7 +6,7 @@ The `v1` module contains draft discovery, problem, session and read-only HTTP qu
 
 Password request values use an owned zeroizing wrapper with redacted Debug and no Clone/Display/serialization. Explicit byte transfer moves the allocation into the recipient's secret boundary. This does not erase transport/parser/caller copies or cover process abort. The optional discovery setup flag reveals no account names or counts. Runtime [browser mapping](../taviolo-runtime/src/http/README.md) consumes these independent DTOs.
 
-Does not depend on core domain types, database rows, runtime authority or transport frameworks. No endpoints or stable API major are declared.
+Does not depend on core domain types, database rows, runtime authority or transport frameworks. The separate draft browser service describes implemented operations; no complete stable API major is declared.
 
 From the repository root with the pinned Rust toolchain:
 
@@ -26,5 +26,52 @@ Known lifecycle states are explicit; unknown additive kinds/states remain unknow
 A blocked entry occupies its queue position without fabricated job metadata.
 `max_bytes` is an admission ceiling, not download progress. Pages are live scoped
 observations: an explicitly required null continuation is the end seen now; refresh visible entries for
-state changes. These components do not declare an HTTP queue route or complete a
-product client, pause control, event stream or stable API compatibility matrix.
+state changes. The component-only document declares no routes. The separate service description
+below adds implemented operations; neither document completes a product client,
+pause control, event stream or stable API compatibility matrix.
+
+## Implemented browser service contract
+
+`browser_service_schema(false)` describes four explicit discovery/session operations.
+`browser_service_schema(true)` additionally describes the explicitly enabled HTTP
+queue read. Configuration is an explicit input, not a remote capability claim.
+The typed OpenAPI 3.1 document reuses the actual DTO components, supplies operation
+IDs, cookie authentication, required write headers, body/media types, queue
+parameters and fixed application problem responses. It supplies no server address
+or caller authority. Follow the runtime's [browser mapping](../taviolo-runtime/src/http/README.md)
+for the native composition, canonical HTTPS origin and current permission policy.
+
+Generate and review both compositions with the pinned locked toolchain:
+
+```sh
+cargo run -p taviolo-api --example browser_service --locked --offline -- session > contracts/openapi/v1-browser-session.json
+cargo run -p taviolo-api --example browser_service --locked --offline -- http-queue > contracts/openapi/v1-browser-http-queue.json
+cargo test -p taviolo-api --test browser_service --locked --offline
+cargo test -p taviolo-runtime --test browser_contract --locked --offline
+```
+
+The service snapshots remain separate from `v1-components.json`. Schema tests
+check deterministic bytes and local references; the native harness drives the
+real router using documented methods, paths and response models through discovery,
+login, restored status, empty/nonempty queue observations, logout and inactive
+session handling. It also checks the default composition omits the queue. These
+are owned in-process tests, not browser/TLS-host, network-client or complete
+supported-platform acceptance.
+
+Wire major `1` and capability discovery describe the current draft protocol.
+Check the required capability, then enforce normal session and current library
+permission at the native operation. Unknown additive response fields and
+capabilities remain tolerated. Requests and query inputs keep strict bounds;
+missing capability or unknown queue kind/state must not be treated as permission
+or a known lifecycle state. Queue ID/byte/time strings preserve 64-bit precision;
+session expiry is instead a bounded JSON integer. OpenAPI string lengths count
+characters; the documented runtime UTF-8 byte limits and canonical decimal upper
+bounds remain additional semantic requirements.
+
+A `Set-Cookie` header can issue or delete a session; status and queue responses may
+clear an inactive supplied cookie. Response bodies expose observations, not bearer
+values. Application problems use `application/problem+json`; parser/transport
+failure can precede the application and need not return that format. No endpoint
+for queue mutation, event delivery, device/API credentials, automatic recurrence
+or another backend resource is invented by this document. A complete stable public
+API and SDK compatibility guarantee remains future backend work.
