@@ -9,6 +9,7 @@ mod discovery_sources;
 mod recurring_interests;
 mod source_configurations;
 mod source_plans;
+mod source_runs;
 use super::http::{
     HttpExecutionControl, HttpExecutionEvent, HttpExecutionLimits, HttpExecutionOutput, run_http,
 };
@@ -69,6 +70,11 @@ pub use source_plans::{
     bind_recurring_opds12_schedule, inspect_recurring_feed_schedule,
     inspect_recurring_opds2_schedule, inspect_recurring_opds12_schedule,
     plan_next_recurring_feed_run, plan_next_recurring_opds2_run, plan_next_recurring_opds12_run,
+};
+pub use source_runs::{
+    inspect_recurring_feed_run, inspect_recurring_feed_run_observation,
+    inspect_recurring_opds2_run, inspect_recurring_opds2_run_observation,
+    inspect_recurring_opds12_run, inspect_recurring_opds12_run_observation,
 };
 use std::{
     fmt,

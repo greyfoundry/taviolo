@@ -403,6 +403,25 @@ later edits; `current` can then be false and `replayed` true. Different input at
 the same original target conflicts. These commands save declared inputs without
 fetching a document, scheduling a run or admitting media.
 
+### Original configured-source run inspection
+
+`inspect-feed-source-run`, `inspect-opds2-source-run` and
+`inspect-opds12-source-run` accept `--config`, `--principal`, `--library` and
+`--run`. Append `-observation` to the command to inspect the original complete
+bounded document receipt instead of the current native lifecycle metadata.
+These six commands read no stdin, so an open pipe cannot hold up inspection.
+
+Output identifies the original run, mode, source configuration revision,
+anchored schedule/tick, cycle and interest revision. Attempts, due time and
+reconciliation state describe the current native lifecycle; an elapsed lease or
+process exit is not reported as a stopped effect. An observation additionally
+reports its original generation, byte length, HTTP status, redirect count and
+recorded time. A missing run or absent complete observation reports `found false`.
+Document addresses, provider bodies, local names and keys are omitted. Inspection
+requires current scoped grants and acknowledges store closure before output.
+It makes no claim, source request, policy adoption or media admission; a complete
+bounded document receipt does not establish provider exhaustion or media success.
+
 ## Explicit recurring source planning
 
 For each `feed`, `opds2` and `opds12` family, use:

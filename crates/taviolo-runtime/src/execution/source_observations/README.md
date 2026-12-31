@@ -51,3 +51,22 @@ explicit media admission can report a higher admitted count than the earlier
 snapshot. This is neither a new request nor a new charge. Feed eligibility stays
 explicit, and JSON/XML custody still grants no media capture authority. Source
 and store shutdown remain with the borrowed owners.
+
+## Resume one known original handle
+
+`observe_original_feed`, `observe_original_opds2` and `observe_original_opds12`
+accept an existing typed run ID without the original planning recipe. They
+inspect and select only that scoped original, never a ready page or another
+occurrence. Missing handles return `None`; pending-drain records are refused.
+Completed originals return `Replayed` with the retained receipt without another
+claim or request. Other originals return their exact `Attempted` event through
+the same current-claim and joined-observation paths as the page methods.
+
+Stopped contexts and invalid retry times are refused before inspection. Current
+SDK grants apply to inspection and claims. A metadata failure leaves this
+instance stopped; a definitive missing result, mode refusal or capacity deferral
+leaves it reusable. Claim/execution failures and callback unwind preserve the
+existing conservative halt. Retrying does not retire a live lease or infer that
+an uncertain request has physically stopped. The original owners still govern
+closure and recovery. As with planning replay, receipt configuration/current
+cycle metadata can reflect later canonical state without new HTTP or charges.
