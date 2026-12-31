@@ -157,5 +157,15 @@ Forced connection closure does not prove that admitted work did not commit, and
 store acknowledgment does not certify completion of independent password-work
 threads after cancellation. No new join guarantee is inferred. The lower-level
 constructors remain available to embedding hosts that own their runtime and
-store. Executable server configuration/signals, real-browser host qualification,
-broader API/SDK contracts and product platform/release acceptance remain work.
+store. Real-browser host qualification, broader API/SDK contracts and product
+platform/release acceptance remain work.
+
+### Foreground operator hosting
+
+`serve_browser(config, reader, ready)` reads one private version-1 operator recipe
+and opts into the existing platform `Interrupt` primitive before readiness.
+It reuses the typed host ownership above. Embedded callers should retain
+`serve_browser_until` and their own shutdown future: that entry point still
+registers no process signals. The executable's explicit recipe, diagnostics,
+readiness line and stop semantics are described in the
+[foreground CLI guide](../../../../taviolo/README.md#foreground-browser-host).

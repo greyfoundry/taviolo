@@ -102,6 +102,19 @@ pub fn serve_browser_until(
     ready: impl FnOnce(SocketAddr) -> Result<(), ()>,
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), BrowserHostError> {
+    serve_browser_with_shutdown(config, settings, identity, ready, || Ok(shutdown))
+}
+
+// The executable opts into process signals through this factory, inside the
+// owned runtime and before bind/readiness. Embedded SDK callers keep supplying
+// their own future and do not register a process-wide handler.
+pub(super) fn serve_browser_with_shutdown<Stop: Future<Output = ()>>(
+    config: &BootstrapConfig,
+    settings: BrowserHostSettings,
+    identity: TlsIdentity,
+    ready: impl FnOnce(SocketAddr) -> Result<(), ()>,
+    make_shutdown: impl FnOnce() -> Result<Stop, BrowserHostError>,
+) -> Result<(), BrowserHostError> {
     if tokio::runtime::Handle::try_current().is_ok() {
         return Err(BrowserHostError::InvalidContext);
     }
@@ -135,6 +148,7 @@ pub fn serve_browser_until(
         }
         .map_err(BrowserHostError::Auth)?;
         runtime.block_on(async {
+            let shutdown = make_shutdown()?;
             let server = BrowserServer::bind(settings.address, identity, settings.max_connections)
                 .await
                 .map_err(BrowserHostError::Server)?;

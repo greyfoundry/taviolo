@@ -786,7 +786,11 @@ fn revoked_candidate_is_reported_without_blocking_another_library() {
             match block_on(async {
                 tokio::time::timeout(Duration::from_secs(8), events.recv()).await
             })
-            .unwrap()
+            .unwrap_or_else(|_| {
+                panic!(
+                    "owned execution event deadline: saw_block={saw_block}, saw_asset={saw_asset}"
+                )
+            })
             .unwrap()
             {
                 HttpExecutionEvent::AdmissionBlocked { job, error } => {

@@ -79,18 +79,26 @@ impl Fixture {
 }
 
 #[test]
-fn help_describes_only_real_offline_commands() {
+fn help_describes_real_operator_commands_and_explicit_browser_host() {
     let output = run(&[OsStr::new("--help")]);
     assert!(output.status.success());
     assert!(text(&output.stdout).contains("check-config --config <path>"));
     assert!(text(&output.stdout).contains("prepare-state --config <path>"));
-    let advertises_server = text(&output.stdout)
+    let advertised_servers: Vec<_> = text(&output.stdout)
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("taviolo "))
         .filter_map(|arguments| arguments.split_whitespace().next())
         .flat_map(|commands| commands.split('|'))
-        .any(|command| command.starts_with("serve"));
-    assert!(!advertises_server);
+        .filter(|command| command.starts_with("serve"))
+        .collect();
+    assert_eq!(advertised_servers, ["serve-browser"]);
+    assert_eq!(
+        text(&output.stdout)
+            .lines()
+            .filter(|line| line.trim() == "taviolo serve-browser --config <path>")
+            .count(),
+        1
+    );
     assert!(output.stderr.is_empty());
 }
 
