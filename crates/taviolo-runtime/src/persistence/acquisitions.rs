@@ -555,6 +555,12 @@ pub(super) enum AcquisitionOperation {
         operator_permits: bool,
         id: AcquisitionId,
     },
+    CancelAuthenticated {
+        session: crate::credentials::sessions::SessionCondition,
+        library: LibraryId,
+        operator_permits: bool,
+        id: AcquisitionId,
+    },
 }
 pub(super) enum AcquisitionOutcome {
     Cycle(cycles::CycleOutcome),
@@ -909,29 +915,63 @@ async fn apply_in(
             id,
         } => {
             authorize(connection, principal, library, operator_permits).await?;
-            let Some(mut record) = load_record(connection, principal, library, id).await? else {
-                return Ok(AcquisitionOutcome::Record(None));
-            };
-            let mut job =
-                Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
-            if job.request_cancel() {
-                let (phase, cancel) = match job.snapshot().state {
-                    JobState::Cancelled => (5, 0),
-                    JobState::Cancelling => (2, 0),
-                    JobState::Reconciling { cancel_requested } => (3, i64::from(cancel_requested)),
-                    _ => return Err(AcquisitionError::Integrity),
-                };
-                let changed = sqlx::query("UPDATE acquisition_jobs SET phase=?,cancel_requested=? WHERE id=? AND principal_id=? AND library_id=? AND attempts=?")
-                    .bind(phase).bind(cancel).bind(id.0).bind(principal.0 as i64).bind(library.0 as i64).bind(record.snapshot.attempts)
-                    .execute(connection).await?;
-                if changed.rows_affected() != 1 {
-                    return Err(AcquisitionError::Integrity);
+            cancel(connection, principal, library, id).await
+        }
+        AcquisitionOperation::CancelAuthenticated {
+            session,
+            library,
+            operator_permits,
+            id,
+        } => {
+            let principal = PrincipalId(session.binding.principal as u128);
+            if !super::local_sessions::permits(
+                connection,
+                session,
+                library,
+                Action::CreateJob,
+                operator_permits,
+            )
+            .await
+            .map_err(|error| match error {
+                crate::credentials::sessions::SessionError::Clock => AcquisitionError::Clock,
+                crate::credentials::sessions::SessionError::Integrity => {
+                    AcquisitionError::Integrity
                 }
-                record.snapshot = job.snapshot();
+                _ => AcquisitionError::Storage,
+            })? {
+                return Err(AcquisitionError::Denied);
             }
-            Ok(AcquisitionOutcome::Record(Some(record)))
+            cancel(connection, principal, library, id).await
         }
     }
+}
+
+async fn cancel(
+    connection: &mut SqliteConnection,
+    principal: PrincipalId,
+    library: LibraryId,
+    id: AcquisitionId,
+) -> Result<AcquisitionOutcome, AcquisitionError> {
+    let Some(mut record) = load_record(connection, principal, library, id).await? else {
+        return Ok(AcquisitionOutcome::Record(None));
+    };
+    let mut job = Job::from_snapshot(record.snapshot).map_err(|_| AcquisitionError::Integrity)?;
+    if job.request_cancel() {
+        let (phase, cancel) = match job.snapshot().state {
+            JobState::Cancelled => (5, 0),
+            JobState::Cancelling => (2, 0),
+            JobState::Reconciling { cancel_requested } => (3, i64::from(cancel_requested)),
+            _ => return Err(AcquisitionError::Integrity),
+        };
+        let changed = sqlx::query("UPDATE acquisition_jobs SET phase=?,cancel_requested=? WHERE id=? AND principal_id=? AND library_id=? AND attempts=?")
+                    .bind(phase).bind(cancel).bind(id.0).bind(principal.0 as i64).bind(library.0 as i64).bind(record.snapshot.attempts)
+                    .execute(connection).await?;
+        if changed.rows_affected() != 1 {
+            return Err(AcquisitionError::Integrity);
+        }
+        record.snapshot = job.snapshot();
+    }
+    Ok(AcquisitionOutcome::Record(Some(record)))
 }
 
 async fn load_source(

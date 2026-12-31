@@ -16,3 +16,15 @@ pub fn browser_service_json_v1(http_queue: bool) -> Result<String, NativeContent
     document.push('\n');
     Ok(document)
 }
+
+/// State-free export of the explicitly selected queue control draft contract.
+/// No listener, state, account, grant or worker is created.
+///
+/// # Errors
+/// Serialization failures use the existing value-free output category.
+pub fn browser_control_service_json_v1() -> Result<String, NativeContentError> {
+    let mut document = serde_json::to_string_pretty(&taviolo_api::browser_control_service_schema())
+        .map_err(|_| NativeContentError::Output)?;
+    document.push('\n');
+    Ok(document)
+}

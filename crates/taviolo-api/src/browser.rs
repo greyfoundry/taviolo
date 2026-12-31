@@ -17,6 +17,17 @@ use utoipa::openapi::{
 /// Components remain available separately through [`crate::components_schema`].
 #[must_use]
 pub fn browser_service_schema(http_queue: bool) -> OpenApi {
+    service_schema(http_queue, false)
+}
+
+/// Explicit draft queue observation and durable cancellation composition.
+/// Existing session-only and read-only queue documents are unchanged.
+#[must_use]
+pub fn browser_control_service_schema() -> OpenApi {
+    service_schema(true, true)
+}
+
+fn service_schema(http_queue: bool, control: bool) -> OpenApi {
     let mut document = crate::components_schema();
     document.info.title = "Taviolo draft browser service".into();
     document.info.description = Some("Implemented native browser routes only. The host supplies authenticated HTTPS and a canonical origin. Current session, library grant and operator decisions remain runtime requirements. Draft contract; no complete stable public API guarantee.".into());
@@ -96,6 +107,21 @@ pub fn browser_service_schema(http_queue: bool) -> OpenApi {
             "/api/v1/libraries/{library}/http-jobs/{job}",
             PathItemBuilder::new()
                 .operation(HttpMethod::Get, job)
+                .build(),
+        );
+    }
+    if control {
+        let cancel = operation("cancelHttpJob", "200", Some("HttpJobObservation"))
+            .description(Some("Requests cancellation of an existing job in the current principal/library scope. Send an empty body with Content-Type application/json, the exact canonical Origin and X-Taviolo-Request: 1. Current session binding, credential generation, expiry, library grant and operator permission are checked in the same owned transaction as the existing native cancellation policy. Repetition is idempotent for the same job. Ready becomes cancelled; running becomes cancelling; reconciling records cancellation intent; terminal state is unchanged. This metadata acknowledgment proves neither physical worker stop nor released capacity. Lost delivery may follow commit; retry or inspect the same job. No source material is read and no worker or grant is created."))
+            .securities(Some([session_requirement()]))
+            .parameters(Some(job_parameters().into_iter().chain(write_headers())))
+            .response("401", response("A current normal browser session is required; an inactive supplied cookie may be deleted.", Some(("application/problem+json", "Problem"))).header("Set-Cookie", session_cookie_header()).build())
+            .response("404", problem("No existing job was found in the current principal/library scope."))
+            .response("415", problem("JSON media type required, including for the empty cancellation body."));
+        paths = paths.path(
+            "/api/v1/libraries/{library}/http-jobs/{job}/cancel",
+            PathItemBuilder::new()
+                .operation(HttpMethod::Post, cancel)
                 .build(),
         );
     }

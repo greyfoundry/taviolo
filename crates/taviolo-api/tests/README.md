@@ -27,3 +27,9 @@ router; neither suite establishes a complete stable API or real-browser hosting.
 the shared observation DTO, documented missing-record problems and inactive-cookie
 clearing headers. It keeps the service description aligned with the implemented
 native resource, without declaring mutation, paging or caller authority.
+
+`job_control_service.rs` checks the separate control composition, the exact third
+service snapshot, required current-session/write-header and target contracts,
+problem responses and cancellation acknowledgment limits. Existing session and
+read-only queue descriptions remain identical. The normal runtime cancellation
+harness consumes its actual generated method/path and response model.

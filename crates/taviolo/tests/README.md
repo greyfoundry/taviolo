@@ -2,7 +2,7 @@
 
 `browser_host_commands.rs` runs the foreground executable with a private recipe,
 generated TLS identity, disposable prepared state and an owned verified TLS
-client. It observes actual readiness and all three route compositions, verifies
+client. It observes actual readiness and the three existing route compositions and explicit queue control, verifies
 exclusive ownership while serving, then requires successful interrupt shutdown
 and state reopening. Unix fixtures deliver SIGINT and SIGTERM to their own held
 child PID. The native Windows parent invokes its explicitly ignored helper in
@@ -92,3 +92,11 @@ and stderr (16 KiB), avoiding a pipe-buffer deadlock for the larger schema.
 Every child is waited for, or killed and reaped on timeout. Separate CLI unit
 cases require write and flush failures to return the fixed output category.
 These are contract-tool checks, not listener, browser or complete-client gates.
+
+The foreground control case logs in over generated verified TLS, cancels an
+owned ready job twice and reads the same cancelled state without attempts.
+Each TLS call retains its five-second deadline. The native Windows console
+wrapper has 400 seconds for four compositions and these additional calls;
+individual readiness, sender and child-stop assertions stay at 20 seconds.
+`browser_schema_commands.rs` additionally exports the separate control document
+without opening native state or reading stdin.

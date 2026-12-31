@@ -297,3 +297,16 @@ queue-enabled and explicit operator-denied compositions. A held shutdown channel
 keeps those hosts active until the independent fixture finishes; request and
 readiness deadlines bound fixture waits. No production endpoint, external trust
 change, source acquisition, real browser or complete server release is involved.
+
+## Explicit HTTP job cancellation
+
+`http_job_cancellation.rs` exercises the separate control composition using
+ordinary sessions and disposable owned jobs: idempotent ready cancellation and
+cold reopen without a source key, running cancellation with retained capacity,
+current scope/operator/grant/logout requirements and unchanged read-only routes.
+The harness consumes the generated control operation and existing response DTO.
+No source transfer, provider, client UI or production host is involved.
+
+```sh
+cargo test -p taviolo-runtime --test http_job_cancellation --locked --offline
+```

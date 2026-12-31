@@ -101,3 +101,28 @@ session-only or queue-enabled routes above. `browser_contract.rs` consumes those
 methods, paths, response models and headers against the actual in-process router.
 The description supplies no host address, authority, TLS guarantee or complete
 stable API; native ownership, current grants and all boundary policy stay here.
+
+## Explicit queue control
+
+`BrowserAuth::new_with_http_queue_control` is a separate trusted composition
+with the same arguments and shared boundary/resource policy as the read-only
+constructor. It enables both reads plus `http-job-cancel-v1` and
+`POST /api/v1/libraries/{library}/http-jobs/{job}/cancel`. Session-only and
+`new_with_http_queue` callers gain no write route or cancellation capability.
+
+Send an empty body with `Content-Type: application/json`, the exact canonical
+`Origin`, `X-Taviolo-Request: 1` and the normal session cookie. No query, caller
+identity or source material is accepted. Session binding, current credential
+generation, expiry, library grant and explicit operator permission are checked
+in the same owned transaction as the existing native cancellation policy.
+Missing sessions return 401, denied current scope 403, absent scoped jobs 404,
+and unavailable/uncertain state 503; shared busy admission returns 429.
+
+The 200 response is the existing `HttpJobObservation`. Ready becomes cancelled;
+running becomes cancelling; reconciling records cancellation intent; terminal
+state stays unchanged. Repeating the same request is idempotent. Acknowledged
+metadata does not establish physical worker stop or release slot/byte charges.
+Lost delivery may follow commit, so inspect or retry the same job. Cancellation
+needs no acquisition source key and starts no worker. The third generated
+[service document](../../../../contracts/openapi/README.md) describes only this
+explicit composition. Normal owned-state tests live in `http_job_cancellation.rs`.

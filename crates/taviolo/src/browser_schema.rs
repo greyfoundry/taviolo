@@ -10,12 +10,13 @@ pub(super) fn execute(arguments: &[OsString], output: &mut impl Write) -> Result
     if command != "export-browser-schema-v1" || option != "--composition" {
         return Err(Failure::Usage);
     }
-    let queue = match composition.to_str() {
-        Some("session") => false,
-        Some("http-queue") => true,
+    let document = match composition.to_str() {
+        Some("session") => native::browser_service_json_v1(false),
+        Some("http-queue") => native::browser_service_json_v1(true),
+        Some("http-queue-control") => native::browser_control_service_json_v1(),
         _ => return Err(Failure::Usage),
-    };
-    let document = native::browser_service_json_v1(queue).map_err(Failure::Content)?;
+    }
+    .map_err(Failure::Content)?;
     output
         .write_all(document.as_bytes())
         .map_err(|_| Failure::Output)?;

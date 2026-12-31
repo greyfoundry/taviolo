@@ -81,6 +81,14 @@ A `Set-Cookie` header can issue or delete a session; status and queue responses 
 clear an inactive supplied cookie. Response bodies expose observations, not bearer
 values. Application problems use `application/problem+json`; parser/transport
 failure can precede the application and need not return that format. No endpoint
-for queue mutation, event delivery, device/API credentials, automatic recurrence
+for additional queue writes, event delivery, device/API credentials, automatic recurrence
 or another backend resource is invented by this document. A complete stable public
 API and SDK compatibility guarantee remains future backend work.
+
+`browser_control_service_schema()` separately describes the implemented queue
+control composition (seven operations), adding only scoped durable cancellation.
+Its third [snapshot](../../contracts/openapi/v1-browser-http-queue-control.json)
+preserves both existing service documents. The operation reuses the existing
+job observation DTO, requires normal cookie and write-header policy and records
+intent without guaranteeing physical worker stop or released capacity. Generate
+it with `cargo run -p taviolo-api --example browser_service --locked --offline -- http-queue-control`.

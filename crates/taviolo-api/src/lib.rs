@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod browser;
-pub use browser::browser_service_schema;
+pub use browser::{browser_control_service_schema, browser_service_schema};
 
 pub mod v1;
 

@@ -95,3 +95,10 @@ The existing owned HTTP reader now transfers its final accepted response target 
 ## Declared feed source inputs
 
 The [native source configuration SDK](src/persistence/README.md#declared-feed-source-configuration) now retains a private initial feed address and the existing finite adapter bounds as immutable revisions on a stable source. Exact retries recover original input through later edits/reopen; metadata needs no source key. Database25 preserves published migrations1–24. Configuration, mutable aliases, observed pages and effect permission remain separate. Durable source runs/triggers and owned automatic feed orchestration remain subsequent integration work.
+
+The explicitly selected browser queue control composition adds scoped durable
+job cancellation to the existing read resources. It reuses the native job
+policy and owned actor, checking the normal session and current scope in the
+same transaction. Existing read-only host selections retain their behavior.
+See the [HTTP contract](src/http/README.md#explicit-queue-control); cancellation
+acknowledges intent, never physical worker stop or released reservations.
