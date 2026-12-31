@@ -45,7 +45,7 @@ The runtime configuration suites validate strict JSON settings and bounded reade
 
 The thin [offline binary](crates/taviolo/README.md) implements help, `check-config`, `prepare-state`, `provision-local-scope`, `revise-local-profile` and `explain-local-profile` with explicit arguments. `cargo test -p taviolo --locked --offline` runs bounded child-process fixtures and output-error/retry units. CI explicitly validates the complete package on Linux/Windows as well as the full workspace. This is not a server, authentication, environment merge or scheduler.
 
-Draft schema regeneration and snapshot checks are documented in `contracts/openapi/README.md`. No endpoints or stable API contract exist.
+Draft schema regeneration and snapshot checks are documented in `contracts/openapi/README.md`. Native browser discovery/session and opt-in queue/single-job resources have implemented mappings and reviewed service descriptions, with owned runtime contract tests. A complete stable public API and SDK compatibility guarantee remains unfinished.
 
 ## Documentation
 

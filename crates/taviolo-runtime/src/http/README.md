@@ -83,3 +83,12 @@ Every accepted connection, including handshakes, occupies one owned future. Exce
 Shutdown stops accepting first, drains existing connections for at most ten seconds and drops remaining futures/sockets before returning. Network work has no detached connection tasks. Forced closure may interrupt response delivery without a graceful TLS close. Cancelling/dropping serving also drops owned network state; it neither rolls back admitted native work nor acknowledges database shutdown. Preserve native ownership until `StoreOwner::shutdown().await` confirms cleanup. Never infer that a disconnected login failed to issue a session.
 
 `tls_server.rs` uses generated test certificates with normal native hostname/trust verification and actual TCP: login/logout/revocation, plaintext denial, parser/router bounds, saturation/recovery, cancellation, graceful draining and separate native ownership. Private paused-time duplex tests verify handshake/header/HTTP/drain deadlines and dropped ownership. No test changes global OS trust. These tests establish the stated native integration, not actual browser cookie enforcement, a supported deployment profile or a released server command.
+
+## Draft service description
+
+The independent API crate's `browser_service_schema(http_queue)` and reviewed
+[OpenAPI artifacts](../../../../contracts/openapi/README.md) describe the explicit
+session-only or queue-enabled routes above. `browser_contract.rs` consumes those
+methods, paths, response models and headers against the actual in-process router.
+The description supplies no host address, authority, TLS guarantee or complete
+stable API; native ownership, current grants and all boundary policy stay here.

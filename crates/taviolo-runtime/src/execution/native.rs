@@ -1,4 +1,6 @@
 //! Blocking local-operator content commands. No listener or implicit grants.
+mod browser_contract;
+pub use browser_contract::browser_service_json_v1;
 mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_intervals;

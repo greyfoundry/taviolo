@@ -15,3 +15,15 @@ the producer separately; wire DTOs do not validate caller authority.
 additive response compatibility, explicit unknown states/kinds and generated
 schema correspondence. Runtime consumers are covered by the owned HTTP/SDK
 harness; these components do not declare a complete endpoint contract.
+
+`browser_service.rs` checks actual draft operation sets for both explicit native
+compositions, cookie/write-header requirements, request and response DTO references,
+query bounds, problems and response headers. Both reviewed service snapshots must
+match deterministic generation and resolve every local reference. The independent
+runtime `browser_contract.rs` harness consumes the description against the real
+router; neither suite establishes a complete stable API or real-browser hosting.
+
+`job_service.rs` requires the opt-in single-job operation, precise path handles,
+the shared observation DTO, documented missing-record problems and inactive-cookie
+clearing headers. It keeps the service description aligned with the implemented
+native resource, without declaring mutation, paging or caller authority.
