@@ -1,0 +1,17 @@
+{
+  "name": "taviolo-web-client",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test ../../scripts/queue-client.test.mjs",
+    "test:browser": "playwright test",
+    "fixture": "node tests/fixture-server.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  }
+}

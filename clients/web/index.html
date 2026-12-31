@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <meta name="referrer" content="no-referrer">
+    <title>Download queue · Taviolo</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to queue</a>
+    <aside class="sidebar" aria-label="Taviolo">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">t</span>Taviolo</a>
+      <p class="sidebar-caption">YOUR INSTALLATION</p>
+      <nav aria-label="Main navigation"><a class="nav-current" href="#main" aria-current="page">Download queue</a></nav>
+      <p class="sidebar-note">Your media.<br>Your own library.</p>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="page-header">
+        <div><p class="eyebrow">LIBRARY / DOWNLOADS</p><h1>Download queue</h1><p class="lede">See what’s waiting, running and finished.</p></div>
+        <span class="read-only">Read-only view</span>
+      </header>
+      <section class="session-panel" aria-labelledby="session-heading">
+        <div class="section-heading"><h2 id="session-heading">Your connection</h2><button id="check-connection" type="button" class="quiet">Check connection</button></div>
+        <p id="session-message" role="status" aria-live="polite">Connecting to your installation…</p>
+        <form id="login-form" hidden>
+          <fieldset id="login-fields">
+            <legend class="visually-hidden">Sign in to this installation</legend>
+            <div class="login-fields">
+              <label>Login name<input id="login-name" name="username" autocomplete="username" maxlength="64" required></label>
+              <label>Password<input id="password" type="password" name="password" autocomplete="current-password" maxlength="1024" required></label>
+              <button type="submit">Sign in</button>
+            </div>
+          </fieldset>
+        </form>
+        <button id="sign-out" type="button" class="quiet" hidden>Sign out</button>
+      </section>
+      <section class="queue-panel" aria-labelledby="queue-heading">
+        <div class="section-heading"><h2 id="queue-heading">Downloads</h2><span class="page-size">Up to 50 per page</span></div>
+        <form id="library-form">
+          <fieldset id="library-fields" disabled>
+            <legend class="visually-hidden">Choose a library</legend>
+            <div class="library-fields"><label for="library">Library number</label><input id="library" name="library" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,18}" maxlength="19" required aria-describedby="library-hint"><button type="submit">Open queue</button></div>
+            <p id="library-hint" class="hint">Use a library number from your installation. Your current access is checked on every read.</p>
+          </fieldset>
+        </form>
+        <div class="queue-toolbar"><p id="queue-message" role="status" aria-live="polite">Choose a library to view its queue.</p><button id="refresh" type="button" class="quiet" disabled>Refresh page</button></div>
+        <div id="queue-results" aria-busy="false" aria-labelledby="queue-heading">
+          <div id="queue-placeholder" class="placeholder"><span class="queue-symbol" aria-hidden="true">↓</span><h3 id="placeholder-title">Your downloads, in view</h3><p id="placeholder-detail">Sign in and choose a library to get started.</p></div>
+          <ol id="queue-list" class="queue-list" aria-label="Download records" hidden></ol>
+        </div>
+        <nav class="pagination" aria-label="Queue pages"><button id="start-again" type="button" class="quiet" disabled>Start again</button><p>Pages are live. Refresh to see changes.</p><button id="next-page" type="button" disabled>Next page <span aria-hidden="true">→</span></button></nav>
+      </section>
+      <footer>Completion does not confirm offline availability on this device.</footer>
+      <noscript><p>This queue view needs JavaScript. The native command-line interface remains available.</p></noscript>
+    </main>
+  </body>
+</html>

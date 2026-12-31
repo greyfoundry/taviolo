@@ -53,3 +53,15 @@ jobs:
         env:
           DOCS_SITE: https://greyfoundry.github.io
         run: pnpm --dir docs test:browser
+      - name: Install independent locked static client test tooling
+        run: pnpm --dir clients/web install --frozen-lockfile --ignore-scripts
+      - name: Verify the static queue client with pinned Chromium
+        run: pnpm --dir clients/web test:browser
+      - name: Retain owned static client browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-queue-client-browser
+          path: clients/web/test-results/
+          retention-days: 7
+          if-no-files-found: warn
