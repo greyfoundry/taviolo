@@ -7,3 +7,10 @@
 No listener, raw SQL/connection handling, second settings authority or scheduler belongs here. Business policy stays in core and effects in runtime.
 
 `content.rs` adds explicit download grant/revoke, one-target private-input fetch, inspection, offline verify/read and bounded prior-run streaming recovery. It retains native paths/canonical numbers, rejects terminal URL/binary flows as applicable and delegates ownership, claims, signals, I/O and recovery to runtime. Fetch does not select unrelated jobs or implicitly grant authority. See the [command guide](../README.md).
+
+`list-http-json-v1` takes the same explicit config, scope, `--after-job` and
+`--limit` as `list-http`, returning one draft v1 JSON queue page and a newline.
+The original text command is unchanged. Listing is read-only and acknowledges
+owner closure before output. Error diagnostics stay on stderr with nonzero exit;
+there is no success-shaped empty page on permission or ownership failure. See
+API queue components for exact string scalars and live-pagination semantics.

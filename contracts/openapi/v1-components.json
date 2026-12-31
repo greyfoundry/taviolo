@@ -39,6 +39,246 @@
           }
         }
       },
+      "HttpJobState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "not_before_unix_seconds",
+              "state"
+            ],
+            "properties": {
+              "not_before_unix_seconds": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "running"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "cancelling"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cancel_requested",
+              "state"
+            ],
+            "properties": {
+              "cancel_requested": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "reconciling"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "completed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "cancelled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An additive future state, never treated as runnable or completed.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Existing operation lifecycle, separate from physical worker/progress state.\nThere is no inferred paused state or permission to retry/cancel a job here."
+      },
+      "HttpQueueEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "max_bytes",
+              "attempts",
+              "max_attempts",
+              "created_at_unix_seconds",
+              "state",
+              "kind"
+            ],
+            "properties": {
+              "attempts": {
+                "type": "integer",
+                "format": "int32",
+                "maximum": 4294967295,
+                "minimum": 0
+              },
+              "created_at_unix_seconds": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "description": "Installation-local position, not an authenticated resource claim."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "job"
+                ]
+              },
+              "max_attempts": {
+                "type": "integer",
+                "format": "int32",
+                "maximum": 4294967295,
+                "minimum": 0
+              },
+              "max_bytes": {
+                "type": "string",
+                "description": "Admission ceiling, not bytes transferred or a progress denominator."
+              },
+              "state": {
+                "$ref": "#/components/schemas/HttpJobState"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "blocked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An additive future kind; clients must not invent job semantics for it.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Safe metadata only. A blocked record occupies its position in the page;\nit is not a successful, failed or empty job observation."
+      },
+      "HttpQueuePage": {
+        "type": "object",
+        "description": "One bounded live page; refresh visible entries to observe state changes.\nPagination is not a cross-request snapshot or a change-event stream.",
+        "required": [
+          "api_major",
+          "entries",
+          "next_after"
+        ],
+        "properties": {
+          "api_major": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HttpQueueEntry"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last returned position only when another entry existed during this read.\nNull is the end observed now, not a promise that future jobs cannot arrive."
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "Draft problem-details response, including diagnostic extension fields.\n\nRuntime mapping must supply safe text and a valid HTTP status. This wire\nshape neither authenticates a request nor validates those semantics.",

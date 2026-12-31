@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod queue;
 pub mod session;
 
 /// Capability response shape; no endpoint or capability is implemented by it.
