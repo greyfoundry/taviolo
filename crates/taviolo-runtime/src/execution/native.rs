@@ -1,6 +1,10 @@
-//! Blocking local-operator content commands. No listener or implicit grants.
+//! Blocking native operator composition with explicit owners and no implicit grants.
 mod browser_contract;
 pub use browser_contract::browser_service_json_v1;
+mod browser_host;
+pub use browser_host::{
+    BrowserHostComposition, BrowserHostError, BrowserHostSettings, serve_browser_until,
+};
 mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_intervals;

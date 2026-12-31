@@ -1,8 +1,9 @@
 # Blocking local operator composition
 
 This directory holds focused consumers of the existing native store APIs.
-For stateful operations, the parent `owned` lifecycle retains the single authoritative `StoreOwner`
-through operation completion and acknowledged shutdown.
+For finite stateful operations, the parent `owned` lifecycle retains the single authoritative `StoreOwner`
+through operation completion and acknowledged shutdown. The explicit browser host
+below composes that same ownership order around the existing listener lifecycle.
 
 `discovery_sources.rs` accepts bounded exact identity input and composes stable
 source registration, lookup and inspection. It starts no source effects, opens
@@ -116,3 +117,37 @@ state, source, network, worker or listener; it requires no owner shutdown and
 supplies no current runtime capability or authority. Serialization errors use the
 existing value-free output category. The original stateful native operations keep
 their acknowledged owner lifecycle. A complete stable API/SDK is not declared.
+
+## Owned browser host
+
+`browser_host.rs` exposes blocking `serve_browser_until(config, settings, identity,
+ready, shutdown)` for native SDK hosts. Supply an already-prepared installation,
+caller-loaded `TlsIdentity`, explicit numeric address, canonical external HTTPS
+origin, password-worker/session/admission/connection budgets and either session
+routes or queue routes with an explicit operator decision. Existing constructors
+validate their original bounds. The origin is independent of the bind address;
+port zero never invents an externally usable origin or browser deployment.
+
+The host rejects a nested Tokio context, owns a current-thread runtime and the
+same 64-request store queue as finite native operations, and creates exactly one
+password/session/router composition. It provisions no account, grant or schema,
+opens no source, and adds no process signals, automatic dispatcher, proxy trust
+or client assets. Settings have redacted Debug and are native Rust input, not a
+new versioned serialized configuration contract.
+
+The trusted readiness callback receives the actual bound address before serving
+starts. It must return promptly and owns any address disclosure/output. An error
+closes the listener and is reported as a fixed readiness failure. The caller's
+shutdown future stops the existing listener and its owned connection futures.
+After that transport returns, the host acknowledges store shutdown before
+returning success or the original typed error. Store closure failure takes
+precedence, including on startup/bind/readiness failures. Unwind or process abort
+provides no successful acknowledgment; existing owner Drops retain cleanup.
+
+These are the existing listener, credential and native-operation guarantees.
+Forced connection closure does not prove that admitted work did not commit, and
+store acknowledgment does not certify completion of independent password-work
+threads after cancellation. No new join guarantee is inferred. The lower-level
+constructors remain available to embedding hosts that own their runtime and
+store. Executable server configuration/signals, real-browser host qualification,
+broader API/SDK contracts and product platform/release acceptance remain work.
