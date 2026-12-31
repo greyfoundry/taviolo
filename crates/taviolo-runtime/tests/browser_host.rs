@@ -26,7 +26,7 @@ use taviolo_runtime::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
-    sync::oneshot,
+    sync::{RwLock, RwLockWriteGuard, oneshot},
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
@@ -36,6 +36,17 @@ fn runtime() -> tokio::runtime::Runtime {
         .enable_all()
         .build()
         .unwrap()
+}
+
+// Match the existing TLS fixture policy: a new listener must not reuse a retired
+// port while another test is checking its closure. Active requests stay parallel.
+static LISTENER_OBSERVATION: RwLock<()> = RwLock::const_new(());
+fn allocate_listener() -> RwLockWriteGuard<'static, ()> {
+    runtime().block_on(async {
+        timeout(Duration::from_secs(20), LISTENER_OBSERVATION.write())
+            .await
+            .expect("owned fixture listener allocation deadline")
+    })
 }
 fn config(root: &Path) -> BootstrapConfig {
     BootstrapConfig::from_json(
@@ -107,11 +118,14 @@ impl Fixture {
 fn native_host_acknowledges_store_and_listener_closure_after_explicit_stop() {
     let fixture = Fixture::new();
     let mut address = None;
+    let allocation = allocate_listener();
+    let mut observation = None;
     serve_browser_until(
         &config(fixture.root.path()),
         settings(BrowserHostComposition::Session),
         fixture.identity.clone(),
         |bound| {
+            observation = Some(RwLockWriteGuard::downgrade(allocation));
             address = Some(bound);
             assert!(StoreOwner::open(fixture.root.path(), NonZeroU16::MIN).is_err());
             Ok(())
@@ -122,17 +136,21 @@ fn native_host_acknowledges_store_and_listener_closure_after_explicit_stop() {
     fixture.reopen();
     let listener = TcpListener::bind(address.unwrap()).unwrap();
     drop(listener);
+    drop(observation);
 }
 
 #[test]
 fn readiness_failure_releases_both_owners_without_claiming_success() {
     let fixture = Fixture::new();
     let mut address = None;
+    let allocation = allocate_listener();
+    let mut observation = None;
     let error = serve_browser_until(
         &config(fixture.root.path()),
         settings(BrowserHostComposition::Session),
         fixture.identity.clone(),
         |bound| {
+            observation = Some(RwLockWriteGuard::downgrade(allocation));
             address = Some(bound);
             Err(())
         },
@@ -142,11 +160,13 @@ fn readiness_failure_releases_both_owners_without_claiming_success() {
     assert_eq!(error, BrowserHostError::Ready);
     fixture.reopen();
     drop(TcpListener::bind(address.unwrap()).unwrap());
+    drop(observation);
 }
 
 #[test]
 fn occupied_bind_returns_fixed_error_and_acknowledges_store_closure() {
     let fixture = Fixture::new();
+    let allocation = allocate_listener();
     let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut selected = settings(BrowserHostComposition::Session);
     selected.address = occupied.local_addr().unwrap();
@@ -154,7 +174,10 @@ fn occupied_bind_returns_fixed_error_and_acknowledges_store_closure() {
         &config(fixture.root.path()),
         selected,
         fixture.identity.clone(),
-        |_| panic!("failed bind must never report ready"),
+        |_| {
+            drop(allocation);
+            panic!("failed bind must never report ready")
+        },
         future::pending(),
     )
     .unwrap_err();
@@ -174,11 +197,15 @@ fn invalid_explicit_budgets_never_report_ready_and_leave_the_root_reopenable() {
             3 => selected.max_in_flight = NonZeroU16::new(65).unwrap(),
             _ => selected.max_connections = NonZeroU16::new(1025).unwrap(),
         }
+        let allocation = allocate_listener();
         let error = serve_browser_until(
             &config(fixture.root.path()),
             selected,
             fixture.identity.clone(),
-            |_| panic!("invalid budget must never report ready"),
+            |_| {
+                drop(allocation);
+                panic!("invalid budget must never report ready")
+            },
             future::pending(),
         )
         .unwrap_err();
@@ -279,6 +306,7 @@ fn sdk_host_runs_explicit_compositions_over_verified_tls_and_restores_its_sessio
         set_download_grant(&config(fixture.root.path()), fixture.scope, true).unwrap();
         let mut saved_cookie = None;
         for restart in [false, true] {
+            let allocation = allocate_listener();
             let (bound, address) = mpsc::channel();
             let (stop, stopped) = oneshot::channel();
             let client = fixture.client.clone();
@@ -318,7 +346,10 @@ fn sdk_host_runs_explicit_compositions_over_verified_tls_and_restores_its_sessio
                 &config(fixture.root.path()),
                 settings(composition),
                 fixture.identity.clone(),
-                |address| bound.send(address).map_err(|_| ()),
+                |address| {
+                    drop(allocation);
+                    bound.send(address).map_err(|_| ())
+                },
                 async {
                     let _ = stopped.await;
                 },
