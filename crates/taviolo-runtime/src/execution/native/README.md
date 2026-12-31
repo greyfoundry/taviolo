@@ -97,3 +97,11 @@ and does not implement unattended scheduling. Tests in all three source fixture 
 one root and producer-offline cold replay. The feed fixture additionally verifies
 retained receipts after a typed callback error. A compile-fail example prevents
 the borrowed context from escaping its owners.
+
+`list_http_jobs_json_v1` emits the independent draft queue response after the
+existing bounded reader acknowledges store closure. It preserves native current
+scope/grants and live cursor semantics, with no source/key access, transfer or
+state mutation. Handles, 64-bit ceilings and times use exact decimal strings;
+blocked entries retain their place and fixed kind. Every existing operation
+lifecycle is mapped without inventing progress, physical-stop or pause evidence.
+This is a headless native protocol consumer, not an HTTP queue endpoint or UI.

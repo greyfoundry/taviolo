@@ -28,6 +28,7 @@ pub(super) fn recognizes(command: &std::ffi::OsStr) -> bool {
                 | "inspect-http"
                 | "cancel-http"
                 | "list-http"
+                | "list-http-json-v1"
                 | "verify-asset"
                 | "read-asset"
                 | "recover-http-partials"
@@ -330,7 +331,7 @@ pub(super) fn execute(
         library: LibraryId(library),
     };
     match (command.to_str(), tail) {
-        (Some("list-http"), [after_flag, after, limit_flag, limit])
+        (Some("list-http" | "list-http-json-v1"), [after_flag, after, limit_flag, limit])
             if after_flag == "--after-job" && limit_flag == "--limit" =>
         {
             let after: u64 = number(after)?;
@@ -346,6 +347,12 @@ pub(super) fn execute(
                 .ok_or(Failure::Content(NativeContentError::InvalidInput))?;
             let config =
                 BootstrapConfig::from_file(Path::new(path)).map_err(Failure::Configuration)?;
+            if command == "list-http-json-v1" {
+                let json = native::list_http_jobs_json_v1(&config, scope, after, limit)
+                    .map_err(Failure::Content)?;
+                return writeln!(output, "{json}")
+                    .map_err(|_| Failure::Content(NativeContentError::Output));
+            }
             let page =
                 native::list_http_jobs(&config, scope, after, limit).map_err(Failure::Content)?;
             writeln!(
@@ -490,34 +497,36 @@ mod tests {
     }
     #[test]
     fn queue_cursor_and_page_bounds_are_checked_before_config_or_stdin() {
-        for (after, limit) in [
-            ("0", "0"),
-            ("0", "256"),
-            ("-1", "1"),
-            ("01", "1"),
-            ("9223372036854775808", "1"),
-            ("0", "01"),
-        ] {
-            let args: Vec<OsString> = [
-                "list-http",
-                "--config",
-                "missing-queue-config",
-                "--principal",
-                "1",
-                "--library",
-                "1",
-                "--after-job",
-                after,
-                "--limit",
-                limit,
-            ]
-            .into_iter()
-            .map(Into::into)
-            .collect();
-            assert!(matches!(
-                execute(&args, &mut Vec::new(), NeverRead, false, false),
-                Err(Failure::Content(NativeContentError::InvalidInput))
-            ));
+        for command in ["list-http", "list-http-json-v1"] {
+            for (after, limit) in [
+                ("0", "0"),
+                ("0", "256"),
+                ("-1", "1"),
+                ("01", "1"),
+                ("9223372036854775808", "1"),
+                ("0", "01"),
+            ] {
+                let args: Vec<OsString> = [
+                    command,
+                    "--config",
+                    "missing-queue-config",
+                    "--principal",
+                    "1",
+                    "--library",
+                    "1",
+                    "--after-job",
+                    after,
+                    "--limit",
+                    limit,
+                ]
+                .into_iter()
+                .map(Into::into)
+                .collect();
+                assert!(matches!(
+                    execute(&args, &mut Vec::new(), NeverRead, false, false),
+                    Err(Failure::Content(NativeContentError::InvalidInput))
+                ));
+            }
         }
         let args: Vec<OsString> = [
             "list-http",
