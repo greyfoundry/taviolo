@@ -72,7 +72,9 @@ fn cancellation_observes_completed_session_lifecycle_and_current_authority() {
                 .unwrap()
                 .record
                 .id;
-            let lifetime = if lifecycle == "expiry" { 1 } else { 3600 };
+            // Leave setup margin across a whole-second wall-clock boundary.
+            // The expiry branch still checks denial after fixed absolute expiry.
+            let lifetime = if lifecycle == "expiry" { 5 } else { 3600 };
             let sessions =
                 SessionService::new(credentials.clone(), Duration::from_secs(lifetime)).unwrap();
             let token = sessions
@@ -83,7 +85,9 @@ fn cancellation_observes_completed_session_lifecycle_and_current_authority() {
                 .await
                 .unwrap()
                 .unwrap();
-            let current = sessions.resume(&token).await.unwrap().unwrap();
+            let current = sessions.resume(&token).await.unwrap().unwrap_or_else(|| {
+                panic!("new {lifecycle} fixture must restore before its lifecycle step")
+            });
             let other =
                 SessionService::new(credentials.clone(), Duration::from_secs(3600)).unwrap();
             match lifecycle {
@@ -106,7 +110,10 @@ fn cancellation_observes_completed_session_lifecycle_and_current_authority() {
                         .await
                         .unwrap();
                 }
-                "expiry" => tokio::time::sleep(Duration::from_secs(2)).await,
+                "expiry" => {
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    assert!(now().unwrap() >= current.binding.expires_at);
+                }
                 _ => {}
             }
             let service = if lifecycle == "foreign_service" {
