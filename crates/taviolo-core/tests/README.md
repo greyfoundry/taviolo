@@ -7,5 +7,6 @@ Tests of the core package's public rule interfaces:
 - `discovery_policy.rs`: exact per-field defaults/named/group/subscription/operation origins, atomic backfill replacement, current independent selection/admission bounds, zero ceilings, inclusive/maximal values, missing/cyclic/duplicate ancestry, bounded depth/packets and input-order independence through the shared walker.
 - `profile_inheritance.rs`: exact parent revisions, omission/default/group/operation precedence, current ceilings, cycles, bounded depth/packets, duplicate/missing revisions and input-order independence through the real pure resolver.
 - `jobs.rs`: durable attempt, retry, cancellation and uncertainty invariants.
+- `calendar_planning.rs`: explicit civil-resolution choices, bounded empty pages, fold-part continuation, finite cutoffs, coalescing, changed rules/definitions and original-position validation. Synthetic resolutions exercise core policy; actual IANA conversion belongs to runtime tests.
 
 Run the package integration tests and rustdoc examples using the commands in the package README. These do not establish authentication, persistence or runtime support.

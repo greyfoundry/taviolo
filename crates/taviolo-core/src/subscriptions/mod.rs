@@ -1,4 +1,4 @@
-//! Pure discovery-cycle budgets and anchored interval planning.
+//! Pure discovery-cycle budgets and anchored interval/calendar planning.
 //!
 //! This is no scheduler, deduplication registry, grant or durable receipt store.
 //! A trusted adapter must bind each logical item to its original committed
@@ -9,6 +9,7 @@ use std::{
     num::{NonZeroU32, NonZeroU128},
 };
 
+pub mod calendars;
 pub mod intervals;
 
 /// Fixed-size recorded policy state, not a stable wire or database encoding.

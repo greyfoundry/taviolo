@@ -84,3 +84,11 @@ replay their retained receipts; other originals use the existing exact claim and
 joined observation, with current grants, explicit feed eligibility and normal
 capacity deferrals. They create no plan or media job and retain the same borrowed
 owners, conservative halt and recovery responsibilities.
+
+## Calendar planning observations
+
+`calendar::BundledCalendarRules` resolves an explicit bundled IANA name, binds its exact TZif bytes and bundled release, and supplies pure civil observations to `taviolo-core::subscriptions::calendars`. It reads no system timezone, `TZ`/`TZDIR`, clock, filesystem database or network source. The core chooses gap/fold/catch-up behavior from typed observations; the adapter never substitutes the library's compatible/default policy.
+
+Daily dates, selected weekdays in anchored weeks and requested days in anchored months derive from the original anchor. Monthly clamping cannot move later months off that anchor. The conservative finite upper tick uses bounded-offset civil arithmetic and logarithmic lookup; actual resolution work remains bounded by the caller's explicit slot budget. Unknown zones, changed rule bindings and unrepresentable dates/timestamps fail explicitly.
+
+No store, timer, worker, listener, source fetch or calendar effect is started. These metadata pages do not adopt a schedule or advance durable history. Calendar persistence/atomic cycle binding and configured unattended orchestration remain separate integration requirements.

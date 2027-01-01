@@ -368,3 +368,7 @@ revision positions, legacy histories after later heads, current bounds and
 original errors, acknowledged closure, all backfill/parallelism source cases and
 the established profile worker bridge. No external source or production state is
 used.
+
+## Calendar planning
+
+`calendar_planning.rs` exercises the real bundled calendar adapter against literal UTC expectations: New York/London gaps and folds, Lord Howe's half-hour changes, Apia's skipped civil date, fold pagination and exact replay boundaries, anchored weekly/monthly/leap behavior, bounded latest catch-up, rollback and unsupported ranges. One owned test child verifies that a different `TZ` and an absent system database do not change the selected bundled rules; it must exit positively within its test deadline. These fixtures start no source service and establish no durable calendar adoption or automatic scheduler acceptance.
