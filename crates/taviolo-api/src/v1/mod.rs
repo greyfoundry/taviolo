@@ -1,11 +1,13 @@
-//! Initial draft response models, not a published stable API major.
+//! Draft wire models, not a published stable API major.
 //!
 //! Unknown response fields and capability names are tolerated for additive
 //! evolution. Deserialisation checks representation, not authority or semantic
-//! compatibility. Do not use these as unchecked request commands.
+//! compatibility. Explicit request models check representation bounds; the
+//! runtime still enforces current authority and trusted resource limits.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod job_admission;
 pub mod queue;
 pub mod session;
 

@@ -180,3 +180,19 @@ explicit `false`; this never creates a grant. `browser_control_service_json_v1()
 exports the corresponding draft service document without opening state.
 Cancellation uses the same owned store and acknowledges durable intent only;
 existing worker ownership, physical-stop and retained-capacity rules remain.
+
+### Explicit browser job admission
+
+`BrowserHostComposition::HttpQueueAdmission { operator_permits, limits }` uses
+checked `http::HttpJobAdmissionLimits` to enable bounded direct HTTP intent
+admission with observation and cancellation. The host owns pending capacity and
+byte/attempt ceilings. Normal restored-session and current grant decisions use
+the same owned admission transaction; no worker or source transfer is started.
+The existing three host compositions remain unchanged.
+
+`browser_admission_service_json_v1()` exports the fourth draft service document
+without state or hosting. The foreground private recipe selects
+`http_queue_admission` with explicit `operator_permits`, `max_pending`,
+`max_bytes` and `max_attempts`; its budgets are trusted local configuration.
+See the [HTTP admission contract](../../http/README.md#explicit-job-admission)
+and [foreground command guide](../../../../taviolo/README.md#explicit-browser-job-admission).

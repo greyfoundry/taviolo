@@ -43,3 +43,18 @@ headers, normal cookie authentication, exact string IDs and the existing
 `HttpJobObservation` result. Cancellation records native intent; it does not
 acknowledge physical worker stop or released capacity. This remains a draft
 implemented-resource contract, not complete public API qualification.
+
+## Explicit job admission composition
+
+`v1-browser-http-queue-admission.json` adds the bounded collection POST to the
+unchanged control composition. Its eight operations use the same existing
+components plus `HttpJobAdmissionRequest` and `HttpJobAdmissionReceipt`, added
+only in this document. The source is write-only owned input; receipts expose
+safe job metadata and replay, with 201 for first admission and 200 for exact
+retry. Current normal session/grant checks and trusted host budgets remain
+runtime requirements. Admission starts no worker or transfer.
+
+Generate with the API example's `http-queue-admission` composition or export
+through `taviolo export-browser-schema-v1 --composition http-queue-admission`.
+Snapshot, in-process, SDK/CLI and owned TLS host tests exercise the implemented
+contract. Broader backend resources and stable client compatibility remain work.
