@@ -48,6 +48,14 @@ readers select only local IDs/linkage, registration times and explicit optional
 source provenance after the same acknowledged reads. Provider identifiers and
 internal scope fields remain outside that wire projection.
 
+The six native `inspect_*_source_configuration{,_head}_json_v1` readers project the
+existing feed/OPDS2/OPDS1.2 exact and current-head SDK metadata after acknowledged
+closure. They copy every selected parser ceiling and precision-safe local
+reference/time, preserve current flags and optional missing results, and omit
+private document locations. The separate API components describe only these
+observations; no route, input revision, source request or future execution
+permission is added. See the [native configuration consumers](src/execution/native/README.md#declared-source-configuration-consumers).
+
 ## Checks
 
 From the repository root, after installing the pinned Rust toolchain:

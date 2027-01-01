@@ -86,6 +86,21 @@ predecessor/body retries retain their original revision and limits after later
 edits, while `current` and `replayed` report their present SDK meanings. Owner
 shutdown is acknowledged before the CLI prints any copied observation.
 
+`source_configuration_protocol.rs` adds the six
+`inspect_{feed,opds2,opds12}_source_configuration{,_head}_json_v1` projections.
+Each calls the existing exact or head reader first and serializes only after its
+acknowledged close. Original native/request errors and optional missing/foreign
+records retain their meanings. Serialization uses the existing fixed output
+category; no partial JSON is returned on error.
+
+The draft v1 response identifies the family, exact source/revision and recorded
+time as decimal strings, current-at-read flag and all five feed, six OPDS2 or
+eight OPDS1.2 parser ceilings. These ceilings do not become discovery budgets,
+transfer limits or storage quotas. Historical reads can report `current: false`;
+neither an exact revision nor a current head grants future execution permission.
+Private configured locations, source keys and principal/library fields are not
+projected or resolved. No route, client, revision write or source effect is added.
+
 ### Configured-source run metadata
 
 The six `inspect_recurring_*_run` / `inspect_recurring_*_run_observation`

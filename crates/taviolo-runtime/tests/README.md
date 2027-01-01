@@ -275,6 +275,18 @@ The [feed configuration fixtures](feed_source_configuration/README.md) exercise 
 
 `opds12_source_configuration.rs` qualifies the distinct native XML configuration family through ordinary StoreClient operations, all eight validated ceilings, feed/OPDS2 head independence, original retries, keyless metadata, held rollback, failed or ignored writes, uncertainty and killed-owner recovery. Genuine format34 history is retained by the forward35 unit regression. Configuration creates no requests, observations, charges or jobs; native XML custody and effects remain separate dependencies.
 
+`source_configuration_protocol.rs` exercises all six native JSON exact/head readers
+on disposable owned state. Five cases retain all three distinct parser families,
+every selected ceiling, original references and later heads, optional
+missing/foreign metadata, completed grant decisions and acknowledged close on
+both success and error. Nested runtime context is refused before a configured
+missing root is created. Five independent API cases check complete required
+observations, decimal precision, additive/unknown-family compatibility and a
+separate six-component document with byte-identical old default components.
+No provider or production endpoint is contacted. Run both with
+`cargo test -p taviolo-runtime --test source_configuration_protocol --locked --offline`
+and `cargo test -p taviolo-api --test source_configurations --locked --offline`.
+
 `opds12_document_custody.rs` retains distinct supplied whole XML against exact typed configuration revisions. It covers all parser ceilings, document kinds and inherited context, byte/part boundaries, cold full-input retries, keyless metadata, scopes and complete native recovery without source or capture effects. Its owned child retains the existing20-second readiness deadline; native migration36 uses the separately produced accepted-format35 historical fixture.
 
 `recurring_opds12_runs.rs` covers distinct typed XML anchored ownership through the existing job policy and acquisition owner. Its contracts preserve original configuration/policy/ticks, exact retries, current grants and all eight fresh XML ceilings, shared feed/JSON/XML capacity, cross-family schedule exclusivity, native rollback/unknown commits and owned killed/reaped recovery. Format37 installs no source consumer or capture path; the mandatory platform fixtures and20-second child readiness stay unchanged.

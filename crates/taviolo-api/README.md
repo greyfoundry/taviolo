@@ -59,6 +59,24 @@ current scope/grant checks and acknowledged owner closure. Run
 `cargo test -p taviolo-runtime --test native_catalogue_inspection --locked --offline`.
 HTTP resources, pagination and a complete stable API remain separate backend work.
 
+## Draft source-configuration observations
+
+`v1::source_configurations` describes the existing declared feed, OPDS2 and
+OPDS1.2 configuration metadata. Its required versioned envelope identifies the
+family and copies the exact local source/revision, recorded time, current-at-read
+flag and every selected parser ceiling. IDs/revisions and stored times use decimal
+strings. Parser limits are distinct from discovery budgets, transfer completion
+and storage quotas. An old exact revision can correctly report `current: false`.
+
+Private configured document locations and principal/library fields are omitted.
+Unknown future families remain explicit unknown observations; additive response
+members are tolerated without supplying defaults for omitted known metadata.
+The separate six-component `source_configurations::components_schema()` document
+has no routes and leaves existing default and browser documents unchanged. Six
+native JSON readers exercise it through the existing acknowledged exact/head
+SDK operations. This does not define desired-input commands, resolve source
+locations, grant future execution or complete the stable public API.
+
 ## Implemented browser service contract
 
 `browser_service_schema(false)` describes four explicit discovery/session operations.
