@@ -38,6 +38,14 @@ Native authenticated sessions are implemented through the [session service](src/
 
 Production HTTP acquisition transport, richer catalogues, server CLI/configuration, separately scoped device/API access and external adapters remain future work. Local IDs/grants alone do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
+The six native `inspect_*_source_configuration{,_head}_json_v1` readers project the
+existing feed/OPDS2/OPDS1.2 exact and current-head SDK metadata after acknowledged
+closure. They copy every selected parser ceiling and precision-safe local
+reference/time, preserve current flags and optional missing results, and omit
+private document locations. The separate API components describe only these
+observations; no route, input revision, source request or future execution
+permission is added. See the [native configuration consumers](src/execution/native/README.md#declared-source-configuration-consumers).
+
 ## Checks
 
 From the repository root, after installing the pinned Rust toolchain:
