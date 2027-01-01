@@ -48,6 +48,14 @@ readers select only local IDs/linkage, registration times and explicit optional
 source provenance after the same acknowledged reads. Provider identifiers and
 internal scope fields remain outside that wire projection.
 
+The six native `inspect_*_source_configuration{,_head}_json_v1` readers project the
+existing feed/OPDS2/OPDS1.2 exact and current-head SDK metadata after acknowledged
+closure. They copy every selected parser ceiling and precision-safe local
+reference/time, preserve current flags and optional missing results, and omit
+private document locations. The separate API components describe only these
+observations; no route, input revision, source request or future execution
+permission is added. See the [native configuration consumers](src/execution/native/README.md#declared-source-configuration-consumers).
+
 ## Checks
 
 From the repository root, after installing the pinned Rust toolchain:
@@ -118,3 +126,13 @@ policy and owned actor, checking the normal session and current scope in the
 same transaction. Existing read-only host selections retain their behavior.
 See the [HTTP contract](src/http/README.md#explicit-queue-control); cancellation
 acknowledges intent, never physical worker stop or released reservations.
+
+### Versioned discovery-profile observations
+
+`execution::native::explain_discovery_profile_json_v1` projects the existing
+exact-revision profile explanation after acknowledged SDK closure. The response
+keeps sparse desired preferences, complete effective policy, current bounds and
+per-field origins separate. Its bounded selected-to-root positions omit private
+profile keys and remain local to one response. The existing profile owner bridge,
+typed errors and current-context rules remain authoritative; no HTTP route,
+client, implicit latest selection, source effect or pinned execution is added.

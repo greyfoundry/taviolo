@@ -24,11 +24,21 @@ mod discovery_cycle_sources;
 mod discovery_intervals;
 mod discovery_pages;
 mod discovery_preferences;
+mod discovery_profile_protocol;
+pub use discovery_profile_protocol::{
+    NativeDiscoveryProfileExplanationError, explain_discovery_profile_json_v1,
+};
 mod discovery_profiles;
 mod discovery_sources;
 mod queue_protocol;
 mod recurring_interests;
+mod source_configuration_protocol;
 mod source_configurations;
+pub use source_configuration_protocol::{
+    inspect_feed_source_configuration_head_json_v1, inspect_feed_source_configuration_json_v1,
+    inspect_opds2_source_configuration_head_json_v1, inspect_opds2_source_configuration_json_v1,
+    inspect_opds12_source_configuration_head_json_v1, inspect_opds12_source_configuration_json_v1,
+};
 mod source_observation_root;
 pub(crate) use queue_protocol::wire_observation as http_job_observation_v1;
 pub(crate) use queue_protocol::wire_page as http_queue_page_v1;

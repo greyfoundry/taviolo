@@ -358,10 +358,10 @@ fn queue_resource_restores_normal_session_after_owner_reopen() {
 #[test]
 fn queue_resource_honors_fixed_native_session_expiry() {
     let f = Fixture::new();
-    let router = f.router(true, Duration::from_secs(1));
+    let router = f.router(true, Duration::from_secs(10));
     block_on(async {
         let cookie = login(&router).await;
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
         let denied = read(&router, Some(&cookie), f.scope.library.0, 0, 1).await;
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         assert!(value(denied).await.get("entries").is_none());
