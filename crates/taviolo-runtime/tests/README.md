@@ -1,5 +1,14 @@
 # Runtime integration tests
 
+`http_job_admission.rs` exercises explicit bounded HTTP intents through normal
+sessions over disposable owned state: exact retry at capacity, cold session and
+intent restoration, current grant/logout enforcement, trusted host ceilings and
+acknowledged owner closure. Sources are fixed synthetic inputs and are never
+contacted by admission. `browser_host.rs` also exercises the admission composition
+over verified owned TLS, restart, observation/cancellation and the explicit
+foreground recipe. These contracts retain the existing host/resource boundaries;
+they do not establish physical-device or full stable API compatibility.
+
 `opds12_observations.rs` exercises the pure bounded supplied OPDS 1.2 adapter with owned XML metadata. Acquisition/navigation/standalone structure, original Atom identity and dates, ordered links, XML base inheritance, unresolved continuation, complete original extension records, private diagnostics and all eight independent ceilings are checked without requests, grants or native effects. Exact 4 MiB document, 65,536-event and 64 KiB decoded-text boundaries are ordinary tests. They do not qualify native OPDS 1.2 transport, admission, providers, media engines or a release.
 
 `state_authority.rs` tests independent-handle and cross-process exclusion, graceful release, kill-and-reap release, canonical aliases, distinct directories, lock-file byte preservation, invalid paths and displayed-error privacy. Platform fixtures cover Unix file links/new-file mode and Windows junctions/delete sharing.
@@ -324,4 +333,19 @@ No source transfer, provider, client UI or production host is involved.
 
 ```sh
 cargo test -p taviolo-runtime --test http_job_cancellation --locked --offline
+```
+
+## Session-scoped native HTTP admission
+
+`authenticated_http_admission.rs` consumes the public `SessionService` SDK over
+disposable prepared state. Three ordinary cases cover exact replay at capacity
+and cold restored sessions; completed logout, password revision, grant revocation,
+absolute expiry, operator denial and separate service context; and unavailable
+admission after acknowledged owner closure. Denied operations leave the queue
+empty. Sources are fixed owned `.invalid` fixtures and no network is contacted.
+These tests establish native admission composition, with no additional HTTP route,
+source worker, browser, production provider or complete stable API qualification.
+
+```sh
+cargo test -p taviolo-runtime --test authenticated_http_admission --locked --offline
 ```

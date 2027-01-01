@@ -6,7 +6,7 @@ use super::{
 use crate::{
     configuration::BootstrapConfig,
     execution::interrupt::Interrupt,
-    http::{TlsError, TlsIdentity},
+    http::{HttpJobAdmissionLimits, TlsError, TlsIdentity},
 };
 use serde::Deserialize;
 use std::{
@@ -57,8 +57,18 @@ struct Recipe {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Composition {
     Session,
-    HttpQueue { operator_permits: bool },
-    HttpQueueControl { operator_permits: bool },
+    HttpQueue {
+        operator_permits: bool,
+    },
+    HttpQueueControl {
+        operator_permits: bool,
+    },
+    HttpQueueAdmission {
+        operator_permits: bool,
+        max_pending: NonZeroU32,
+        max_bytes: u64,
+        max_attempts: u32,
+    },
 }
 
 /// Serves the native browser host in the foreground until a process interrupt.
@@ -110,6 +120,16 @@ pub fn serve_browser(
             Composition::HttpQueueControl { operator_permits } => {
                 BrowserHostComposition::HttpQueueControl { operator_permits }
             }
+            Composition::HttpQueueAdmission {
+                operator_permits,
+                max_pending,
+                max_bytes,
+                max_attempts,
+            } => BrowserHostComposition::HttpQueueAdmission {
+                operator_permits,
+                limits: HttpJobAdmissionLimits::new(max_pending, max_bytes, max_attempts)
+                    .map_err(|_| BrowserOperatorError::InvalidInput)?,
+            },
         },
     };
     serve_browser_with_shutdown(config, settings, identity, ready, || {

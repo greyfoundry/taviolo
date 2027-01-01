@@ -1,6 +1,8 @@
 //! Blocking native operator composition with explicit owners and no implicit grants.
 mod browser_contract;
-pub use browser_contract::{browser_control_service_json_v1, browser_service_json_v1};
+pub use browser_contract::{
+    browser_admission_service_json_v1, browser_control_service_json_v1, browser_service_json_v1,
+};
 mod browser_host;
 pub use browser_host::{
     BrowserHostComposition, BrowserHostError, BrowserHostSettings, serve_browser_until,

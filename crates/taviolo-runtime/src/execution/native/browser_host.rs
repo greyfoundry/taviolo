@@ -5,7 +5,10 @@ use crate::{
         CredentialError, CredentialService,
         sessions::{SessionError, SessionService},
     },
-    http::{BrowserAuth, BrowserAuthError, BrowserServer, ServerError, TlsIdentity},
+    http::{
+        BrowserAuth, BrowserAuthError, BrowserServer, HttpJobAdmissionLimits, ServerError,
+        TlsIdentity,
+    },
     persistence::store::{StoreError, StoreOwner},
 };
 use std::{
@@ -19,8 +22,16 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowserHostComposition {
     Session,
-    HttpQueue { operator_permits: bool },
-    HttpQueueControl { operator_permits: bool },
+    HttpQueue {
+        operator_permits: bool,
+    },
+    HttpQueueControl {
+        operator_permits: bool,
+    },
+    HttpQueueAdmission {
+        operator_permits: bool,
+        limits: HttpJobAdmissionLimits,
+    },
 }
 
 /// Trusted caller settings, with no default address, origin or resource budgets.
@@ -155,6 +166,17 @@ pub(super) fn serve_browser_with_shutdown<Stop: Future<Output = ()>>(
                     operator_permits,
                 )
             }
+            BrowserHostComposition::HttpQueueAdmission {
+                operator_permits,
+                limits,
+            } => BrowserAuth::new_with_http_job_admission(
+                sessions,
+                &settings.canonical_origin,
+                settings.requests_per_minute,
+                settings.max_in_flight,
+                operator_permits,
+                limits,
+            ),
         }
         .map_err(BrowserHostError::Auth)?;
         runtime.block_on(async {

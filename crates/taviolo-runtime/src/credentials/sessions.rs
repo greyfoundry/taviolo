@@ -524,6 +524,54 @@ impl SessionService {
             _ => Err(SessionError::Integrity),
         }
     }
+    /// Admits one owned HTTP intent using the current normal session and grant.
+    ///
+    /// The session binding, fixed expiry, credential generation, library grant
+    /// and explicit operator decision are checked in the same owned transaction
+    /// as the existing native admission. Identity comes from this service's
+    /// restored session; a prior permission observation is never an effect permit.
+    /// Trusted composition supplies `max_pending`; request data must not choose
+    /// that ceiling. Equal-key replay retains the native exact-input contract,
+    /// including replay at capacity. No source request or worker is started.
+    ///
+    /// # Errors
+    /// Inactive or foreign observations and current denial return `Denied`.
+    /// Existing native fixed errors are preserved. Lost delivery can follow
+    /// commit: retry the identical key and complete request, never a new key.
+    pub async fn admit_http_job(
+        &self,
+        current: &AuthenticatedSession,
+        library: LibraryId,
+        operator_permits: bool,
+        key: &crate::persistence::acquisitions::AcquisitionKey,
+        request: crate::persistence::acquisitions::HttpAcquisitionRequest,
+        max_pending: std::num::NonZeroU32,
+    ) -> Result<
+        crate::persistence::acquisitions::AcquisitionAdmission,
+        RequestError<crate::persistence::acquisitions::AcquisitionError>,
+    > {
+        use crate::persistence::acquisitions::AcquisitionError;
+        if !Arc::ptr_eq(&self.context, &current.context) || !operator_permits {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        }
+        let Some(id) = current.session.id() else {
+            return Err(RequestError::Operation(AcquisitionError::Denied));
+        };
+        self.adapter
+            .store
+            .admit_authenticated_acquisition(
+                SessionCondition {
+                    id: id.to_string(),
+                    binding: current.binding,
+                },
+                library,
+                operator_permits,
+                key,
+                request,
+                max_pending,
+            )
+            .await
+    }
     pub(crate) async fn cancel_http_job(
         &self,
         current: &AuthenticatedSession,

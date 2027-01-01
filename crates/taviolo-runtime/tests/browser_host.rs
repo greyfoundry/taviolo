@@ -17,7 +17,7 @@ use taviolo_runtime::{
         BrowserHostComposition, BrowserHostError, BrowserHostSettings, serve_browser_until,
         set_download_grant,
     },
-    http::{BrowserAuthError, ServerError, TlsIdentity},
+    http::{BrowserAuthError, HttpJobAdmissionLimits, ServerError, TlsIdentity},
     persistence::{
         local_authority::{ProvisionedScope, ProvisioningKey, provision_local_scope},
         store::StoreOwner,
@@ -385,4 +385,113 @@ fn sdk_host_runs_explicit_compositions_over_verified_tls_and_restores_its_sessio
             fixture.reopen();
         }
     }
+}
+
+#[test]
+fn sdk_admission_host_restores_exact_intent_over_verified_owned_tls() {
+    let fixture = Fixture::new();
+    set_local_password(
+        fixture.root.path(),
+        fixture.scope.principal,
+        &LoginName::parse("fixture-user").unwrap(),
+        0,
+        Password::new(b"owned host fixture password".to_vec()).unwrap(),
+    )
+    .unwrap();
+    set_download_grant(&config(fixture.root.path()), fixture.scope, true).unwrap();
+    let mut saved: Option<(String, serde_json::Value)> = None;
+    for restart in [false, true] {
+        let allocation = allocate_listener();
+        let (bound, address) = mpsc::channel();
+        let (stop, stopped) = oneshot::channel();
+        let client = fixture.client.clone();
+        let library = fixture.scope.library.0;
+        let previous = saved.take();
+        let observer = thread::spawn(move || {
+            let address = address.recv_timeout(Duration::from_secs(20)).unwrap();
+            runtime().block_on(async {
+                let (cookie, prior_id) = if let Some((cookie, id)) = previous {
+                    (cookie, Some(id))
+                } else {
+                    let login = request(&client,address,"POST","/api/v1/session",r#"{"login_name":"fixture-user","password":"owned host fixture password"}"#,None).await;
+                    assert!(login.starts_with("HTTP/1.1 200"));
+                    let cookie = login.lines().find(|line|line.starts_with("set-cookie: ")).unwrap().strip_prefix("set-cookie: ").unwrap().split(';').next().unwrap().to_owned();
+                    (cookie, None)
+                };
+                let path = format!("/api/v1/libraries/{library}/http-jobs");
+                let input = serde_json::json!({"request_key":"owned-host-request","source":"https://fixture.invalid/owned-host-media","max_bytes":"128","max_attempts":2}).to_string();
+                let admitted = request(&client, address, "POST", &path, &input, Some(&cookie)).await;
+                assert!(admitted.starts_with(if restart {"HTTP/1.1 200"} else {"HTTP/1.1 201"}));
+                let receipt = value(&admitted);
+                assert_eq!(receipt["replayed"], restart);
+                assert!(!admitted.contains("fixture.invalid"));
+                let id = receipt["entry"]["id"].clone();
+                if let Some(prior_id) = prior_id { assert_eq!(id, prior_id); }
+                let observed = request(&client, address, "GET", &format!("{path}/{}", id.as_str().unwrap()), "", Some(&cookie)).await;
+                assert!(observed.starts_with("HTTP/1.1 200"));
+                assert_eq!(value(&observed)["entry"], receipt["entry"]);
+                let page = request(&client, address, "GET", &format!("{path}?after=0&limit=1"), "", Some(&cookie)).await;
+                assert_eq!(value(&page)["entries"], serde_json::json!([receipt["entry"].clone()]));
+                if restart {
+                    let cancelled = request(&client, address, "POST", &format!("{path}/{}/cancel", id.as_str().unwrap()), "", Some(&cookie)).await;
+                    assert!(cancelled.starts_with("HTTP/1.1 200"));
+                    assert_eq!(value(&cancelled)["entry"]["state"], serde_json::json!({"state":"cancelled"}));
+                }
+                stop.send(()).unwrap();
+                (cookie, id)
+            })
+        });
+        serve_browser_until(
+            &config(fixture.root.path()),
+            settings(BrowserHostComposition::HttpQueueAdmission {
+                operator_permits: true,
+                limits: HttpJobAdmissionLimits::new(NonZeroU32::MIN, 128, 2).unwrap(),
+            }),
+            fixture.identity.clone(),
+            |address| {
+                drop(allocation);
+                bound.send(address).map_err(|_| ())
+            },
+            async {
+                let _ = stopped.await;
+            },
+        )
+        .unwrap();
+        saved = Some(observer.join().unwrap());
+        fixture.reopen();
+    }
+}
+
+#[test]
+fn native_operator_admission_recipe_uses_explicit_trusted_limits_and_closes_on_ready_error() {
+    let fixture = Fixture::new();
+    let recipe = serde_json::json!({
+        "schema_version":1,
+        "address":"127.0.0.1:0",
+        "canonical_origin":"https://taviolo.test",
+        "certificate_chain":fixture._identity_files.path().join("fixture-certificate.pem"),
+        "private_key":fixture._identity_files.path().join("fixture-key.pem"),
+        "password_workers":1,
+        "session_lifetime_seconds":3600,
+        "requests_per_minute":6000,
+        "max_in_flight":8,
+        "max_connections":8,
+        "composition":{"kind":"http_queue_admission","operator_permits":true,"max_pending":1,"max_bytes":128,"max_attempts":2}
+    });
+    let allocation = allocate_listener();
+    let result = taviolo_runtime::execution::native::serve_browser(
+        &config(fixture.root.path()),
+        serde_json::to_vec(&recipe).unwrap().as_slice(),
+        |_| {
+            drop(allocation);
+            Err(())
+        },
+    );
+    assert_eq!(
+        result,
+        Err(
+            taviolo_runtime::execution::native::BrowserOperatorError::Host(BrowserHostError::Ready)
+        )
+    );
+    fixture.reopen();
 }

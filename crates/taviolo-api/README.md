@@ -114,3 +114,19 @@ preserves both existing service documents. The operation reuses the existing
 job observation DTO, requires normal cookie and write-header policy and records
 intent without guaranteeing physical worker stop or released capacity. Generate
 it with `cargo run -p taviolo-api --example browser_service --locked --offline -- http-queue-control`.
+
+`browser_admission_service_schema()` is the fourth explicit composition, adding
+`POST /api/v1/libraries/{library}/http-jobs` (eight operations in total). Only this
+document adds `HttpJobAdmissionRequest` and `HttpJobAdmissionReceipt`; existing
+component and service snapshots remain unchanged. Generate it with the same
+example using `http-queue-admission`, or the state-free SDK/CLI export.
+
+The request owns a write-only source and preserves the exact scoped request key,
+decimal-string byte budget and finite attempt budget. Runtime checks the native
+HTTP(S) source and trusted host ceilings. Source/request Debug is redacted and
+neither request nor source implements serialization; explicit allocation transfer
+does not erase transport/parser copies. The receipt exposes the existing safe
+job projection and `replayed`, with 201 for initial durable admission and 200 for
+equal-input replay. Acknowledgment starts no worker or transfer. See the
+[admission mapping](../taviolo-runtime/src/http/README.md#explicit-job-admission)
+for current authority, retry, capacity and outcome semantics.

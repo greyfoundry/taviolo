@@ -126,3 +126,45 @@ Lost delivery may follow commit, so inspect or retry the same job. Cancellation
 needs no acquisition source key and starts no worker. The third generated
 [service document](../../../../contracts/openapi/README.md) describes only this
 explicit composition. Normal owned-state tests live in `http_job_cancellation.rs`.
+
+## Explicit job admission
+
+`BrowserAuth::new_with_http_job_admission` enables observation, cancellation and
+`POST /api/v1/libraries/{library}/http-jobs`, advertising `http-job-admit-v1`.
+The trusted host supplies `HttpJobAdmissionLimits::new(max_pending, max_bytes,
+max_attempts)` and the explicit operator decision. Pending capacity is nonzero;
+the byte ceiling is 1..9223372036854775807 and the attempt ceiling is 1..65535.
+Existing constructors keep their previous routes and capabilities.
+
+Use the normal cookie, exact canonical `Origin`, `X-Taviolo-Request: 1` and JSON
+media type, with no query. For an owned synthetic source:
+
+```json
+{"request_key":"owned-media-1","source":"https://owned.invalid/media","max_bytes":"1048576","max_attempts":3}
+```
+
+The complete body is bounded to 8192 bytes. Fields are required and strict;
+decoded source bounds use UTF-8 bytes. The exact case-sensitive request key is
+1..64 ASCII letters/digits/dot/underscore/hyphen. The byte budget is a canonical
+positive decimal string, preserving 64-bit precision. Requested byte and attempt
+budgets must also fit the current trusted host ceilings, including on replay.
+The request cannot supply identity, grants or a pending-capacity override.
+
+The session-aware native SDK checks current session binding, expiry, credential
+generation, library grant and operator decision in the same owned transaction
+as intent admission. First admission returns 201 with `replayed: false`; exact
+complete-input retry returns 200 with `replayed: true`, even at pending capacity.
+Both use `HttpJobAdmissionReceipt` with the existing safe job projection. No
+source is echoed, and admission starts no worker or source request.
+
+Changed input for an existing key returns 409 `request_conflict`; new work at
+capacity returns 429 `capacity`; shared busy admission returns 429 `busy`.
+Missing sessions return 401, current scope denial 403, invalid input/host-budget
+excess 400 and unavailable state 503. An explicitly uncertain native outcome
+returns 503 `outcome_unknown`. Lost delivery or a 503 can follow commit: retry
+the same complete request and key, preserving the native retry identity.
+
+The fourth [service snapshot](../../../../contracts/openapi/v1-browser-http-queue-admission.json)
+adds only this operation and its two DTO components. Owned in-process contracts
+are in `http_job_admission.rs`; the native host tests also exercise normal
+verified local TLS, cold session/intent replay, observation and cancellation.

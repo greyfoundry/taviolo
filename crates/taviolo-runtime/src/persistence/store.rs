@@ -552,6 +552,31 @@ impl StoreClient {
         }
     }
 
+    pub(crate) async fn admit_authenticated_acquisition(
+        &self,
+        session: crate::credentials::sessions::SessionCondition,
+        library: LibraryId,
+        operator_permits: bool,
+        key: &AcquisitionKey,
+        request: HttpAcquisitionRequest,
+        max_pending: NonZeroU32,
+    ) -> Result<AcquisitionAdmission, RequestError<AcquisitionError>> {
+        match self
+            .acquisition(AcquisitionOperation::AdmitAuthenticated {
+                session,
+                library,
+                operator_permits,
+                key: key.clone(),
+                request,
+                max_pending,
+            })
+            .await?
+        {
+            AcquisitionOutcome::Admitted(value) => Ok(value),
+            _ => Err(RequestError::Operation(AcquisitionError::Integrity)),
+        }
+    }
+
     /// Reads current own-scope metadata without needing/decrypting source material.
     ///
     /// # Errors

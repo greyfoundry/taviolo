@@ -22,7 +22,7 @@ The [offline commands](../../../taviolo/README.md#local-password-administration)
 
 ## Native authenticated sessions
 
-`credentials::sessions::SessionService` is the native application boundary for `login`, `issue`, `resume`, `is_current`, `check_permission`, `logout` and `prune`. Construct it from the installation's `CredentialService` with a fixed lifetime of whole seconds in 1-2592000 (30 days). The private backend consumes maintained `tower-sessions-core` session lifecycle/identity APIs over the existing typed store; no separate database owner or memory fallback is installed.
+`credentials::sessions::SessionService` is the native application boundary for `login`, `issue`, `resume`, `is_current`, `check_permission`, `admit_http_job`, `logout` and `prune`. Construct it from the installation's `CredentialService` with a fixed lifetime of whole seconds in 1-2592000 (30 days). The private backend consumes maintained `tower-sessions-core` session lifecycle/identity APIs over the existing typed store; no separate database owner or memory fallback is installed.
 
 `login` performs actual password verification, and `issue` accepts only an observation from the original credential service or its clones. Creation checks the exact active credential revision again inside its transaction. Password reset/revoke/re-enable invalidates older sessions permanently. Logout deletes exactly one session; another request that already loaded it cannot recreate it through a stale save. Replacement services must restore the bearer instead of accepting another service's in-memory observation.
 
@@ -43,3 +43,13 @@ logout, password revision, grant revocation, expiry, operator denial and a
 separate service context to verify unchanged ready jobs after denial; the
 current session cancels and repeats idempotently. No endpoint or external
 provider is used by those synthetic in-process lifecycle cases.
+
+`admit_http_job` is an explicit SDK composition for one direct HTTP intent.
+It checks this service's restored session, current persisted binding, fixed
+expiry, credential generation, library CreateJob grant and trusted operator
+decision in the same owned transaction as the existing native admission policy.
+The caller supplies checked source/request-key values and an explicit trusted
+pending ceiling. That ceiling must not come from an untrusted request field.
+Exact-input replay remains possible at capacity and after a normal cold session
+restore. Lost delivery can follow commit; retry the same complete tuple.
+This creates no grant, worker, source request or additional HTTP route.
