@@ -11,6 +11,29 @@ no source key and creates no alternative persistence or permission boundary.
 The identity fields are trusted local operator input, not a stable wire format;
 callers must keep them out of diagnostics and expose only selected metadata.
 
+## Catalogue inspection
+
+`find_catalogue_source_item`, `inspect_catalogue_item` and
+`inspect_catalogue_source_identity` consume the existing typed catalogue readers
+through that same `owned` lifecycle. Trusted native callers supply the local
+scope and typed source/item/identity handles. The store retains its current
+`CreateJob` grant requirement; these readers confer no permission for a later
+operation. Each result is returned after acknowledged store closure.
+
+The existing logical item, provider identity and source provenance remain
+distinct. Finding a canonical identity through another source can return that
+item with `provenance: None`; lookup creates no observation by that source.
+Unknown/foreign records remain `None`. `NativeCatalogueError::Request` preserves
+the original catalogue request error after closure, while `Native` carries
+startup/context/closure failures and retains closure-error precedence.
+
+Results are the trusted Rust SDK records, including the provider identifier's
+redacted Debug and explicit private getter. Wire consumers and diagnostics must
+select an appropriate metadata projection. These exact metadata readers register
+no item, open no source key and assert no capture, custody or offline availability.
+
+## Other discovery metadata consumers
+
 `discovery_aliases.rs` consumes the existing exact alias revision, current lookup
 and historical inspection APIs. Identity and alias name types remain distinct.
 Both input DTOs use the parent's private `read_operator_document` loader, which
