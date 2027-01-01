@@ -20,6 +20,7 @@ pub use catalogue_protocol::{
     inspect_catalogue_source_identity_json_v1,
 };
 mod discovery_aliases;
+mod discovery_calendars;
 mod discovery_cycle_sources;
 mod discovery_intervals;
 mod discovery_pages;
@@ -69,6 +70,10 @@ use crate::{
 pub use discovery_aliases::{
     DiscoverySourceAliasNameInput, inspect_discovery_source_alias, resolve_discovery_source_alias,
     revise_discovery_source_alias,
+};
+pub use discovery_calendars::{
+    CalendarScheduleNameInput, inspect_calendar_schedule, plan_next_calendar_cycle,
+    revise_calendar_schedule,
 };
 pub use discovery_cycle_sources::{bind_discovery_cycle_source, inspect_discovery_cycle_source};
 pub use discovery_intervals::{

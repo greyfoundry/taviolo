@@ -1,4 +1,4 @@
-# Scoped cycles, intervals and source identities
+# Scoped cycles, intervals, calendars and source identities
 
 This subcomponent shares the acquisition StoreOwner, its immediate transaction and the pure core's timing and logical-item policies. Local IDs and retry keys are installation-local selectors, not authenticated wire identities. Every operation still requires the current CreateJob grant and the trusted caller's operator decision. Metadata planning starts no transfer, source-key registration or timer.
 
@@ -22,7 +22,7 @@ All statements use the same existing transaction/connection. Affected-row and st
 
 Database 15 appends four tables and binding constraints without changing SQL1–14 or the original native fixture. Explicit preparation upgrades the format; SDK operations require already current state. Older binaries refuse it. See [runtime fixtures](../../../../tests/README.md#durable-interval-occurrences) for preserved native data, real process recovery and platform checks.
 
-These privileged local SDK operations supply no stable wire format, interval CLI commands, source discovery/cursors, calendar/timezone rules, effective profile adoption or automatic dispatcher. They establish neither effect permission after return nor safe restore/cloning, physical-stop or hardware durability guarantees. The existing durable queue and executor remain the only work authority.
+These privileged local SDK operations supply no stable wire format, interval CLI commands, source discovery/cursors, effective profile adoption or automatic dispatcher. They establish neither effect permission after return nor safe restore/cloning, physical-stop or hardware durability guarantees. The existing durable queue and executor remain the only work authority.
 
 ## Stable sources and mutable aliases
 
@@ -79,3 +79,13 @@ The first new admission freezes a finite native candidate window. The recorded o
 `cycle_admission` joins the page's own cycle charge. `inspect_recurring_candidate` exposes permanent interest/item history with its actual original cycle, so a later charge is not attributed to an old page. Metadata and exact page replay require no source key; full HTTP request replay retains the existing key/body verification. No full job plan, provider token, scheduler, trigger-completeness or power-loss guarantee is implied.
 
 [Typed OPDS 1.2 run ownership](opds12_runs/README.md) binds exact XML configuration revisions to original anchored interest occurrences. It shares the existing job lifecycle, source reservation count and held acquisition transaction. Its joined XML consumer records complete original HTTP observations through the existing source owner; canonical projection, selected-link admission and pending drain remain subsequent integrations.
+
+## Durable civil calendar decisions
+
+`CalendarPolicy::new` adopts the complete core civil definition, positive item limit and exact `CalendarRulesSnapshotV1`: canonical zone name, declared release, binding and complete TZif bytes. `revise_calendar_schedule` appends scoped immutable revisions with the same expected-head and historical exact-edit replay rules as intervals. Restoration parses retained bytes with the maintained timezone library rather than resolving the name against today's provider. Each revision has independent planning progress. The local SQL encoding is an explicit private versioned format, not a public network document or authenticated identity.
+
+`plan_next_calendar_cycle` accepts a `CalendarDecisionInput` containing the revision, previous **decision** position, original observed cutoff and nonzero slot budget. It calls the existing pure core with occurrence limit one. Every successful call commits a new ordered decision, including an empty page, its actual examined/skipped-slot counters, optional original checkpoint and last selected occurrence. A selected occurrence additionally creates one empty discovery cycle in the same acquisition transaction. Empty decisions create no cycle. Civil tick and fold part identify occurrences; equal physical timestamps do not merge distinct civil dates. `Latest` retains nominal coalescing metadata without inventing missed-occurrence counts.
+
+An active checkpoint keeps its original cutoff and original committed boundary across empty pages, folds and restart. Finish that window before requesting a different cutoff. After completion the returned decision position permits a new window, including a clock rollback without rewinding the last occurrence. Identical previous-position/cutoff/budget recovers the original immutable decision before checking a later desired head or tip; changed retry input conflicts. Returned cycle counts/closure are current observations. Every read, edit and replay still checks current scope, CreateJob grant and operator permission.
+
+`inspect_calendar_schedule` verifies the indexed tip, retained checkpoint, original selected-cycle pointer and one bounded core decision rather than replaying the history prefix. Failed or ignored cycle/decision writes roll back companion state. Unknown commit/delivery outcomes require inspection or the identical retry. The blocking native calendar wrappers share these methods and acknowledge owner closure before return. Database44 adds four tables and their constraints, preserving SQL1–43 and existing native data. Preparation is forward only; older readers must refuse upgraded state. These operations start no timer, provider request, media admission or unattended scheduler. Integration with configured source runs and a versioned external calendar contract remains separate backend work.

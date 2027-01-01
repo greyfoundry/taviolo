@@ -136,3 +136,5 @@ per-field origins separate. Its bounded selected-to-root positions omit private
 profile keys and remain local to one response. The existing profile owner bridge,
 typed errors and current-context rules remain authoritative; no HTTP route,
 client, implicit latest selection, source effect or pinned execution is added.
+
+The [durable civil calendar SDK](src/persistence/acquisitions/cycles/README.md#durable-civil-calendar-decisions) now retains complete desired definitions and original timezone bytes, with ordered bounded decisions separate from last selected occurrences. Database44 commits empty search progress or one selected occurrence and empty discovery cycle through the existing acquisition transaction. Exact historical retries and blocking native wrappers retain current grant checks and acknowledged closure. This local composition starts no timer or provider request; configured source-run adoption and a versioned external calendar contract remain backend integration work.
