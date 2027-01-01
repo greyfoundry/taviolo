@@ -2,6 +2,12 @@
 
 Infrastructure boundary for persistence, HTTP, filesystem/network access, credentials, execution supervision and external integrations. Adapters implement core ports without duplicating domain policy.
 
+The explicit `credentials::sessions::SessionService::admit_http_job` SDK entry
+point combines the current normal session and library authority with existing
+durable HTTP admission in one owned transaction. It retains exact-input replay
+and trusted pending ceilings without starting a worker or adding an HTTP route.
+See the [session composition contract](src/credentials/README.md#native-authenticated-sessions).
+
 [`execution::native`](src/execution/native.rs) composes explicit local content commands: scoped download grants, private-input one-target HTTP fetch, inspection, offline verification/read and bounded prior-run streaming recovery. Those commands reuse the owned kernel and join effects before acknowledged store closure, without an incoming service, automatic retry/deletion or implicit write grant. The separate `serve_browser_until` SDK entry point explicitly composes the existing browser TLS listener with one native owner and acknowledged store shutdown. `serve_browser` adds a private version-1 operator recipe and explicit platform signal opt-in for the foreground executable. See the [native hosting contract](src/execution/native/README.md#owned-browser-host) and [CLI guide](../taviolo/README.md).
 
 [`execution::http`](src/execution/README.md) composes the existing store, native content capability and owned HTTP source into a joined run with bounded reusable native workers. It claims only for an idle context, respects this run's original-host exclusions and existing active/retained-byte ceilings, renews during native work and backpressures admission when observations cannot be delivered. Stop joins actual native and networking work. Errors preserve partials and reservations for explicit recovery; no automatic retry, deletion, adaptive scaling or subscription service is implied.

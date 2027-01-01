@@ -310,3 +310,18 @@ No source transfer, provider, client UI or production host is involved.
 ```sh
 cargo test -p taviolo-runtime --test http_job_cancellation --locked --offline
 ```
+
+## Session-scoped native HTTP admission
+
+`authenticated_http_admission.rs` consumes the public `SessionService` SDK over
+disposable prepared state. Three ordinary cases cover exact replay at capacity
+and cold restored sessions; completed logout, password revision, grant revocation,
+absolute expiry, operator denial and separate service context; and unavailable
+admission after acknowledged owner closure. Denied operations leave the queue
+empty. Sources are fixed owned `.invalid` fixtures and no network is contacted.
+These tests establish native admission composition, with no additional HTTP route,
+source worker, browser, production provider or complete stable API qualification.
+
+```sh
+cargo test -p taviolo-runtime --test authenticated_http_admission --locked --offline
+```
