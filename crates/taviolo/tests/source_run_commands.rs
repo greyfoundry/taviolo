@@ -25,6 +25,8 @@ use taviolo_runtime::{
     },
 };
 use wait_timeout::ChildExt;
+#[path = "support/source_run_producer.rs"]
+mod producer_socket;
 fn finish(mut command: Command, input: &str, hold_stdin: bool) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
@@ -302,12 +304,7 @@ impl Producer {
             while !s.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
-                        socket
-                            .set_read_timeout(Some(Duration::from_secs(2)))
-                            .unwrap();
-                        socket
-                            .set_write_timeout(Some(Duration::from_secs(2)))
-                            .unwrap();
+                        producer_socket::prepare(&socket);
                         let mut request = Vec::new();
                         let mut byte = [0];
                         while !request.ends_with(b"\r\n\r\n") {
