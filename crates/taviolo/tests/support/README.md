@@ -9,3 +9,10 @@ owner, provider request, background service or media job.
 Each caller owns its temporary directory and closes every opened store owner.
 Production code must not import this fixture. Keep provider/account state,
 credentials, private instructions and generated test state out of this directory.
+
+`source_run_producer.rs` configures the owned source-run producer's accepted
+socket for blocking I/O before applying the existing two-second read/write
+timeouts. The accept loop stays nonblocking for bounded stop and positive join.
+Its normal delayed-request regression explicitly represents Windows' inherited
+nonblocking socket mode on every platform, joins its owned client before any
+failure assertion, and preserves both timeout and exact-byte checks.
