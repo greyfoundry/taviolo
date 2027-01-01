@@ -1,5 +1,6 @@
 //! Browser session HTTP mapping for an explicitly secured host composition.
 //! BrowserAuth binds nothing; BrowserServer supplies explicit native TLS hosting.
+mod admission;
 mod job;
 mod policy;
 mod queue;
@@ -62,6 +63,34 @@ impl fmt::Display for BrowserAuthError {
     }
 }
 impl Error for BrowserAuthError {}
+/// Trusted installation limits for explicit HTTP intent admission.
+/// Request fields cannot select pending capacity or raise these ceilings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HttpJobAdmissionLimits {
+    max_pending: NonZeroU32,
+    max_bytes: u64,
+    max_attempts: u32,
+}
+impl HttpJobAdmissionLimits {
+    /// Checks the existing positive native byte and finite attempt ranges.
+    ///
+    /// # Errors
+    /// Invalid host ceilings return the existing fixed configuration category.
+    pub fn new(
+        max_pending: NonZeroU32,
+        max_bytes: u64,
+        max_attempts: u32,
+    ) -> Result<Self, BrowserAuthError> {
+        if max_bytes == 0 || max_bytes > i64::MAX as u64 || !(1..=65535).contains(&max_attempts) {
+            return Err(BrowserAuthError::InvalidLimits);
+        }
+        Ok(Self {
+            max_pending,
+            max_bytes,
+            max_attempts,
+        })
+    }
+}
 trait Admission: Send + Sync {
     fn check(&self) -> bool;
 }
@@ -78,6 +107,7 @@ struct Shared {
     sessions: SessionService,
     http_queue: Option<bool>,
     http_job_control: bool,
+    http_job_admission: Option<HttpJobAdmissionLimits>,
     policy: Policy,
     admission: Arc<dyn Admission>,
     slots: Arc<Semaphore>,
@@ -113,6 +143,7 @@ impl BrowserAuth {
             max_in_flight,
             None,
             false,
+            None,
         )
     }
     /// Enables the bounded read-only queue resource with an explicit trusted
@@ -134,6 +165,7 @@ impl BrowserAuth {
             max_in_flight,
             Some(operator_permits),
             false,
+            None,
         )
     }
     /// Explicitly enables queue/job observation and durable job cancellation.
@@ -156,6 +188,31 @@ impl BrowserAuth {
             max_in_flight,
             Some(operator_permits),
             true,
+            None,
+        )
+    }
+    /// Explicitly enables bounded durable admission, observation and cancellation.
+    /// The existing session-aware SDK checks current authority in the admission
+    /// transaction. No source transfer, worker or implicit grant is started.
+    ///
+    /// # Errors
+    /// Preserves the existing origin and shared transport admission bounds.
+    pub fn new_with_http_job_admission(
+        sessions: SessionService,
+        origin: &str,
+        requests_per_minute: NonZeroU32,
+        max_in_flight: NonZeroU16,
+        operator_permits: bool,
+        limits: HttpJobAdmissionLimits,
+    ) -> Result<Self, BrowserAuthError> {
+        Self::construct(
+            sessions,
+            origin,
+            requests_per_minute,
+            max_in_flight,
+            Some(operator_permits),
+            true,
+            Some(limits),
         )
     }
     fn construct(
@@ -165,6 +222,7 @@ impl BrowserAuth {
         max_in_flight: NonZeroU16,
         http_queue: Option<bool>,
         http_job_control: bool,
+        http_job_admission: Option<HttpJobAdmissionLimits>,
     ) -> Result<Self, BrowserAuthError> {
         let policy = Policy::new(origin)?;
         if requests_per_minute.get() > 6000 || max_in_flight.get() > 64 {
@@ -176,6 +234,7 @@ impl BrowserAuth {
                 sessions,
                 http_queue,
                 http_job_control,
+                http_job_admission,
                 policy,
                 admission,
                 slots: Arc::new(Semaphore::new(usize::from(max_in_flight.get()))),
@@ -196,6 +255,9 @@ impl BrowserAuth {
         }
         if self.shared.http_job_control {
             router = router.route(job::CANCEL_PATH, post(job::cancel));
+        }
+        if self.shared.http_job_admission.is_some() {
+            router = router.route(queue::PATH, post(admission::admit));
         }
         router
             .fallback(not_found)
@@ -360,6 +422,9 @@ async fn discovery(State(shared): State<Arc<Shared>>, request: Request) -> Respo
                 }
                 if shared.http_job_control {
                     capabilities.push("http-job-cancel-v1".into());
+                }
+                if shared.http_job_admission.is_some() {
+                    capabilities.push("http-job-admit-v1".into());
                 }
                 capabilities
             },

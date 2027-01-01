@@ -1,5 +1,14 @@
 # Runtime integration tests
 
+`http_job_admission.rs` exercises explicit bounded HTTP intents through normal
+sessions over disposable owned state: exact retry at capacity, cold session and
+intent restoration, current grant/logout enforcement, trusted host ceilings and
+acknowledged owner closure. Sources are fixed synthetic inputs and are never
+contacted by admission. `browser_host.rs` also exercises the admission composition
+over verified owned TLS, restart, observation/cancellation and the explicit
+foreground recipe. These contracts retain the existing host/resource boundaries;
+they do not establish physical-device or full stable API compatibility.
+
 `opds12_observations.rs` exercises the pure bounded supplied OPDS 1.2 adapter with owned XML metadata. Acquisition/navigation/standalone structure, original Atom identity and dates, ordered links, XML base inheritance, unresolved continuation, complete original extension records, private diagnostics and all eight independent ceilings are checked without requests, grants or native effects. Exact 4 MiB document, 65,536-event and 64 KiB decoded-text boundaries are ordinary tests. They do not qualify native OPDS 1.2 transport, admission, providers, media engines or a release.
 
 `state_authority.rs` tests independent-handle and cross-process exclusion, graceful release, kill-and-reap release, canonical aliases, distinct directories, lock-file byte preservation, invalid paths and displayed-error privacy. Platform fixtures cover Unix file links/new-file mode and Windows junctions/delete sharing.
@@ -195,11 +204,26 @@ The runtime unit migration module additionally checks the schema18-to19 discover
 
 ```sh
 cargo test -p taviolo-runtime --test catalogue_items --locked --offline
+cargo test -p taviolo-runtime --test native_catalogue_inspection --locked --offline
+cargo test -p taviolo-api --test catalogue --locked --offline
 cargo test -p taviolo-runtime --lib catalogue --locked --offline
 cargo test -p taviolo-runtime --lib persistence::migrations::catalogue_upgrade --locked --offline
 ```
 
 Eight ordinary integration cases cover shared channel/playlist canonical identity with separate provenance, lookup without invented observation, exact case/Unicode/account/scope separation, bounded typed identifiers, current grants, independent logical-item/provider-row IDs, native binding/immutability/retention constraints, failed/ignored statement rollback, uncertain deferred commit and original receipt recovery after an owned process kill and later registrations. The ignored child is invoked by its ordinary parent with a 20-second deadline, bounded stdout/stderr and kill/reap cleanup.
+
+The five `native_catalogue_inspection.rs` cases exercise the blocking native
+readers against disposable owned state. Original records and optional
+source-specific provenance survive cold owner reopen without invented
+observation. Foreign/missing records remain distinct from completed grant
+revocation, and successful/error returns permit immediate exclusive reopen.
+Nested runtime contexts are refused before a configured missing root is created.
+The typed results retain their trusted Rust representation. Two cases also
+exercise the three metadata-only JSON readers through the same acknowledged
+scope/grant boundary, exact required envelopes and explicit null provenance.
+Five independent API cases check decimal precision, required fields, additive
+responses and a separate six-component schema while comparing the existing
+default component document byte-for-byte.
 
 Adjacent unit cases compose registration inside an already-held transaction and roll back all three entities, abandon an admitted request before execution and recover its original commit, and upgrade a genuine19 native/profile/source/page/charge fixture through failure, successful preparation, idempotence and old-manifest refusal. Catalogue operations do not create jobs or an acquisition key. These tests do not certify power-loss durability, remote authentication, provider discovery completeness or recurring-interest adoption.
 

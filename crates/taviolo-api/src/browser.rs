@@ -27,6 +27,45 @@ pub fn browser_control_service_schema() -> OpenApi {
     service_schema(true, true)
 }
 
+/// Explicit draft queue admission, observation and durable cancellation contract.
+/// Existing session, read-only and control documents/components are unchanged.
+#[must_use]
+pub fn browser_admission_service_schema() -> OpenApi {
+    use crate::v1::job_admission::{HttpJobAdmissionReceipt, HttpJobAdmissionRequest};
+    use utoipa::PartialSchema;
+
+    let mut document = service_schema(true, true);
+    let components = document.components.as_mut().unwrap();
+    components.schemas.insert(
+        "HttpJobAdmissionRequest".into(),
+        HttpJobAdmissionRequest::schema(),
+    );
+    components.schemas.insert(
+        "HttpJobAdmissionReceipt".into(),
+        HttpJobAdmissionReceipt::schema(),
+    );
+    let [library, _, _] = queue_parameters();
+    let admission = operation("admitHttpJob", "201", Some("HttpJobAdmissionReceipt"))
+        .description(Some("Admits one direct HTTP intent under the current normal session, library grant and explicit operator decision, checked in the same owned transaction as native admission. Supply the same complete request and exact case-sensitive request key for retries; changed input for an existing key is a conflict. Equal-input replay at capacity returns the existing safe job observation and replayed: true with status 200; first admission returns replayed: false with status 201. Pending capacity and request byte/attempt ceilings come from the trusted host, never request-selected capacity. Current host request ceilings also apply to replay. The complete JSON body is at most 8192 bytes; decoded field bounds use UTF-8 bytes. No worker or source transfer is started by this durable intent acknowledgment. Lost delivery may follow commit; retry the same complete request with the same key, never invent a replacement key."))
+        .securities(Some([session_requirement()]))
+        .parameters(Some(std::iter::once(library).chain(write_headers())))
+        .request_body(Some(RequestBodyBuilder::new()
+            .required(Some(Required::True))
+            .description(Some("Strict owned JSON request: request_key, source, max_bytes and max_attempts. No principal, grant, pending-capacity override or field default. Source is write-only input and never included in the receipt."))
+            .content("application/json", Content::new(Some(Ref::from_schema_name("HttpJobAdmissionRequest"))))
+            .build()))
+        .response("200", response("Identical complete request was already admitted; current safe job observation, not physical transfer completion.", Some(("application/json", "HttpJobAdmissionReceipt"))).build())
+        .response("401", response("A current normal browser session is required; an inactive supplied cookie may be deleted.", Some(("application/problem+json", "Problem"))).header("Set-Cookie", session_cookie_header()).build())
+        .response("409", problem("The scoped request key already identifies different complete input."))
+        .response("415", problem("JSON media type required."));
+    document.paths.add_path_operation(
+        "/api/v1/libraries/{library}/http-jobs",
+        vec![HttpMethod::Post],
+        admission,
+    );
+    document
+}
+
 fn service_schema(http_queue: bool, control: bool) -> OpenApi {
     let mut document = crate::components_schema();
     document.info.title = "Taviolo draft browser service".into();

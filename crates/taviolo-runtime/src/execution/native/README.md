@@ -11,6 +11,41 @@ no source key and creates no alternative persistence or permission boundary.
 The identity fields are trusted local operator input, not a stable wire format;
 callers must keep them out of diagnostics and expose only selected metadata.
 
+## Catalogue inspection
+
+`find_catalogue_source_item`, `inspect_catalogue_item` and
+`inspect_catalogue_source_identity` consume the existing typed catalogue readers
+through that same `owned` lifecycle. Trusted native callers supply the local
+scope and typed source/item/identity handles. The store retains its current
+`CreateJob` grant requirement; these readers confer no permission for a later
+operation. Each result is returned after acknowledged store closure.
+
+The existing logical item, provider identity and source provenance remain
+distinct. Finding a canonical identity through another source can return that
+item with `provenance: None`; lookup creates no observation by that source.
+Unknown/foreign records remain `None`. `NativeCatalogueError::Request` preserves
+the original catalogue request error after closure, while `Native` carries
+startup/context/closure failures and retains closure-error precedence.
+
+Results are the trusted Rust SDK records, including the provider identifier's
+redacted Debug and explicit private getter. Wire consumers and diagnostics must
+select an appropriate metadata projection. These exact metadata readers register
+no item, open no source key and assert no capture, custody or offline availability.
+
+`catalogue_protocol.rs` provides `inspect_catalogue_item_json_v1`,
+`inspect_catalogue_source_identity_json_v1` and `find_catalogue_source_item_json_v1`
+through these same readers. Serialization follows acknowledged closure; current
+request/native errors retain their categories and missing/foreign records remain
+`None`. The independent API crate supplies the draft response types and separate
+component document. JSON contains only local IDs/linkage and signed registration
+times as decimal strings, version `1`, and an explicit optional provenance member.
+Provider namespaces/identifiers and principal/library inventory are omitted.
+Null provenance preserves the original source-specific observation. These local
+handles have no provider-identity or restore portability promise. No HTTP route,
+client, registration or content-availability assertion is introduced.
+
+## Other discovery metadata consumers
+
 `discovery_aliases.rs` consumes the existing exact alias revision, current lookup
 and historical inspection APIs. Identity and alias name types remain distinct.
 Both input DTOs use the parent's private `read_operator_document` loader, which
@@ -180,6 +215,22 @@ explicit `false`; this never creates a grant. `browser_control_service_json_v1()
 exports the corresponding draft service document without opening state.
 Cancellation uses the same owned store and acknowledges durable intent only;
 existing worker ownership, physical-stop and retained-capacity rules remain.
+
+### Explicit browser job admission
+
+`BrowserHostComposition::HttpQueueAdmission { operator_permits, limits }` uses
+checked `http::HttpJobAdmissionLimits` to enable bounded direct HTTP intent
+admission with observation and cancellation. The host owns pending capacity and
+byte/attempt ceilings. Normal restored-session and current grant decisions use
+the same owned admission transaction; no worker or source transfer is started.
+The existing three host compositions remain unchanged.
+
+`browser_admission_service_json_v1()` exports the fourth draft service document
+without state or hosting. The foreground private recipe selects
+`http_queue_admission` with explicit `operator_permits`, `max_pending`,
+`max_bytes` and `max_attempts`; its budgets are trusted local configuration.
+See the [HTTP admission contract](../../http/README.md#explicit-job-admission)
+and [foreground command guide](../../../../taviolo/README.md#explicit-browser-job-admission).
 
 ## Versioned discovery-profile explanations
 

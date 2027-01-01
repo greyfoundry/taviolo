@@ -14,6 +14,7 @@ pub(super) fn execute(arguments: &[OsString], output: &mut impl Write) -> Result
         Some("session") => native::browser_service_json_v1(false),
         Some("http-queue") => native::browser_service_json_v1(true),
         Some("http-queue-control") => native::browser_control_service_json_v1(),
+        Some("http-queue-admission") => native::browser_admission_service_json_v1(),
         _ => return Err(Failure::Usage),
     }
     .map_err(Failure::Content)?;

@@ -585,3 +585,25 @@ Export this draft contract without a host or configuration:
 ```sh
 taviolo export-browser-schema-v1 --composition http-queue-control
 ```
+
+## Explicit browser job admission
+
+In the existing private foreground browser recipe, select this composition to
+enable bounded durable HTTP intent admission, observation and cancellation:
+
+```json
+{"kind":"http_queue_admission","operator_permits":true,"max_pending":16,"max_bytes":1048576,"max_attempts":3}
+```
+
+All other recipe fields and hosting requirements remain mandatory. These numeric
+budgets are trusted local host configuration, separate from the HTTP request's
+decimal-string byte budget. Selecting the composition creates no account, grant
+or worker. The normal session-aware SDK enforces current authority and preserves
+exact complete-input retries, including replay at capacity. The
+[HTTP mapping](../taviolo-runtime/src/http/README.md#explicit-job-admission)
+describes receipts and precise fixed error categories. Export its draft contract
+without opening configuration, state or a listener:
+
+```sh
+taviolo export-browser-schema-v1 --composition http-queue-admission
+```

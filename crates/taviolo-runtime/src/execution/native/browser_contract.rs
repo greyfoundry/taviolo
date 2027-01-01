@@ -28,3 +28,16 @@ pub fn browser_control_service_json_v1() -> Result<String, NativeContentError> {
     document.push('\n');
     Ok(document)
 }
+
+/// State-free export of the explicitly selected bounded admission contract.
+/// Existing session, read-only and control exports remain unchanged.
+///
+/// # Errors
+/// Serialization failures use the existing value-free output category.
+pub fn browser_admission_service_json_v1() -> Result<String, NativeContentError> {
+    let mut document =
+        serde_json::to_string_pretty(&taviolo_api::browser_admission_service_schema())
+            .map_err(|_| NativeContentError::Output)?;
+    document.push('\n');
+    Ok(document)
+}

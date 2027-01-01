@@ -143,6 +143,25 @@ fn control_schema_command_describes_only_the_explicit_additional_operation() {
 }
 
 #[test]
+fn admission_schema_command_is_exact_and_state_free_with_stdin_left_open() {
+    let directory = owned_directory();
+    let output = run(
+        &[
+            "export-browser-schema-v1",
+            "--composition",
+            "http-queue-admission",
+        ],
+        directory.path(),
+    );
+    assert!(
+        output.status.success(),
+        "explicit admission export must exist"
+    );
+    success(output, &reviewed("v1-browser-http-queue-admission.json"));
+    unchanged(directory.path());
+}
+
+#[test]
 fn schema_composition_is_explicit_and_invalid_syntax_emits_no_document() {
     let directory = owned_directory();
     for arguments in [
@@ -184,7 +203,7 @@ fn help_lists_the_state_free_schema_command_without_loading_configuration() {
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty());
     assert!(String::from_utf8(output.stdout).unwrap().contains(
-        "export-browser-schema-v1 --composition <session|http-queue|http-queue-control>"
+            "export-browser-schema-v1 --composition <session|http-queue|http-queue-control|http-queue-admission>"
     ));
     unchanged(directory.path());
 }
