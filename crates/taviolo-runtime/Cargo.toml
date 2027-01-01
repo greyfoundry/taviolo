@@ -20,6 +20,8 @@ sha2 = { version = "=0.11.3", default-features = false }
 tower-sessions-core = { version = "=0.15.0", default-features = false }
 async-trait = "=0.1.96"
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
+jiff = { version = "=1.2.0", default-features = false, features = ["std"] }
+jiff-tzdb = { version = "=1.0.1", default-features = false }
 axum = { version = "=0.8.9", default-features = false, features = ["json"] }
 cookie = { version = "=0.18.4", default-features = false }
 governor = { version = "=0.10.4", default-features = false, features = ["std"] }
