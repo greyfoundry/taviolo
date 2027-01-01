@@ -38,6 +38,16 @@ Native authenticated sessions are implemented through the [session service](src/
 
 Production HTTP acquisition transport, richer catalogues, server CLI/configuration, separately scoped device/API access and external adapters remain future work. Local IDs/grants alone do not authenticate callers or authorize effects after a check returns. Preparation is not backup/restore, power-loss certification or a supported-platform matrix. Unconfirmed shutdown deliberately retains authority until process exit; do not delete the lock file to recover.
 
+The blocking native catalogue readers find an exact provider identity and inspect
+logical-item/provider-row metadata through the existing acknowledged owner.
+They retain current catalogue scope/grants, optional missing observations and
+the original typed request errors. See the
+[native catalogue contract](src/execution/native/README.md#catalogue-inspection)
+for trusted Rust metadata and source-provenance semantics. Three draft v1 JSON
+readers select only local IDs/linkage, registration times and explicit optional
+source provenance after the same acknowledged reads. Provider identifiers and
+internal scope fields remain outside that wire projection.
+
 The six native `inspect_*_source_configuration{,_head}_json_v1` readers project the
 existing feed/OPDS2/OPDS1.2 exact and current-head SDK metadata after acknowledged
 closure. They copy every selected parser ceiling and precision-safe local
@@ -116,3 +126,13 @@ policy and owned actor, checking the normal session and current scope in the
 same transaction. Existing read-only host selections retain their behavior.
 See the [HTTP contract](src/http/README.md#explicit-queue-control); cancellation
 acknowledges intent, never physical worker stop or released reservations.
+
+### Versioned discovery-profile observations
+
+`execution::native::explain_discovery_profile_json_v1` projects the existing
+exact-revision profile explanation after acknowledged SDK closure. The response
+keeps sparse desired preferences, complete effective policy, current bounds and
+per-field origins separate. Its bounded selected-to-root positions omit private
+profile keys and remain local to one response. The existing profile owner bridge,
+typed errors and current-context rules remain authoritative; no HTTP route,
+client, implicit latest selection, source effect or pinned execution is added.

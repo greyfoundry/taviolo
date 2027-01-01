@@ -40,3 +40,7 @@ service snapshot, required current-session/write-header and target contracts,
 problem responses and cancellation acknowledgment limits. Existing session and
 read-only queue descriptions remain identical. The normal runtime cancellation
 harness consumes its actual generated method/path and response model.
+
+`discovery_profiles.rs` checks required explicit inheritance observations,
+precision-preserving revisions, additive and unknown response handling,
+response-local lineage and the separate schema's unchanged default contract.

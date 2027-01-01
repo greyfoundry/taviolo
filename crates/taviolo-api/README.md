@@ -37,6 +37,28 @@ respectively. Missing or unavailable records do not acquire invented lifecycle
 states. The envelope requires both `api_major` and `entry`; consumers tolerate
 additive fields and retain unknown kinds/states explicitly.
 
+## Draft catalogue metadata components
+
+`v1::catalogue` defines separate item, local source-identity linkage and exact
+source-lookup observations. IDs and signed registration times use decimal
+strings. Each envelope requires `api_major`; lookup also requires an explicit
+optional provenance member. Null preserves the distinction between a canonical
+identity and registration through the requested source. Additive response fields
+remain tolerated.
+
+The metadata projection omits provider namespaces/identifiers, principal/library
+inventory, source locations and keys. Local handles describe this installation;
+they carry no provider-identity or restore portability promise. Registration
+metadata supplies no capture, custody, playback or offline-availability proof.
+
+`v1::catalogue::components_schema()` exports the six catalogue components without
+routes. The existing default component and browser service documents retain their
+bytes. The native runtime's three JSON readers exercise these responses after
+current scope/grant checks and acknowledged owner closure. Run
+`cargo test -p taviolo-api --test catalogue --locked --offline` and
+`cargo test -p taviolo-runtime --test native_catalogue_inspection --locked --offline`.
+HTTP resources, pagination and a complete stable API remain separate backend work.
+
 ## Draft source-configuration observations
 
 `v1::source_configurations` describes the existing declared feed, OPDS2 and
@@ -126,3 +148,28 @@ job projection and `replayed`, with 201 for initial durable admission and 200 fo
 equal-input replay. Acknowledgment starts no worker or transfer. See the
 [admission mapping](../taviolo-runtime/src/http/README.md#explicit-job-admission)
 for current authority, retry, capacity and outcome semantics.
+
+## Draft discovery-profile explanation components
+
+`v1::discovery_profiles` describes exact-revision configuration observations:
+all sparse desired fields, complete current policy, current bounds, effective
+parallelism and the original source of each selected value. Explicit null means
+inheritance; disabled initial backfill is a distinct value. Selection and
+admission ceilings retain their separate meanings. Revision numbers are decimal
+strings, independent of the stored payload schema version and draft API major.
+
+The nonempty lineage has at most16 selected-to-root positions. Private profile
+keys are omitted; origins and the selected parent refer to positions within that
+one response. Equal revision numbers do not collapse distinct positions. These
+positions are not profile identities, later command references or portable
+restore handles. Unknown future response variants retain explicit unknown kinds.
+
+`components_schema()` in that module exports a separate component document.
+Existing default components and browser compositions retain their bytes. No HTTP
+endpoint or stable-complete API/SDK guarantee is added. The native
+`explain_discovery_profile_json_v1` consumer exercises this response through the
+existing acknowledged profile SDK; it does not grant effects, pin execution
+preferences or create a schedule, source, job or reservation.
+
+Run `cargo test -p taviolo-api --test discovery_profiles --locked --offline` and
+`cargo test -p taviolo-runtime --test discovery_profile_protocol --locked --offline`.

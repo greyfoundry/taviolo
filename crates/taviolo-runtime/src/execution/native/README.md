@@ -11,6 +11,41 @@ no source key and creates no alternative persistence or permission boundary.
 The identity fields are trusted local operator input, not a stable wire format;
 callers must keep them out of diagnostics and expose only selected metadata.
 
+## Catalogue inspection
+
+`find_catalogue_source_item`, `inspect_catalogue_item` and
+`inspect_catalogue_source_identity` consume the existing typed catalogue readers
+through that same `owned` lifecycle. Trusted native callers supply the local
+scope and typed source/item/identity handles. The store retains its current
+`CreateJob` grant requirement; these readers confer no permission for a later
+operation. Each result is returned after acknowledged store closure.
+
+The existing logical item, provider identity and source provenance remain
+distinct. Finding a canonical identity through another source can return that
+item with `provenance: None`; lookup creates no observation by that source.
+Unknown/foreign records remain `None`. `NativeCatalogueError::Request` preserves
+the original catalogue request error after closure, while `Native` carries
+startup/context/closure failures and retains closure-error precedence.
+
+Results are the trusted Rust SDK records, including the provider identifier's
+redacted Debug and explicit private getter. Wire consumers and diagnostics must
+select an appropriate metadata projection. These exact metadata readers register
+no item, open no source key and assert no capture, custody or offline availability.
+
+`catalogue_protocol.rs` provides `inspect_catalogue_item_json_v1`,
+`inspect_catalogue_source_identity_json_v1` and `find_catalogue_source_item_json_v1`
+through these same readers. Serialization follows acknowledged closure; current
+request/native errors retain their categories and missing/foreign records remain
+`None`. The independent API crate supplies the draft response types and separate
+component document. JSON contains only local IDs/linkage and signed registration
+times as decimal strings, version `1`, and an explicit optional provenance member.
+Provider namespaces/identifiers and principal/library inventory are omitted.
+Null provenance preserves the original source-specific observation. These local
+handles have no provider-identity or restore portability promise. No HTTP route,
+client, registration or content-availability assertion is introduced.
+
+## Other discovery metadata consumers
+
 `discovery_aliases.rs` consumes the existing exact alias revision, current lookup
 and historical inspection APIs. Identity and alias name types remain distinct.
 Both input DTOs use the parent's private `read_operator_document` loader, which
@@ -211,3 +246,28 @@ without state or hosting. The foreground private recipe selects
 `max_bytes` and `max_attempts`; its budgets are trusted local configuration.
 See the [HTTP admission contract](../../http/README.md#explicit-job-admission)
 and [foreground command guide](../../../../taviolo/README.md#explicit-browser-job-admission).
+
+## Versioned discovery-profile explanations
+
+`discovery_profile_protocol.rs` exposes `explain_discovery_profile_json_v1` over
+the existing exact-revision `explain_discovery_profile` native SDK. The caller
+still supplies trusted local library/configuration and the existing complete
+current-context input. The established profile worker acknowledges closure before
+projection and serialization. Original `ProfileStoreError` categories remain
+inside `NativeDiscoveryProfileExplanationError::Profile`; output errors have a
+fixed value-free category. The existing profile owner/runtime bridge is retained.
+
+The independent API response contains the selected stored payload kind and
+decimal revision, all sparse desired fields, complete effective discovery policy,
+current bounds, effective parallelism and each original value source. Explicit
+null inheritance remains distinct from disabled backfill. Legacy payloads retain
+their actual schema kinds and omitted discovery preferences. Reads select the
+requested immutable revision even after later heads and do not clamp preferences.
+
+Private profile keys are omitted. A nonempty chain of at most16 selected-to-root
+positions retains exact decimal revisions; parent and origin references use
+positions within that response. Equal revision numbers of different profiles do
+not collapse. Positions are neither authenticated profile identities nor stable
+handles for a later request or restore. This metadata gives no remote
+authentication, scheduling, reservation, scan, source, job or execution authority.
+No HTTP route, CLI behavior, new owner or business policy is introduced.

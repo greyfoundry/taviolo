@@ -204,11 +204,26 @@ The runtime unit migration module additionally checks the schema18-to19 discover
 
 ```sh
 cargo test -p taviolo-runtime --test catalogue_items --locked --offline
+cargo test -p taviolo-runtime --test native_catalogue_inspection --locked --offline
+cargo test -p taviolo-api --test catalogue --locked --offline
 cargo test -p taviolo-runtime --lib catalogue --locked --offline
 cargo test -p taviolo-runtime --lib persistence::migrations::catalogue_upgrade --locked --offline
 ```
 
 Eight ordinary integration cases cover shared channel/playlist canonical identity with separate provenance, lookup without invented observation, exact case/Unicode/account/scope separation, bounded typed identifiers, current grants, independent logical-item/provider-row IDs, native binding/immutability/retention constraints, failed/ignored statement rollback, uncertain deferred commit and original receipt recovery after an owned process kill and later registrations. The ignored child is invoked by its ordinary parent with a 20-second deadline, bounded stdout/stderr and kill/reap cleanup.
+
+The five `native_catalogue_inspection.rs` cases exercise the blocking native
+readers against disposable owned state. Original records and optional
+source-specific provenance survive cold owner reopen without invented
+observation. Foreign/missing records remain distinct from completed grant
+revocation, and successful/error returns permit immediate exclusive reopen.
+Nested runtime contexts are refused before a configured missing root is created.
+The typed results retain their trusted Rust representation. Two cases also
+exercise the three metadata-only JSON readers through the same acknowledged
+scope/grant boundary, exact required envelopes and explicit null provenance.
+Five independent API cases check decimal precision, required fields, additive
+responses and a separate six-component schema while comparing the existing
+default component document byte-for-byte.
 
 Adjacent unit cases compose registration inside an already-held transaction and roll back all three entities, abandon an admitted request before execution and recover its original commit, and upgrade a genuine19 native/profile/source/page/charge fixture through failure, successful preparation, idempotence and old-manifest refusal. Catalogue operations do not create jobs or an acquisition key. These tests do not certify power-loss durability, remote authentication, provider discovery completeness or recurring-interest adoption.
 
@@ -346,3 +361,10 @@ source worker, browser, production provider or complete stable API qualification
 ```sh
 cargo test -p taviolo-runtime --test authenticated_http_admission --locked --offline
 ```
+
+`discovery_profile_protocol.rs` exercises versioned profile metadata through
+disposable owned profile state: exact desired/current provenance, equal-number
+revision positions, legacy histories after later heads, current bounds and
+original errors, acknowledged closure, all backfill/parallelism source cases and
+the established profile worker bridge. No external source or production state is
+used.
