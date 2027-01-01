@@ -37,6 +37,28 @@ respectively. Missing or unavailable records do not acquire invented lifecycle
 states. The envelope requires both `api_major` and `entry`; consumers tolerate
 additive fields and retain unknown kinds/states explicitly.
 
+## Draft catalogue metadata components
+
+`v1::catalogue` defines separate item, local source-identity linkage and exact
+source-lookup observations. IDs and signed registration times use decimal
+strings. Each envelope requires `api_major`; lookup also requires an explicit
+optional provenance member. Null preserves the distinction between a canonical
+identity and registration through the requested source. Additive response fields
+remain tolerated.
+
+The metadata projection omits provider namespaces/identifiers, principal/library
+inventory, source locations and keys. Local handles describe this installation;
+they carry no provider-identity or restore portability promise. Registration
+metadata supplies no capture, custody, playback or offline-availability proof.
+
+`v1::catalogue::components_schema()` exports the six catalogue components without
+routes. The existing default component and browser service documents retain their
+bytes. The native runtime's three JSON readers exercise these responses after
+current scope/grant checks and acknowledged owner closure. Run
+`cargo test -p taviolo-api --test catalogue --locked --offline` and
+`cargo test -p taviolo-runtime --test native_catalogue_inspection --locked --offline`.
+HTTP resources, pagination and a complete stable API remain separate backend work.
+
 ## Implemented browser service contract
 
 `browser_service_schema(false)` describes four explicit discovery/session operations.

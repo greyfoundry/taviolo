@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod catalogue;
 pub mod queue;
 pub mod session;
 

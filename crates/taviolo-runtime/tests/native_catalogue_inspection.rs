@@ -304,3 +304,148 @@ fn native_catalogue_nested_context_is_refused_before_creating_state() {
     assert!(!missing.exists());
     fixture.acknowledged_close_is_observable();
 }
+
+#[test]
+fn catalogue_v1_reads_emit_only_current_scope_metadata_after_acknowledged_close() {
+    use taviolo_runtime::execution::native::{
+        find_catalogue_source_item_json_v1, inspect_catalogue_item_json_v1,
+        inspect_catalogue_source_identity_json_v1,
+    };
+    let fixture = Fixture::new();
+    let config = fixture.config();
+    let item = serde_json::json!({
+        "id":fixture.original.item.id.get().to_string(),
+        "registered_at_unix_seconds":fixture.original.item.registered_at.to_string()
+    });
+    let identity = serde_json::json!({
+        "id":fixture.original.identity.id.get().to_string(),
+        "item_id":fixture.original.item.id.get().to_string(),
+        "registered_at_unix_seconds":fixture.original.identity.registered_at.to_string()
+    });
+    let observed = inspect_catalogue_item_json_v1(&config, fixture.scope, fixture.original.item.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&observed).unwrap(),
+        serde_json::json!({"api_major":1,"item":item})
+    );
+    fixture.acknowledged_close_is_observable();
+    let observed = inspect_catalogue_source_identity_json_v1(
+        &config,
+        fixture.scope,
+        fixture.original.identity.id,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&observed).unwrap(),
+        serde_json::json!({"api_major":1,"identity":identity})
+    );
+    fixture.acknowledged_close_is_observable();
+    for (source, provenance) in [
+        (
+            fixture.source,
+            serde_json::json!({
+                "source_id":fixture.source.get().to_string(),
+                "identity_id":fixture.original.identity.id.get().to_string(),
+                "registered_at_unix_seconds":fixture.original.provenance.registered_at.to_string()
+            }),
+        ),
+        (fixture.second_source, serde_json::Value::Null),
+    ] {
+        let observed =
+            find_catalogue_source_item_json_v1(&config, fixture.scope, source, &fixture.identifier)
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&observed).unwrap(),
+            serde_json::json!({"api_major":1,"item":item,"identity":identity,"provenance":provenance})
+        );
+        fixture.acknowledged_close_is_observable();
+    }
+    assert!(
+        inspect_catalogue_item_json_v1(&config, fixture.other, fixture.original.item.id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        inspect_catalogue_source_identity_json_v1(
+            &config,
+            fixture.other,
+            fixture.original.identity.id
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert!(
+        find_catalogue_source_item_json_v1(
+            &config,
+            fixture.other,
+            fixture.other_source,
+            &fixture.identifier
+        )
+        .unwrap()
+        .is_none()
+    );
+    fixture.acknowledged_close_is_observable();
+    fixture.set_grant(false);
+    for result in [
+        inspect_catalogue_item_json_v1(&config, fixture.scope, fixture.original.item.id),
+        inspect_catalogue_source_identity_json_v1(
+            &config,
+            fixture.scope,
+            fixture.original.identity.id,
+        ),
+        find_catalogue_source_item_json_v1(
+            &config,
+            fixture.scope,
+            fixture.source,
+            &fixture.identifier,
+        ),
+    ] {
+        assert!(matches!(
+            result,
+            Err(NativeCatalogueError::Request(RequestError::Operation(
+                CatalogueError::Denied
+            )))
+        ));
+    }
+    fixture.acknowledged_close_is_observable();
+    assert!(!fixture.root.path().join("acquisition.key").exists());
+}
+
+#[test]
+fn catalogue_v1_nested_context_is_refused_before_any_state_is_created() {
+    use taviolo_runtime::execution::native::{
+        find_catalogue_source_item_json_v1, inspect_catalogue_item_json_v1,
+        inspect_catalogue_source_identity_json_v1,
+    };
+    let fixture = Fixture::new();
+    let missing = fixture.root.path().join("wire-not-opened");
+    let config = config(&missing);
+    runtime().block_on(async {
+        for result in [
+            inspect_catalogue_item_json_v1(&config, fixture.scope, fixture.original.item.id),
+            inspect_catalogue_source_identity_json_v1(
+                &config,
+                fixture.scope,
+                fixture.original.identity.id,
+            ),
+            find_catalogue_source_item_json_v1(
+                &config,
+                fixture.scope,
+                fixture.source,
+                &fixture.identifier,
+            ),
+        ] {
+            assert!(matches!(
+                result,
+                Err(NativeCatalogueError::Native(
+                    NativeContentError::InvalidContext
+                ))
+            ));
+        }
+    });
+    assert!(!missing.exists());
+    fixture.acknowledged_close_is_observable();
+}

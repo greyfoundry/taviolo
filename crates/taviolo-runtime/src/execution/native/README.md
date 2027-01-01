@@ -32,6 +32,18 @@ redacted Debug and explicit private getter. Wire consumers and diagnostics must
 select an appropriate metadata projection. These exact metadata readers register
 no item, open no source key and assert no capture, custody or offline availability.
 
+`catalogue_protocol.rs` provides `inspect_catalogue_item_json_v1`,
+`inspect_catalogue_source_identity_json_v1` and `find_catalogue_source_item_json_v1`
+through these same readers. Serialization follows acknowledged closure; current
+request/native errors retain their categories and missing/foreign records remain
+`None`. The independent API crate supplies the draft response types and separate
+component document. JSON contains only local IDs/linkage and signed registration
+times as decimal strings, version `1`, and an explicit optional provenance member.
+Provider namespaces/identifiers and principal/library inventory are omitted.
+Null provenance preserves the original source-specific observation. These local
+handles have no provider-identity or restore portability promise. No HTTP route,
+client, registration or content-availability assertion is introduced.
+
 ## Other discovery metadata consumers
 
 `discovery_aliases.rs` consumes the existing exact alias revision, current lookup

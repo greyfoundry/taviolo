@@ -37,7 +37,10 @@ logical-item/provider-row metadata through the existing acknowledged owner.
 They retain current catalogue scope/grants, optional missing observations and
 the original typed request errors. See the
 [native catalogue contract](src/execution/native/README.md#catalogue-inspection)
-for trusted Rust metadata and source-provenance semantics.
+for trusted Rust metadata and source-provenance semantics. Three draft v1 JSON
+readers select only local IDs/linkage, registration times and explicit optional
+source provenance after the same acknowledged reads. Provider identifiers and
+internal scope fields remain outside that wire projection.
 
 ## Checks
 
