@@ -86,6 +86,21 @@ predecessor/body retries retain their original revision and limits after later
 edits, while `current` and `replayed` report their present SDK meanings. Owner
 shutdown is acknowledged before the CLI prints any copied observation.
 
+`source_configuration_protocol.rs` adds the six
+`inspect_{feed,opds2,opds12}_source_configuration{,_head}_json_v1` projections.
+Each calls the existing exact or head reader first and serializes only after its
+acknowledged close. Original native/request errors and optional missing/foreign
+records retain their meanings. Serialization uses the existing fixed output
+category; no partial JSON is returned on error.
+
+The draft v1 response identifies the family, exact source/revision and recorded
+time as decimal strings, current-at-read flag and all five feed, six OPDS2 or
+eight OPDS1.2 parser ceilings. These ceilings do not become discovery budgets,
+transfer limits or storage quotas. Historical reads can report `current: false`;
+neither an exact revision nor a current head grants future execution permission.
+Private configured locations, source keys and principal/library fields are not
+projected or resolved. No route, client, revision write or source effect is added.
+
 ### Configured-source run metadata
 
 The six `inspect_recurring_*_run` / `inspect_recurring_*_run_observation`
@@ -231,3 +246,28 @@ without state or hosting. The foreground private recipe selects
 `max_bytes` and `max_attempts`; its budgets are trusted local configuration.
 See the [HTTP admission contract](../../http/README.md#explicit-job-admission)
 and [foreground command guide](../../../../taviolo/README.md#explicit-browser-job-admission).
+
+## Versioned discovery-profile explanations
+
+`discovery_profile_protocol.rs` exposes `explain_discovery_profile_json_v1` over
+the existing exact-revision `explain_discovery_profile` native SDK. The caller
+still supplies trusted local library/configuration and the existing complete
+current-context input. The established profile worker acknowledges closure before
+projection and serialization. Original `ProfileStoreError` categories remain
+inside `NativeDiscoveryProfileExplanationError::Profile`; output errors have a
+fixed value-free category. The existing profile owner/runtime bridge is retained.
+
+The independent API response contains the selected stored payload kind and
+decimal revision, all sparse desired fields, complete effective discovery policy,
+current bounds, effective parallelism and each original value source. Explicit
+null inheritance remains distinct from disabled backfill. Legacy payloads retain
+their actual schema kinds and omitted discovery preferences. Reads select the
+requested immutable revision even after later heads and do not clamp preferences.
+
+Private profile keys are omitted. A nonempty chain of at most16 selected-to-root
+positions retains exact decimal revisions; parent and origin references use
+positions within that response. Equal revision numbers of different profiles do
+not collapse. Positions are neither authenticated profile identities nor stable
+handles for a later request or restore. This metadata gives no remote
+authentication, scheduling, reservation, scan, source, job or execution authority.
+No HTTP route, CLI behavior, new owner or business policy is introduced.

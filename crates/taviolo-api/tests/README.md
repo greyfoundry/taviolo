@@ -1,5 +1,12 @@
 # API contract tests
 
+`source_configurations.rs` covers all three existing configured-source families,
+precision-safe local references/times, required metadata and parser ceilings,
+additive responses and explicit unknown families. Its separate component document
+defines no routes; the old default document remains byte-identical. Native owned
+fixture tests exercise all six exact/head producers separately. These are
+configuration observations, not desired commands or a complete stable API.
+
 `wire.rs` checks tolerant additive response fields, exact integer representation, required fields, problem wire names and DTO/schema correspondence.
 
 The reviewed component snapshot must match deterministic generation, include no invented endpoints/licence and retain the DTOs' numeric bounds. These are draft wire tests, not runtime API or supported-client compatibility tests.
@@ -33,3 +40,7 @@ service snapshot, required current-session/write-header and target contracts,
 problem responses and cancellation acknowledgment limits. Existing session and
 read-only queue descriptions remain identical. The normal runtime cancellation
 harness consumes its actual generated method/path and response model.
+
+`discovery_profiles.rs` checks required explicit inheritance observations,
+precision-preserving revisions, additive and unknown response handling,
+response-local lineage and the separate schema's unchanged default contract.

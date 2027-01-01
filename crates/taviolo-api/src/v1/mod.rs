@@ -8,9 +8,11 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 pub mod catalogue;
+pub mod discovery_profiles;
 pub mod job_admission;
 pub mod queue;
 pub mod session;
+pub mod source_configurations;
 
 /// Capability response shape; no endpoint or capability is implemented by it.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
