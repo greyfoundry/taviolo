@@ -153,7 +153,27 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
         &format!("{origin}/catalog"),
         Opds2RunFailureDisposition::RetryAt { not_before: 0 },
     );
-    let http = source(&origin, network.address);
+    // This read is deliberately held while the parent performs cancellation
+    // checkpoints. Keep finite fixture backstops separate from that handshake;
+    // the other transport fixtures retain their short timeout policies.
+    let http = HttpSourceOwner::new(
+        NetworkPolicy::new(
+            &[network.address.port()],
+            vec![PinnedOrigin::new(&origin, &[network.address.ip()]).unwrap()],
+        )
+        .unwrap(),
+        HttpTrust::bundled().unwrap(),
+        HttpLimits::new(
+            NonZeroU16::new(2).unwrap(),
+            Duration::from_secs(2),
+            Duration::from_secs(30),
+            Duration::from_secs(60),
+            4,
+        )
+        .unwrap(),
+        HttpDns::system(),
+    )
+    .unwrap();
     std::thread::scope(|threads| {
         let owner = &f.owner;
         let source = &http;
@@ -166,6 +186,12 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+        // Model a slow parent checkpoint before checking retained capacity.
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(
+            !work.is_finished(),
+            "owned OPDS2 work stopped before its parent capacity checkpoint"
+        );
         assert_eq!(network.active(), 1);
         assert!(http.observe_opds2_run(&f.owner, input).is_err());
         assert_eq!(network.requests().len(), 1);
@@ -219,6 +245,10 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
                 .unwrap()
                 .unwrap()
                 .record;
+            assert!(
+                !work.is_finished(),
+                "owned OPDS2 work stopped before the retained-capacity claim"
+            );
             assert!(matches!(
                 c.claim_recurring_opds2_run(
                     f.scope.principal,
@@ -232,6 +262,10 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
                 Opds2RunClaimDecision::Deferred(Opds2RunDeferReason::Capacity)
             ));
         });
+        assert!(
+            !work.is_finished(),
+            "owned OPDS2 work stopped before explicit parent stop"
+        );
         http.stop();
         let stopped = work.join().unwrap().unwrap_err();
         assert_eq!(stopped.record.unwrap().state, JobState::Cancelled);
