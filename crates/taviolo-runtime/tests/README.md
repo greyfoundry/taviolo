@@ -325,3 +325,10 @@ source worker, browser, production provider or complete stable API qualification
 ```sh
 cargo test -p taviolo-runtime --test authenticated_http_admission --locked --offline
 ```
+
+`discovery_profile_protocol.rs` exercises versioned profile metadata through
+disposable owned profile state: exact desired/current provenance, equal-number
+revision positions, legacy histories after later heads, current bounds and
+original errors, acknowledged closure, all backfill/parallelism source cases and
+the established profile worker bridge. No external source or production state is
+used.

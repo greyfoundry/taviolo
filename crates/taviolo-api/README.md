@@ -92,3 +92,28 @@ preserves both existing service documents. The operation reuses the existing
 job observation DTO, requires normal cookie and write-header policy and records
 intent without guaranteeing physical worker stop or released capacity. Generate
 it with `cargo run -p taviolo-api --example browser_service --locked --offline -- http-queue-control`.
+
+## Draft discovery-profile explanation components
+
+`v1::discovery_profiles` describes exact-revision configuration observations:
+all sparse desired fields, complete current policy, current bounds, effective
+parallelism and the original source of each selected value. Explicit null means
+inheritance; disabled initial backfill is a distinct value. Selection and
+admission ceilings retain their separate meanings. Revision numbers are decimal
+strings, independent of the stored payload schema version and draft API major.
+
+The nonempty lineage has at most16 selected-to-root positions. Private profile
+keys are omitted; origins and the selected parent refer to positions within that
+one response. Equal revision numbers do not collapse distinct positions. These
+positions are not profile identities, later command references or portable
+restore handles. Unknown future response variants retain explicit unknown kinds.
+
+`components_schema()` in that module exports a separate component document.
+Existing default components and browser compositions retain their bytes. No HTTP
+endpoint or stable-complete API/SDK guarantee is added. The native
+`explain_discovery_profile_json_v1` consumer exercises this response through the
+existing acknowledged profile SDK; it does not grant effects, pin execution
+preferences or create a schedule, source, job or reservation.
+
+Run `cargo test -p taviolo-api --test discovery_profiles --locked --offline` and
+`cargo test -p taviolo-runtime --test discovery_profile_protocol --locked --offline`.

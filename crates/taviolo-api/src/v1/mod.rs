@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod discovery_profiles;
 pub mod queue;
 pub mod session;
 
