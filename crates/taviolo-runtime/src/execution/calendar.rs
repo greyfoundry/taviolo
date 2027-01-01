@@ -13,6 +13,21 @@ use taviolo_core::subscriptions::calendars::{
 pub struct BundledCalendarRules {
     reference: CalendarZoneRef,
     zone: TimeZone,
+    release: String,
+    tzif: Vec<u8>,
+}
+
+/// Version1 exact public timezone data for a trusted persistence adapter.
+///
+/// The content binding identifies the declared name, release and complete TZif
+/// bytes; it is not authentication. Runtime must retain the original snapshot
+/// with its adopted revision and enforce current grants separately. This does
+/// not specify a network document or commit a calendar revision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalendarRulesSnapshotV1 {
+    pub reference: CalendarZoneRef,
+    pub release: String,
+    pub tzif: Vec<u8>,
 }
 
 impl BundledCalendarRules {
@@ -23,17 +38,73 @@ impl BundledCalendarRules {
     /// Refuses unknown names and invalid bundled data without a system fallback.
     pub fn load(name: &str) -> Result<Self, CalendarError> {
         let (canonical, bytes) = jiff_tzdb::get(name).ok_or(CalendarError::InvalidDefinition)?;
-        let zone =
-            TimeZone::tzif(canonical, bytes).map_err(|_| CalendarError::InvalidResolution)?;
+        let reference = Self::snapshot_reference(canonical, jiff_tzdb::VERSION, bytes)?;
+        Self::from_verified_snapshot(CalendarRulesSnapshotV1 {
+            reference,
+            release: jiff_tzdb::VERSION.to_owned(),
+            tzif: bytes.to_vec(),
+        })
+    }
+
+    /// Copies the original full rules without consulting a mutable provider.
+    #[must_use]
+    pub fn snapshot_v1(&self) -> CalendarRulesSnapshotV1 {
+        CalendarRulesSnapshotV1 {
+            reference: self.reference.clone(),
+            release: self.release.clone(),
+            tzif: self.tzif.clone(),
+        }
+    }
+
+    /// Restores exact retained bytes, including a name absent from today's bundle.
+    /// It never substitutes the current bundled/system rules or release.
+    ///
+    /// # Errors
+    /// Requires an ASCII release label of 1..64 bytes, 1..65_536 TZif bytes,
+    /// the original content binding and data accepted by the maintained parser.
+    pub fn from_snapshot_v1(snapshot: CalendarRulesSnapshotV1) -> Result<Self, CalendarError> {
+        let reference =
+            Self::snapshot_reference(snapshot.reference.name(), &snapshot.release, &snapshot.tzif)?;
+        if reference != snapshot.reference {
+            return Err(CalendarError::ChangedRules);
+        }
+        Self::from_verified_snapshot(snapshot)
+    }
+
+    fn snapshot_reference(
+        name: &str,
+        release: &str,
+        bytes: &[u8],
+    ) -> Result<CalendarZoneRef, CalendarError> {
+        if release.is_empty()
+            || release.len() > 64
+            || !release
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            || bytes.is_empty()
+            || bytes.len() > 65_536
+        {
+            return Err(CalendarError::InvalidDefinition);
+        }
         let mut digest = Sha256::new();
         digest.update(b"taviolo/calendar-zone/v1\0");
-        digest.update(canonical.as_bytes());
+        digest.update(name.as_bytes());
         digest.update([0]);
-        digest.update(jiff_tzdb::VERSION.as_bytes());
+        digest.update(release.as_bytes());
         digest.update([0]);
         digest.update(bytes);
-        let reference = CalendarZoneRef::new(canonical, digest.finalize().into())?;
-        Ok(Self { reference, zone })
+        CalendarZoneRef::new(name, digest.finalize().into())
+    }
+
+    fn from_verified_snapshot(snapshot: CalendarRulesSnapshotV1) -> Result<Self, CalendarError> {
+        let zone = TimeZone::tzif(snapshot.reference.name(), &snapshot.tzif)
+            .map_err(|_| CalendarError::InvalidResolution)?;
+        Ok(Self {
+            reference: snapshot.reference,
+            zone,
+            release: snapshot.release,
+            tzif: snapshot.tzif,
+        })
     }
 
     fn check_definition(&self, definition: &CalendarDefinition) -> Result<(), CalendarError> {
