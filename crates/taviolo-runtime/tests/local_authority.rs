@@ -397,7 +397,7 @@ fn incompatible_histories_fail_closed_without_adding_another_scope() {
         "PRAGMA application_id=123;",
         "UPDATE _sqlx_migrations SET success=0 WHERE version=1;",
         "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time)
-         SELECT 44,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
+         SELECT 45,'future fixture',1,checksum,0 FROM _sqlx_migrations WHERE version=1;",
     ] {
         let root = tempfile::tempdir().unwrap();
         let scope = provision_local_scope(root.path(), &key("original")).unwrap();
