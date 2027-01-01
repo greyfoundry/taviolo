@@ -536,6 +536,14 @@ pub(super) enum AcquisitionOperation {
         request: HttpAcquisitionRequest,
         max_pending: NonZeroU32,
     },
+    AdmitAuthenticated {
+        session: crate::credentials::sessions::SessionCondition,
+        library: LibraryId,
+        operator_permits: bool,
+        key: AcquisitionKey,
+        request: HttpAcquisitionRequest,
+        max_pending: NonZeroU32,
+    },
     Inspect {
         principal: PrincipalId,
         library: LibraryId,
@@ -860,6 +868,31 @@ async fn apply_in(
         )
         .await
         .map(AcquisitionOutcome::Admitted),
+        AcquisitionOperation::AdmitAuthenticated {
+            session,
+            library,
+            operator_permits,
+            key,
+            request,
+            max_pending,
+        } => {
+            let principal =
+                authorize_session(connection, session, library, operator_permits).await?;
+            admit_owned(
+                connection,
+                runtime,
+                HttpAdmission {
+                    principal,
+                    library,
+                    operator_permits,
+                    key,
+                    request,
+                    max_pending,
+                },
+            )
+            .await
+            .map(AcquisitionOutcome::Admitted)
+        }
         AcquisitionOperation::List {
             principal,
             library,
@@ -923,27 +956,36 @@ async fn apply_in(
             operator_permits,
             id,
         } => {
-            let principal = PrincipalId(session.binding.principal as u128);
-            if !super::local_sessions::permits(
-                connection,
-                session,
-                library,
-                Action::CreateJob,
-                operator_permits,
-            )
-            .await
-            .map_err(|error| match error {
-                crate::credentials::sessions::SessionError::Clock => AcquisitionError::Clock,
-                crate::credentials::sessions::SessionError::Integrity => {
-                    AcquisitionError::Integrity
-                }
-                _ => AcquisitionError::Storage,
-            })? {
-                return Err(AcquisitionError::Denied);
-            }
+            let principal =
+                authorize_session(connection, session, library, operator_permits).await?;
             cancel(connection, principal, library, id).await
         }
     }
+}
+
+async fn authorize_session(
+    connection: &mut SqliteConnection,
+    session: crate::credentials::sessions::SessionCondition,
+    library: LibraryId,
+    operator_permits: bool,
+) -> Result<PrincipalId, AcquisitionError> {
+    let principal = PrincipalId(session.binding.principal as u128);
+    if !super::local_sessions::permits(
+        connection,
+        session,
+        library,
+        Action::CreateJob,
+        operator_permits,
+    )
+    .await
+    .map_err(|error| match error {
+        crate::credentials::sessions::SessionError::Clock => AcquisitionError::Clock,
+        crate::credentials::sessions::SessionError::Integrity => AcquisitionError::Integrity,
+        _ => AcquisitionError::Storage,
+    })? {
+        return Err(AcquisitionError::Denied);
+    }
+    Ok(principal)
 }
 
 async fn cancel(
