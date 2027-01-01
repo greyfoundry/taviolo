@@ -130,3 +130,28 @@ job projection and `replayed`, with 201 for initial durable admission and 200 fo
 equal-input replay. Acknowledgment starts no worker or transfer. See the
 [admission mapping](../taviolo-runtime/src/http/README.md#explicit-job-admission)
 for current authority, retry, capacity and outcome semantics.
+
+## Draft discovery-profile explanation components
+
+`v1::discovery_profiles` describes exact-revision configuration observations:
+all sparse desired fields, complete current policy, current bounds, effective
+parallelism and the original source of each selected value. Explicit null means
+inheritance; disabled initial backfill is a distinct value. Selection and
+admission ceilings retain their separate meanings. Revision numbers are decimal
+strings, independent of the stored payload schema version and draft API major.
+
+The nonempty lineage has at most16 selected-to-root positions. Private profile
+keys are omitted; origins and the selected parent refer to positions within that
+one response. Equal revision numbers do not collapse distinct positions. These
+positions are not profile identities, later command references or portable
+restore handles. Unknown future response variants retain explicit unknown kinds.
+
+`components_schema()` in that module exports a separate component document.
+Existing default components and browser compositions retain their bytes. No HTTP
+endpoint or stable-complete API/SDK guarantee is added. The native
+`explain_discovery_profile_json_v1` consumer exercises this response through the
+existing acknowledged profile SDK; it does not grant effects, pin execution
+preferences or create a schedule, source, job or reservation.
+
+Run `cargo test -p taviolo-api --test discovery_profiles --locked --offline` and
+`cargo test -p taviolo-runtime --test discovery_profile_protocol --locked --offline`.

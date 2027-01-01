@@ -118,3 +118,13 @@ policy and owned actor, checking the normal session and current scope in the
 same transaction. Existing read-only host selections retain their behavior.
 See the [HTTP contract](src/http/README.md#explicit-queue-control); cancellation
 acknowledges intent, never physical worker stop or released reservations.
+
+### Versioned discovery-profile observations
+
+`execution::native::explain_discovery_profile_json_v1` projects the existing
+exact-revision profile explanation after acknowledged SDK closure. The response
+keeps sparse desired preferences, complete effective policy, current bounds and
+per-field origins separate. Its bounded selected-to-root positions omit private
+profile keys and remain local to one response. The existing profile owner bridge,
+typed errors and current-context rules remain authoritative; no HTTP route,
+client, implicit latest selection, source effect or pinned execution is added.

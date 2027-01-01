@@ -11,3 +11,7 @@ Draft wire models for a future first public API major:
 - `SessionStatus`: authenticated state and optional fixed expiry, with no bearer or principal inventory.
 
 Serde tolerates additive response fields while rejecting missing required fields and invalid representations. Login requests reject additional and duplicate fields. Semantic version/status/text validation and request authority belong to actual runtime operations. The [browser transport](../../../taviolo-runtime/src/http/README.md) consumes the session DTOs; the component schema declares no routes or stable API compatibility promise.
+
+`discovery_profiles.rs` holds separate draft response components for exact
+desired/current discovery-profile explanations, bounded response-local lineage
+and per-field origins. It defines no request commands or endpoints.
