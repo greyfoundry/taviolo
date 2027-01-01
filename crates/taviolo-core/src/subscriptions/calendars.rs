@@ -293,16 +293,54 @@ impl<Id: Copy> CalendarOccurrence<Id> {
 pub struct CalendarPosition<Id> {
     pub occurrence: CalendarOccurrence<Id>,
 }
-/// Scratch cursor only; no stable wire or durable encoding is promised.
+/// Opaque in-process cursor. Use the explicit versioned checkpoint contract for
+/// persistence adapters rather than serializing this private representation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarContinuation<Id> {
     schedule: CalendarSchedule<Id>,
     cutoff: i64,
     through: u64,
     next: u64,
-    part: usize,
+    part: u8,
     after: Option<(u64, usize)>,
+    origin: Option<CalendarPosition<Id>>,
     backwards: bool,
+}
+
+/// Version1 planning state for a trusted persistence adapter, not permission.
+///
+/// Fields describe the captured search window and original committed boundary.
+/// They do not prove that earlier pages were committed or searched. A runtime
+/// must atomically persist this state with its original decisions/positions and
+/// validate current authority separately. Never accept a client-supplied search
+/// position as evidence of completed work. Byte encoding and format migration
+/// belong to the runtime; this type does not define a public network document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalendarCheckpointV1<Id> {
+    pub schedule: CalendarSchedule<Id>,
+    pub cutoff: i64,
+    /// Original conservative final nominal tick, revalidated on restoration.
+    pub through: u64,
+    /// Next nominal tick, descending only for the explicit Latest policy.
+    pub next: u64,
+    /// Zero for a fresh slot; one only after the first selected fold part.
+    pub part: u8,
+    /// The original committed boundary, not the most recently yielded row.
+    pub after: Option<CalendarPosition<Id>>,
+}
+
+impl<Id: Copy> CalendarContinuation<Id> {
+    #[must_use]
+    pub fn checkpoint_v1(&self) -> CalendarCheckpointV1<Id> {
+        CalendarCheckpointV1 {
+            schedule: self.schedule.clone(),
+            cutoff: self.cutoff,
+            through: self.through,
+            next: self.next,
+            part: self.part,
+            after: self.origin,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarPage<Id> {
@@ -323,6 +361,7 @@ pub enum CalendarError {
     ChangedSchedule,
     ChangedRules,
     InvalidResolution,
+    InvalidCheckpoint,
     GapRejected,
     FoldRejected,
 }
@@ -335,6 +374,7 @@ impl fmt::Display for CalendarError {
             Self::ChangedSchedule => "calendar definition changed; explicit replanning required",
             Self::ChangedRules => "calendar timezone rules changed; explicit replanning required",
             Self::InvalidResolution => "inconsistent calendar civil resolution",
+            Self::InvalidCheckpoint => "inconsistent calendar planning checkpoint",
             Self::GapRejected => "calendar policy rejects the nonexistent civil time",
             Self::FoldRejected => "calendar policy rejects the repeated civil time",
         })
@@ -450,6 +490,18 @@ pub fn plan_due_calendars<Id: Copy + Eq>(
     after: Option<CalendarPosition<Id>>,
     budget: CalendarBudget,
 ) -> Result<CalendarPage<Id>, CalendarError> {
+    match initial_cursor(schedule, rules, now, after)? {
+        Some(cursor) => page(schedule, rules, cursor, budget),
+        None => Ok(empty()),
+    }
+}
+
+fn initial_cursor<Id: Copy + Eq>(
+    schedule: &CalendarSchedule<Id>,
+    rules: &impl CalendarRules,
+    now: i64,
+    after: Option<CalendarPosition<Id>>,
+) -> Result<Option<CalendarContinuation<Id>>, CalendarError> {
     if now < 0 {
         return Err(CalendarError::InvalidTime);
     }
@@ -474,7 +526,8 @@ pub fn plan_due_calendars<Id: Copy + Eq>(
             .ok_or(CalendarError::InvalidPosition)?;
         boundary = Some((original.tick, part));
         start = if part + 1 < selected.rows.len() {
-            (original.tick, part + 1)
+            // A civil fold has exactly two selected parts.
+            (original.tick, 1)
         } else {
             (
                 original
@@ -486,29 +539,74 @@ pub fn plan_due_calendars<Id: Copy + Eq>(
         };
     }
     let Some(through) = rules.latest_possible_tick(&schedule.definition, now)? else {
-        return Ok(empty());
+        return Ok(None);
     };
     if boundary.is_some_and(|(tick, _)| tick > through) {
-        return Ok(empty());
+        return Ok(None);
     }
     let backwards = schedule.definition.catch_up == CalendarCatchUp::Latest;
     if !backwards && start.0 > through {
-        return Ok(empty());
+        return Ok(None);
     }
-    page(
-        schedule,
-        rules,
-        CalendarContinuation {
-            schedule: schedule.clone(),
-            cutoff: now,
-            through,
-            next: if backwards { through } else { start.0 },
-            part: if backwards { 0 } else { start.1 },
-            after: boundary,
-            backwards,
-        },
-        budget,
-    )
+    Ok(Some(CalendarContinuation {
+        schedule: schedule.clone(),
+        cutoff: now,
+        through,
+        next: if backwards { through } else { start.0 },
+        part: if backwards { 0 } else { start.1 },
+        after: boundary,
+        origin: after,
+        backwards,
+    }))
+}
+
+/// Restores the explicit version1 checkpoint without rescanning searched slots.
+///
+/// Rechecks the complete definition, exact rules, original position, captured
+/// search bound and structural progress. This does not certify skipped history:
+/// the trusted runtime must load an original atomically stored checkpoint, never
+/// treat supplied progress as authorization or as a committed receipt.
+///
+/// # Errors
+/// Refuses changed definitions/rules, invalid original positions, unsupported
+/// cutoffs, inconsistent bounds/direction and impossible partial-fold progress.
+pub fn restore_calendar_checkpoint_v1<Id: Copy + Eq>(
+    schedule: &CalendarSchedule<Id>,
+    rules: &impl CalendarRules,
+    checkpoint: CalendarCheckpointV1<Id>,
+) -> Result<CalendarContinuation<Id>, CalendarError> {
+    if checkpoint.schedule != *schedule {
+        return Err(CalendarError::ChangedSchedule);
+    }
+    let mut cursor = initial_cursor(schedule, rules, checkpoint.cutoff, checkpoint.after)?
+        .ok_or(CalendarError::InvalidCheckpoint)?;
+    if checkpoint.through != cursor.through
+        || checkpoint.next > cursor.through
+        || checkpoint.part > 1
+    {
+        return Err(CalendarError::InvalidCheckpoint);
+    }
+    if cursor.backwards {
+        if checkpoint.part != 0 || cursor.after.is_some_and(|(tick, _)| checkpoint.next < tick) {
+            return Err(CalendarError::InvalidCheckpoint);
+        }
+    } else {
+        if (checkpoint.next, checkpoint.part) < (cursor.next, cursor.part) {
+            return Err(CalendarError::InvalidCheckpoint);
+        }
+        if checkpoint.part == 1 {
+            let slot = rules
+                .resolve_slot(&schedule.definition, checkpoint.next)?
+                .ok_or(CalendarError::InvalidCheckpoint)?;
+            let selected = select(schedule, slot, checkpoint.next, Some(checkpoint.cutoff))?;
+            if selected.rows.len() != 2 || selected.rows[0].scheduled_for > checkpoint.cutoff {
+                return Err(CalendarError::InvalidCheckpoint);
+            }
+        }
+    }
+    cursor.next = checkpoint.next;
+    cursor.part = checkpoint.part;
+    Ok(cursor)
 }
 
 /// Continues the original finite cutoff with independent occurrence/slot bounds.
@@ -569,17 +667,23 @@ fn page<Id: Copy + Eq>(
             if selected.future {
                 return Ok(out);
             }
-            if cursor.part > selected.rows.len() {
+            if usize::from(cursor.part) > selected.rows.len() {
                 return Err(CalendarError::InvalidResolution);
             }
-            for (part, occurrence) in selected.rows.iter().enumerate().skip(cursor.part) {
+            for (part, occurrence) in selected
+                .rows
+                .iter()
+                .enumerate()
+                .skip(usize::from(cursor.part))
+            {
                 if occurrence.scheduled_for > cursor.cutoff {
                     return Ok(out);
                 }
                 out.occurrences.push(*occurrence);
                 if out.occurrences.len() == usize::from(budget.occurrences.get()) {
                     if part + 1 < selected.rows.len() {
-                        cursor.part = part + 1;
+                        // Only the second part of a two-part fold can remain.
+                        cursor.part = 1;
                     } else {
                         cursor.next = cursor
                             .next
