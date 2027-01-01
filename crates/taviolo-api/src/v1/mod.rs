@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod catalogue;
 pub mod job_admission;
 pub mod queue;
 pub mod session;

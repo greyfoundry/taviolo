@@ -9,6 +9,16 @@ pub use browser_host::{
 };
 mod browser_operator;
 pub use browser_operator::{BrowserOperatorError, serve_browser};
+mod catalogue;
+pub use catalogue::{
+    NativeCatalogueError, find_catalogue_source_item, inspect_catalogue_item,
+    inspect_catalogue_source_identity,
+};
+mod catalogue_protocol;
+pub use catalogue_protocol::{
+    find_catalogue_source_item_json_v1, inspect_catalogue_item_json_v1,
+    inspect_catalogue_source_identity_json_v1,
+};
 mod discovery_aliases;
 mod discovery_cycle_sources;
 mod discovery_intervals;
