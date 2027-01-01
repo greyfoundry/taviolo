@@ -18,7 +18,7 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 orion = { version = "=0.18.3", default-features = false, features = ["safe_api", "zeroize"] }
 sha2 = { version = "=0.11.3", default-features = false }
 tower-sessions-core = { version = "=0.15.0", default-features = false }
-async-trait = "=0.1.95"
+async-trait = "=0.1.96"
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 axum = { version = "=0.8.9", default-features = false, features = ["json"] }
 cookie = { version = "=0.18.4", default-features = false }
