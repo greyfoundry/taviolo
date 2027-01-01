@@ -1,2 +1,5 @@
 # Embedded migration checksums must not depend on checkout platform.
 crates/taviolo-runtime/migrations/*.sql text eol=lf
+
+# Generated contract snapshots retain canonical bytes on every checkout.
+contracts/openapi/*.json text eol=lf
