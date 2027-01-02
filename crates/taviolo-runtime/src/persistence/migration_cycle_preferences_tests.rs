@@ -41,6 +41,9 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
         .unwrap()
         .block_on(f)
 }
+fn prepare47(root: &Path) -> Result<super::DatabaseReport, super::DatabaseError> {
+    prepare_with(root, migrations::embedded()[..47].to_vec())
+}
 fn snapshot(root: &Path) -> Snapshot {
     let guard = StateAuthority::try_acquire(root).unwrap();
     block_on(async {
@@ -147,10 +150,10 @@ fn accepted46_cycle_policies_and_all_nine_restrict_children_survive47_and_reprep
     native46_cycle_fixture::restore(root.path());
     let original = snapshot(root.path());
     assert_eq!(original.policy_rowids, [(1, 1, 1)]);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare47(root.path()).unwrap().schema_version, 47);
     let current = snapshot(root.path());
     verify_retained(&original, &current);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare47(root.path()).unwrap().schema_version, 47);
     assert_eq!(snapshot(root.path()), current);
 }
 #[test]
@@ -162,7 +165,7 @@ fn accepted46_cycle47_ddl_failure_rolls_back_every_row_rowid_schema_and_ledger_e
     let root = tempfile::tempdir().unwrap();
     native46_cycle_fixture::restore(root.path());
     let original = snapshot(root.path());
-    let mut history = migrations::embedded();
+    let mut history = migrations::embedded()[..47].to_vec();
     assert_eq!(history.pop().unwrap().version, 47);
     history.push(Migration::new(
         47,
@@ -176,7 +179,7 @@ fn accepted46_cycle47_ddl_failure_rolls_back_every_row_rowid_schema_and_ledger_e
     ));
     assert!(prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare47(root.path()).unwrap().schema_version, 47);
     verify_retained(&original, &snapshot(root.path()));
 }
 #[test]
@@ -195,7 +198,7 @@ fn incomplete_cycle_parent_restoration_cannot_commit_or_record47_history() {
         marker,
         "FROM cycle_policies_v46_copy WHERE 0 ORDER BY cycle_id;",
     );
-    let mut history = migrations::embedded();
+    let mut history = migrations::embedded()[..47].to_vec();
     assert_eq!(history.pop().unwrap().version, 47);
     history.push(Migration::new(
         47,
@@ -206,7 +209,7 @@ fn incomplete_cycle_parent_restoration_cannot_commit_or_record47_history() {
     ));
     assert!(prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare47(root.path()).unwrap().schema_version, 47);
     verify_retained(&original, &snapshot(root.path()));
 }
 fn copy_closed(from: &Path, to: &Path) {
@@ -264,7 +267,7 @@ fn separate_cold46_and47_copies_retain_legacy_kind_and_old46_reader_refuses47_wi
         46
     );
     assert_eq!(snapshot(restored46.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare47(root.path()).unwrap().schema_version, 47);
     let current = snapshot(root.path());
     verify_retained(&original, &current);
     let backup47 = tempfile::tempdir().unwrap();
@@ -276,6 +279,14 @@ fn separate_cold46_and47_copies_retain_legacy_kind_and_old46_reader_refuses47_wi
         Err(DatabaseError::Migration(MigrateError::VersionMissing(47)))
     ));
     assert_eq!(snapshot(restored47.path()), current);
+    // The preceding comparisons are exact47; the current SDK explicitly prepares48.
+    assert_eq!(
+        prepare_database(restored47.path()).unwrap().schema_version,
+        48
+    );
+    let latest = snapshot(restored47.path());
+    assert_eq!(latest.rows, current.rows);
+    assert_eq!(latest.policy_rowids, current.policy_rowids);
     let owner = StoreOwner::open(restored47.path(), NonZeroU16::new(8).unwrap()).unwrap();
     block_on(async {
         let c = owner.client();
@@ -318,7 +329,7 @@ fn separate_cold46_and47_copies_retain_legacy_kind_and_old46_reader_refuses47_wi
         );
     });
     block_on(owner.shutdown()).unwrap();
-    assert_eq!(snapshot(restored47.path()), current);
+    assert_eq!(snapshot(restored47.path()), latest);
     assert_eq!(snapshot(backup46.path()), original);
     assert_eq!(snapshot(backup47.path()), current);
     let fixture: serde_json::Value = serde_json::from_str(include_str!(

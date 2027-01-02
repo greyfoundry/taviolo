@@ -771,6 +771,9 @@ async fn next(
         )
         .await;
     }
+    if super::calendar_sources::schedule_used(c, input.schedule.schedule).await? {
+        return Err(AcquisitionError::CalendarConflict);
+    }
     if !schedule.current || schedule.position != input.previous {
         return Err(AcquisitionError::CalendarConflict);
     }

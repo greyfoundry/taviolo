@@ -69,7 +69,7 @@ fn empty_directory_prepares_real_identity_and_history_then_releases() {
     let report = prepare_database(root.path()).unwrap();
     assert_eq!(report.sqlite_version, "3.54.1");
     assert_eq!(report.sqlite_source_id, SOURCE_ID);
-    assert_eq!(report.schema_version, 47);
+    assert_eq!(report.schema_version, 48);
     assert!(report.compile_options.iter().any(|o| o == "ENABLE_FTS5"));
     assert!(report.compile_options.iter().any(|o| o == "THREADSAFE=1"));
     assert!(report.compile_options.windows(2).all(|w| w[0] <= w[1]));
@@ -105,7 +105,7 @@ fn repeated_preparation_is_idempotent_and_accepts_root_aliases() {
     let first = prepare_database(root.path()).unwrap();
     let second = prepare_database(&root.path().join(".")).unwrap();
     assert_eq!(first.sqlite_source_id, second.sqlite_source_id);
-    assert_eq!(second.schema_version, 47);
+    assert_eq!(second.schema_version, 48);
     assert_eq!(
         value(
             root.path(),
@@ -170,7 +170,7 @@ fn foreign_databases_are_refused_before_wal_or_format_stamping() {
 fn known_empty_ledger_can_recover_an_unapplied_first_migration() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path(), LEDGER);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     assert_eq!(
         value(
             root.path(),
@@ -367,7 +367,7 @@ fn competing_writer_returns_classified_busy_within_process_deadline() {
     contender.expect("BUSY");
     contender.reap(true);
     writer.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
 }
 
 #[test]
@@ -455,7 +455,7 @@ fn independent_process_authority_prevents_database_creation() {
     ));
     assert!(!root.path().join("state.sqlite3").exists());
     child.finish(false);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
 }
 
 #[test]

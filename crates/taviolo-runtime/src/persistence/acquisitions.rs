@@ -19,6 +19,9 @@ pub use cycles::{
     ResolvedOpds12Representation,
 };
 pub use cycles::{Opds12RunReadyCursor, Opds12RunReadyPage, Opds12RunReadyQuery};
+pub use cycles::{
+    RecurringCalendarSourceBinding, RecurringCalendarSourceBound, RecurringCalendarSourceFamily,
+};
 
 mod attempts;
 #[cfg(test)]
