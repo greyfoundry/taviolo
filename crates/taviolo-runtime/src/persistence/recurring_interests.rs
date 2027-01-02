@@ -16,6 +16,7 @@ use taviolo_core::{
     security::{Action, LibraryId, PrincipalId},
 };
 mod preferences;
+pub(in crate::persistence) use preferences::PreferenceOutcome;
 pub use preferences::{
     RecurringInterestPreferenceContext, RecurringInterestPreferenceExplanation,
     RecurringInterestPreferenceInput, RecurringInterestPreferenceRevised,

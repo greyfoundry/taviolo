@@ -66,6 +66,12 @@ Database18 adds three tables and binding/retention constraints without changing 
 
 `bind_recurring_cycle_policy` binds a current enabled exact interest and its actual discovery-family context/explanation to an already supplied empty open cycle, together with the existing source pin in this same transaction. `inspect_recurring_cycle_policy` reads that original immutable snapshot. Explicit recurring versus one-time initial-backfill budget must match the cycle limit; this does not create a cycle, certify a trigger, run a source or admit work. Original snapshots survive later heads, disabled intent and closure, with current grants still required.
 
+The additive `bind_recurring_cycle_preferences` and
+`inspect_recurring_cycle_preferences` SDK methods retain complete desired
+interval/calendar preferences using an explicit immutable kind2 observation.
+They preserve kind1 recovery and require the same current scope, empty cycle,
+matching purpose budget and source binding. They adopt no schedule or source run.
+
 The [private native codec](recurring_policy/README.md) stores complete context, outputs, origins and bounded lineage. Older manual page/admission interfaces explicitly refuse reserved cycles before key access, and native guards preserve that mode boundary. Existing manual cycles retain their semantics. The compound interface below supplies pending/page/selection/admission coupling; the owned recurring loop remains subsequent integration in this same authority; there is no parallel queue or policy language.
 
 ## Compound recurring pages and pending admission

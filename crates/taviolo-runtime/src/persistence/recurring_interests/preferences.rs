@@ -533,3 +533,49 @@ async fn current(
             .ok_or(RecurringInterestError::Integrity)?,
     ))
 }
+
+impl InterestOperation {
+    pub(in crate::persistence) fn current_preferences(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Preferences {
+            scope: Scope::new(principal, library, permits)?,
+            operation: Box::new(PreferenceOperation::Current { id }),
+        })
+    }
+    pub(in crate::persistence) fn inspect_preferences(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+        requested: u64,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Preferences {
+            scope: Scope::new(principal, library, permits)?,
+            operation: Box::new(PreferenceOperation::Inspect {
+                id,
+                revision: revision(requested)?,
+            }),
+        })
+    }
+    pub(in crate::persistence) fn explain_preferences(
+        principal: PrincipalId,
+        library: LibraryId,
+        permits: bool,
+        id: RecurringInterestId,
+        requested: u64,
+        context: RecurringInterestPreferenceContext,
+    ) -> Result<Self, RecurringInterestError> {
+        Ok(Self::Preferences {
+            scope: Scope::new(principal, library, permits)?,
+            operation: Box::new(PreferenceOperation::Explain {
+                id,
+                revision: revision(requested)?,
+                context: Box::new(context),
+            }),
+        })
+    }
+}

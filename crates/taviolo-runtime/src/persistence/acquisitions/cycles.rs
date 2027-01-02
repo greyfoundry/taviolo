@@ -96,6 +96,7 @@ pub(in crate::persistence) use pending::{
 mod recurring_policy;
 pub use recurring_policy::{
     RecurringCyclePolicyInput, RecurringCyclePolicySaved, RecurringCyclePolicySnapshot,
+    RecurringCyclePreferenceInput, RecurringCyclePreferenceSaved, RecurringCyclePreferenceSnapshot,
     RecurringCyclePurpose,
 };
 mod pages;

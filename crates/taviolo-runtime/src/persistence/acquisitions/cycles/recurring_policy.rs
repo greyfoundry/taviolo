@@ -1,6 +1,7 @@
 //! Immutable discovery-family policy observations for an explicitly supplied cycle.
 //! This is preparation for compound pending/admission, not a timer or full job plan.
 mod codec;
+mod preferences;
 use super::{
     AcquisitionError, AcquisitionOperation, AcquisitionOutcome, CycleOperation, CycleOutcome,
     DiscoveryCycleId, DiscoveryCycleSourceInput, DiscoveryCycleSourceRecord,
@@ -13,6 +14,9 @@ use crate::persistence::{
         RecurringInterestId, RecurringInterestSnapshot,
     },
     store::{RequestError, StoreClient},
+};
+pub use preferences::{
+    RecurringCyclePreferenceInput, RecurringCyclePreferenceSaved, RecurringCyclePreferenceSnapshot,
 };
 use sqlx::SqliteConnection;
 use std::num::NonZeroU32;
@@ -79,6 +83,7 @@ pub struct RecurringCyclePolicySaved {
     pub replayed: bool,
 }
 pub(in crate::persistence) enum RecurringOperation {
+    Preferences(preferences::PreferenceOperation),
     Bind {
         scope: Scope,
         input: Box<RecurringCyclePolicyInput>,
@@ -91,11 +96,13 @@ pub(in crate::persistence) enum RecurringOperation {
 impl RecurringOperation {
     pub(super) fn scope(&self) -> Scope {
         match self {
+            Self::Preferences(op) => op.scope(),
             Self::Bind { scope, .. } | Self::Inspect { scope, .. } => *scope,
         }
     }
 }
 pub(in crate::persistence) enum RecurringOutcome {
+    Preferences(preferences::PreferenceOutcome),
     Saved(Box<RecurringCyclePolicySaved>),
     Record(Option<Box<RecurringCyclePolicySnapshot>>),
 }
@@ -261,6 +268,9 @@ pub(super) async fn apply(
     op: RecurringOperation,
 ) -> Result<RecurringOutcome, AcquisitionError> {
     match op {
+        RecurringOperation::Preferences(op) => preferences::apply(c, op)
+            .await
+            .map(RecurringOutcome::Preferences),
         RecurringOperation::Inspect { scope, cycle } => read(c, scope, cycle)
             .await
             .map(|r| RecurringOutcome::Record(r.map(Box::new))),

@@ -1,5 +1,19 @@
 # Historical native-state fixtures
 
+`native-v46-cycle-preference-base.json` is a separate cold copy from qualified
+source `0483c9e97c2a8386ce45e66354aaed4d1c2c91ec`, tree
+`997aaf201d5f62af07d0541796e92f64d540af72`, accepted main
+`e336831cdf85603aaf4535e64a85d975117fe0d4`. It retains an original kind1 cycle
+policy, mixed profile history and two kind2 interest revisions, plus the same
+synthetic key and 48 offline bytes as the earlier fixture. Format47 tests compare
+every original46 table projection, ledger prefix, policy rowid, foreign-key
+binding and action, and schema object across migration, rollback and cold copies.
+The fixture was not regenerated with the format47 implementation.
+
+`recurring-cycle-policy-kind2.json` fixes canonical bytes for the independent
+kind2 codec using owned synthetic interval/calendar preferences. It contains no
+adopted calendar rules or source configuration and grants no execution authority.
+
 This directory owns synthetic, portable snapshots for migration regressions. It contains no installation data or production credentials.
 
 `native-v10.json` was captured with the unmodified schema10 implementation at commit `a3fe4faddd401b3c5a7f2cf8916c96d4c39136a2`. It deliberately includes generated test-only key material and hex-encoded database, identity, object and staging files. Its local endpoints and content were controlled fixtures. No capture configuration, absolute paths or host logs are included.
