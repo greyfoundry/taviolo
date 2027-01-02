@@ -24,7 +24,11 @@ mod discovery_calendars;
 mod discovery_cycle_sources;
 mod discovery_intervals;
 mod discovery_pages;
+mod discovery_preference_protocol;
 mod discovery_preferences;
+pub use discovery_preference_protocol::{
+    DiscoveryPreferenceExplanationContext, explain_discovery_preference_profile_json_v1,
+};
 mod discovery_profile_protocol;
 pub use discovery_profile_protocol::{
     NativeDiscoveryProfileExplanationError, explain_discovery_profile_json_v1,
