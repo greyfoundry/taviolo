@@ -4,6 +4,11 @@
 //! destinations or start transfers. Source material is encrypted; job metadata
 //! contains no URL. Input keys and local IDs are not authentication credentials.
 
+pub use cycles::{
+    CalendarDecisionInput, CalendarDecisionPosition, CalendarDecisionReceipt, CalendarPolicy,
+    CalendarScheduleId, CalendarScheduleKey, CalendarSchedulePosition, CalendarScheduleRecord,
+    CalendarScheduleRef, CalendarScheduleSaved,
+};
 pub use cycles::{FeedRunReadyCursor, FeedRunReadyPage, FeedRunReadyQuery};
 pub use cycles::{Opds2RunReadyCursor, Opds2RunReadyPage, Opds2RunReadyQuery};
 pub use cycles::{
@@ -393,10 +398,20 @@ pub enum AcquisitionError {
     DiscoveryPageUnbound,
     IntervalNotFound,
     IntervalConflict,
+    InvalidCalendarPolicy,
+    CalendarNotFound,
+    CalendarConflict,
+    CalendarPlanningRejected,
 }
 impl fmt::Display for AcquisitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::InvalidCalendarPolicy => "invalid bounded calendar policy",
+            Self::CalendarNotFound => "calendar schedule not found",
+            Self::CalendarConflict => "calendar request conflicts with retained planning state",
+            Self::CalendarPlanningRejected => {
+                "calendar policy or supported civil range rejects planning"
+            }
             Self::Opds12RunInterface => "owned OPDS 1.2 run interface required",
             Self::InvalidOpds12Projection => "invalid bounded OPDS 1.2 projection",
             Self::Opds12ProjectionInterface => "original XML projection interface required",

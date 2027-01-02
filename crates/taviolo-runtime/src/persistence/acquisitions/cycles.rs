@@ -49,7 +49,13 @@ pub use opds_runs::{
     RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound,
 };
 pub(in crate::persistence) use opds12_runs::opds12_host_restriction;
+mod calendars;
 mod intervals;
+pub use calendars::{
+    CalendarDecisionInput, CalendarDecisionPosition, CalendarDecisionReceipt, CalendarPolicy,
+    CalendarScheduleId, CalendarScheduleKey, CalendarSchedulePosition, CalendarScheduleRecord,
+    CalendarScheduleRef, CalendarScheduleSaved,
+};
 pub use feed_runs::{
     FeedHostCooldownCleared, FeedHostCooldownId, FeedHostCooldownMetadata, FeedHostCooldownPage,
     FeedRunAdapter, FeedRunAttempt, FeedRunClaim, FeedRunClaimDecision, FeedRunClaimLimits,
@@ -251,6 +257,7 @@ pub(in crate::persistence) enum CycleOperation {
     Page(pages::PageOperation),
     Source(sources::SourceOperation),
     Interval(intervals::IntervalOperation),
+    Calendar(Box<calendars::CalendarOperation>),
     Open {
         scope: Scope,
         key: DiscoveryCycleKey,
@@ -284,6 +291,7 @@ pub(in crate::persistence) enum CycleOutcome {
     Page(pages::PageOutcome),
     Source(sources::SourceOutcome),
     Interval(intervals::IntervalOutcome),
+    Calendar(calendars::CalendarOutcome),
     Opened(DiscoveryCycleOpened),
     Record(Option<DiscoveryCycleRecord>),
     Closed(DiscoveryCycleRecord),
@@ -478,6 +486,7 @@ pub(super) async fn apply(
         CycleOperation::Page(operation) => operation.scope(),
         CycleOperation::Source(operation) => operation.scope(),
         CycleOperation::Interval(operation) => operation.scope(),
+        CycleOperation::Calendar(operation) => operation.scope(),
         CycleOperation::Open { scope, .. }
         | CycleOperation::Inspect { scope, .. }
         | CycleOperation::Close { scope, .. }
@@ -534,6 +543,9 @@ pub(super) async fn apply(
         CycleOperation::Interval(operation) => intervals::apply(c, operation)
             .await
             .map(CycleOutcome::Interval),
+        CycleOperation::Calendar(operation) => calendars::apply(c, *operation)
+            .await
+            .map(CycleOutcome::Calendar),
         CycleOperation::Open { key, limit, .. } => open_cycle(c, scope, &key, limit)
             .await
             .map(CycleOutcome::Opened),
