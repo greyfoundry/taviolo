@@ -146,12 +146,12 @@ fn genuine24_feed_configuration_upgrade_preserves_protected_source_pages_origina
         observe(root.path(), &tables) == before,
         "failed configuration DDL changed prior native data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 44);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
     assert!(
         observe(root.path(), &tables) == before,
         "configuration preparation changed prior native data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 44);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
     assert!(
         observe(root.path(), &tables) == before,
         "repeated configuration preparation changed prior native data"

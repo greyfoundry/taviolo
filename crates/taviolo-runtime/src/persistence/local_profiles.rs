@@ -12,6 +12,12 @@ use taviolo_core::policy::{ProfileError, resolve_parallelism};
 pub use taviolo_core::security::LibraryId;
 
 mod behavior;
+mod preferences;
+pub use preferences::{
+    DiscoveryPreferenceProfileContext, DiscoveryPreferenceProfileExplanation,
+    DiscoveryPreferenceProfileInput, DiscoveryPreferenceProfileSnapshot,
+    explain_discovery_preference_profile, revise_discovery_preference_profile,
+};
 pub(in crate::persistence) mod discovery;
 pub use behavior::{
     BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot,
@@ -104,6 +110,10 @@ pub enum ProfileStoreError {
     DiscoveryPolicy(taviolo_core::policy::discovery::DiscoveryPolicyError),
     /// This payload kind requires a compatible typed profile interface.
     UnsupportedSchema,
+    /// Calendars are disabled by the current caller-supplied conditions.
+    CalendarDisabled,
+    /// A desired calendar civil definition is invalid; no rules were adopted.
+    CalendarPolicy(taviolo_core::subscriptions::calendars::CalendarError),
     /// Bounded copied path information; Display omits all profile names.
     Inheritance(ProfileInheritanceDiagnostic),
     /// Exclusive root ownership could not be acquired.
@@ -131,6 +141,8 @@ impl fmt::Display for ProfileStoreError {
             Self::Conflict => "local profile revision conflicts with stored history",
             Self::Policy(_) => "local profile parallelism policy failed",
             Self::DiscoveryPolicy(_) => "local profile discovery policy failed",
+            Self::CalendarDisabled => "calendar discovery is disabled by current conditions",
+            Self::CalendarPolicy(_) => "local profile calendar policy failed",
             Self::UnsupportedSchema => {
                 "local profile schema requires a compatible profile operation"
             }
@@ -273,6 +285,18 @@ pub(super) enum ProfileOperation {
         target: i64,
         input: Box<DiscoveryProfileInput>,
     },
+    RevisePreferences {
+        library: i64,
+        key: ProfileKey,
+        target: i64,
+        input: Box<DiscoveryPreferenceProfileInput>,
+    },
+    ExplainPreferences {
+        library: i64,
+        key: ProfileKey,
+        revision: i64,
+        context: Box<DiscoveryPreferenceProfileContext>,
+    },
     ExplainDiscovery {
         library: i64,
         key: ProfileKey,
@@ -286,6 +310,8 @@ pub(super) enum ProfileOutcome {
     Explained(ProfileExplanation),
     BehaviorRevised(BehaviorProfileSnapshot),
     BehaviorExplained(BehaviorProfileExplanation),
+    PreferencesRevised(DiscoveryPreferenceProfileSnapshot),
+    PreferencesExplained(Box<DiscoveryPreferenceProfileExplanation>),
     DiscoveryRevised(DiscoveryProfileSnapshot),
     DiscoveryExplained(Box<DiscoveryProfileExplanation>),
 }
@@ -457,6 +483,22 @@ pub(super) async fn apply(
         } => behavior::explain_owned(connection, library, &key, revision, context)
             .await
             .map(ProfileOutcome::BehaviorExplained),
+        ProfileOperation::RevisePreferences {
+            library,
+            key,
+            target,
+            input,
+        } => discovery::revise_preferences_owned(connection, library, &key, target, &input, 4)
+            .await
+            .map(ProfileOutcome::PreferencesRevised),
+        ProfileOperation::ExplainPreferences {
+            library,
+            key,
+            revision,
+            context,
+        } => preferences::explain_owned(connection, library, &key, revision, *context)
+            .await
+            .map(|e| ProfileOutcome::PreferencesExplained(Box::new(e))),
         ProfileOperation::ReviseDiscovery {
             library,
             key,

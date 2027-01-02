@@ -35,3 +35,9 @@ mod native43_fixture;
 
 #[cfg(test)]
 mod migration_calendar_tests;
+
+#[cfg(test)]
+mod native44_profile_fixture;
+
+#[cfg(test)]
+mod migration_profile_preferences_tests;
