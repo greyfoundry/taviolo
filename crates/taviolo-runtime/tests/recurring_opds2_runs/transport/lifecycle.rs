@@ -166,8 +166,8 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
         HttpLimits::new(
             NonZeroU16::new(2).unwrap(),
             Duration::from_secs(2),
-            Duration::from_secs(30),
-            Duration::from_secs(60),
+            Duration::from_secs(120),
+            Duration::from_secs(180),
             4,
         )
         .unwrap(),
@@ -186,8 +186,9 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        // Model a slow parent checkpoint before checking retained capacity.
-        std::thread::sleep(Duration::from_secs(3));
+        // Keep the held read live beyond the former 30-second fixture backstop;
+        // cancellation and retained capacity must still await explicit parent stop.
+        std::thread::sleep(Duration::from_secs(35));
         assert!(
             !work.is_finished(),
             "owned OPDS2 work stopped before its parent capacity checkpoint"
