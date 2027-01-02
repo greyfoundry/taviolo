@@ -1,6 +1,13 @@
 //! Pure calendar arithmetic using explicitly bundled, content-bound IANA rules.
 //! No system timezone, environment lookup, clock, store, timer or source effect.
 
+#[path = "calendar_definition_codec.rs"]
+pub(crate) mod definition_codec;
+
+#[cfg(test)]
+#[path = "calendar_definition_tests.rs"]
+mod definition_tests;
+
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use sha2::{Digest, Sha256};
 use taviolo_core::subscriptions::calendars::{
