@@ -33,7 +33,9 @@ pub(in crate::persistence) fn restore(root: &Path) {
         &["content-v1", "content-v1/objects", "content-v1/staging"]
     );
     for name in directories {
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        let mut builder = builder;
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
