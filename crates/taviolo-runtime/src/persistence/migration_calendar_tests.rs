@@ -54,7 +54,9 @@ fn genuine43_owned_rows_schema_files_and_offline_asset_survive_calendar44_and_re
     let original = snapshot(root.path());
     let files = frozen_files(root.path());
     assert_eq!(original.0.len(), 122);
-    let prepared = prepare_database(root.path()).unwrap();
+    let prepared =
+        super::sqlite::prepare_with(root.path(), super::migrations::embedded()[..44].to_vec())
+            .unwrap();
     assert_eq!(prepared.schema_version, 44);
     let current = snapshot(root.path());
     assert_eq!(
@@ -90,9 +92,17 @@ fn genuine43_owned_rows_schema_files_and_offline_asset_survive_calendar44_and_re
         ]
     );
     assert_eq!(frozen_files(root.path()), files);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 44);
+    assert_eq!(
+        super::sqlite::prepare_with(root.path(), super::migrations::embedded()[..44].to_vec())
+            .unwrap()
+            .schema_version,
+        44
+    );
     assert_eq!(snapshot(root.path()), current);
     assert_eq!(frozen_files(root.path()), files);
+    // The exact43->44 preservation assertions above remain historical.
+    // The ordinary current SDK consumer requires the forward45 preparation.
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
     let config = BootstrapConfig::from_json(
         &serde_json::to_vec(&serde_json::json!({
             "schema_version": 1, "state_root": root.path(), "max_parallelism": 2,
@@ -158,7 +168,7 @@ fn genuine43_calendar44_ddl_failure_rolls_back_all_objects_rows_files_and_versio
     let original = snapshot(root.path());
     let files = frozen_files(root.path());
     assert_eq!(ledger_count(root.path()), 43);
-    let mut broken = migrations::embedded();
+    let mut broken = migrations::embedded()[..44].to_vec();
     assert_eq!(broken.last().unwrap().version, 44);
     broken.pop();
     broken.push(Migration::new(
@@ -175,7 +185,12 @@ fn genuine43_calendar44_ddl_failure_rolls_back_all_objects_rows_files_and_versio
     assert_eq!(ledger_count(root.path()), 43);
     assert_eq!(snapshot(root.path()), original);
     assert_eq!(frozen_files(root.path()), files);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 44);
+    assert_eq!(
+        super::sqlite::prepare_with(root.path(), super::migrations::embedded()[..44].to_vec())
+            .unwrap()
+            .schema_version,
+        44
+    );
     assert_eq!(ledger_count(root.path()), 44);
     assert_eq!(snapshot(root.path()).0, original.0);
     assert_eq!(frozen_files(root.path()), files);

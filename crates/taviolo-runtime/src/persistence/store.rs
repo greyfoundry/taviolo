@@ -16,9 +16,11 @@ use super::local_authority::{
 };
 use super::local_profiles::{
     BehaviorProfileExplanation, BehaviorProfileInput, BehaviorProfileSnapshot,
-    DiscoveryProfileContext, DiscoveryProfileExplanation, DiscoveryProfileInput,
-    DiscoveryProfileSnapshot, ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome,
-    ProfileResolutionContext, ProfileSnapshot, ProfileStoreError,
+    DiscoveryPreferenceProfileContext, DiscoveryPreferenceProfileExplanation,
+    DiscoveryPreferenceProfileInput, DiscoveryPreferenceProfileSnapshot, DiscoveryProfileContext,
+    DiscoveryProfileExplanation, DiscoveryProfileInput, DiscoveryProfileSnapshot,
+    ProfileExplanation, ProfileKey, ProfileOperation, ProfileOutcome, ProfileResolutionContext,
+    ProfileSnapshot, ProfileStoreError,
 };
 use super::recurring_interests::{InterestOperation, InterestOutcome, RecurringInterestError};
 use super::{DatabaseError, sqlite};
@@ -970,6 +972,42 @@ impl StoreClient {
             .map_err(RequestError::Operation)?;
         match self.profile(operation).await? {
             ProfileOutcome::DiscoveryExplained(e) => Ok(*e),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+    /// Appends/replays an exact calendar-capable desired revision on this owner.
+    /// # Errors
+    /// Requires current state and complete same-library bounded ancestry. Retry
+    /// the identical target and desired body after an uncertain acknowledgement.
+    pub async fn revise_discovery_preference_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        expected: u64,
+        input: &DiscoveryPreferenceProfileInput,
+    ) -> Result<DiscoveryPreferenceProfileSnapshot, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::revise_preferences(library, key, expected, input)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::PreferencesRevised(s) => Ok(s),
+            _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
+        }
+    }
+    /// Resolves exact interval/calendar intent against fresh caller conditions.
+    /// # Errors
+    /// Rejects inconsistent ancestry or current bounds without adopting rules,
+    /// starting a schedule or obtaining any future effect permission.
+    pub async fn explain_discovery_preference_profile(
+        &self,
+        library: LibraryId,
+        key: &ProfileKey,
+        requested: u64,
+        context: DiscoveryPreferenceProfileContext,
+    ) -> Result<DiscoveryPreferenceProfileExplanation, RequestError<ProfileStoreError>> {
+        let operation = ProfileOperation::explain_preferences(library, key, requested, context)
+            .map_err(RequestError::Operation)?;
+        match self.profile(operation).await? {
+            ProfileOutcome::PreferencesExplained(s) => Ok(*s),
             _ => Err(RequestError::Operation(ProfileStoreError::Integrity)),
         }
     }

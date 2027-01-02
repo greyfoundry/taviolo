@@ -201,6 +201,7 @@ pub(super) async fn schema(
         1 => Ok(1),
         2 => Ok(2),
         3 => Ok(3),
+        4 => Ok(4),
         _ => Err(ProfileStoreError::Integrity),
     })
     .transpose()
@@ -222,7 +223,7 @@ pub(super) async fn read(
     let Some(schema_version) = schema(c, library, key, requested).await? else {
         return Ok(None);
     };
-    if schema_version == 3 {
+    if schema_version > 2 {
         return Err(ProfileStoreError::UnsupportedSchema);
     }
     let (parallelism, parent) = if schema_version == 1 {
@@ -265,7 +266,13 @@ async fn ancestry(
     key: &ProfileKey,
     snapshot: BehaviorProfileSnapshot,
 ) -> Result<Vec<Loaded>, ProfileStoreError> {
-    let loaded = super::discovery::ancestry(c, library, key, snapshot.into()).await?;
+    let loaded = super::discovery::ancestry(
+        c,
+        library,
+        key,
+        super::preferences::DiscoveryPreferenceProfileSnapshot::from(snapshot),
+    )
+    .await?;
     super::discovery::legacy_projection(loaded)
 }
 

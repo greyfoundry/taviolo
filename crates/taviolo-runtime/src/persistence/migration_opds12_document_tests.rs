@@ -135,7 +135,7 @@ fn genuine35_selected_collection_complete_map_both_run_modes_six_charges_native_
         35
     );
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 44);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
         assert_eq!(
             observe_prefix(root.path(), Some(&columns), 35).1,
             before,
