@@ -33,7 +33,7 @@ test("workflows use bounded hosted jobs and unprivileged triggers", () => {
       if (file === "ci.yml" && name === "runtime-ownership") {
         assert.equal(job["runs-on"], "${{ matrix.os }}", `${file}/${name}: runner`);
         assert.deepEqual(job.strategy.matrix.os, ["ubuntu-latest", "windows-latest"]);
-        assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 20 }}", `${file}/${name}: timeout`);
+        assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 60 || 20 }}", `${file}/${name}: timeout`);
       } else {
         assert.equal(job["runs-on"], "ubuntu-latest", `${file}/${name}: runner`);
         assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30, `${file}/${name}: timeout`);
@@ -185,7 +185,7 @@ test("runtime ownership has exact platform and mandatory Windows link gates", ()
     "fail-fast": false,
     matrix: { os: ["ubuntu-latest", "windows-latest"] },
   });
-  assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 45 || 20 }}");
+  assert.equal(job["timeout-minutes"], "${{ matrix.os == 'windows-latest' && 60 || 20 }}");
   assert.equal(job["continue-on-error"], undefined);
   assert.equal(job.environment, undefined);
   assert.ok(Object.values(job.permissions ?? {}).every(value => value === "read"));

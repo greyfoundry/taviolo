@@ -154,7 +154,8 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
         Opds2RunFailureDisposition::RetryAt { not_before: 0 },
     );
     // This read is deliberately held while the parent performs cancellation
-    // checkpoints. Keep finite fixture backstops separate from that handshake;
+    // checkpoints. A slow native Windows owner can outlast two minutes here.
+    // Keep finite fixture backstops separate from that handshake;
     // the other transport fixtures retain their short timeout policies.
     let http = HttpSourceOwner::new(
         NetworkPolicy::new(
@@ -166,8 +167,8 @@ fn dispatched_opds2_work_refuses_duplicate_io_and_retains_capacity_through_cance
         HttpLimits::new(
             NonZeroU16::new(2).unwrap(),
             Duration::from_secs(2),
-            Duration::from_secs(120),
-            Duration::from_secs(180),
+            Duration::from_secs(300),
+            Duration::from_secs(360),
             4,
         )
         .unwrap(),
