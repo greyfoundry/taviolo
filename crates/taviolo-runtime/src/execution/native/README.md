@@ -271,3 +271,20 @@ not collapse. Positions are neither authenticated profile identities nor stable
 handles for a later request or restore. This metadata gives no remote
 authentication, scheduling, reservation, scan, source, job or execution authority.
 No HTTP route, CLI behavior, new owner or business policy is introduced.
+
+`discovery_preference_protocol.rs` adds the separate calendar-capable
+`explain_discovery_preference_profile_json_v1` trusted-native bridge. A typed
+`DiscoveryPreferenceExplanationContext` supplies complete defaults, independent
+override layers and fresh calendar/discovery bounds. Its fields do not include
+the parallelism ceiling: that always comes from `BootstrapConfig`. The existing
+calendar-capable profile SDK resolves the exact revision and acknowledges owner
+closure before projection to the separate v1 response models. Scalar, sparse,
+interval and calendar payloads retain their stored kinds and precise revisions.
+
+Whole interval/calendar intent, effective policy, current conditions and copied
+field origins stay distinct. Civil observations carry the public zone reference
+and immutable fingerprint, with no adopted TZif bytes. Shared lineage/origin and
+backfill/order projection retains the interval protocol conventions. Existing
+errors remain intact, and no input parser, route, CLI command, scheduler or source
+request is added. Transport acceptance beyond this trusted-native bridge remains
+a separate backend integration gate.
