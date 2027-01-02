@@ -16,3 +16,14 @@ Serde tolerates additive response fields while rejecting missing required fields
 `discovery_profiles.rs` holds separate draft response components for exact
 desired/current discovery-profile explanations, bounded response-local lineage
 and per-field origins. It defines no request commands or endpoints.
+
+`discovery_preferences.rs` adds a separate calendar-capable response document.
+Cadence is an explicit whole interval or civil-calendar choice, with complete
+date/time, recurrence, public zone reference, rule fingerprint and gap/fold/month
+policies. Required nullable desired fields preserve inheritance; fresh calendar
+availability and independent discovery bounds remain separate from intent.
+Origins reuse the existing response-local lineage positions and precise string
+revisions. Future cadence/policy variants remain explicitly unknown. These
+models do not carry adopted rule bytes or scheduling permission. The existing
+interval/default/browser documents remain unchanged; native projection and
+transport acceptance are separate backend integration gates.
