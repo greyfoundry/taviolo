@@ -96,3 +96,13 @@ No store, timer, worker, listener, source fetch or calendar effect is started. T
 `CalendarRulesSnapshotV1` retains the original canonical name, declared bundle release, content binding and complete TZif bytes. `snapshot_v1` exports that exact data; `from_snapshot_v1` validates its binding and restores it with Jiff's TZif parser, without looking up today's bundled/system rules. Release labels are bounded to 1–64 ASCII letters/digits/dot/underscore/hyphen, and TZif data to 1–65,536 bytes. A content binding identifies data, not its authority. Runtime must atomically retain the original snapshot with an adopted revision and enforce grants separately. These methods define no network document or native migration.
 
 The native `revise_calendar_schedule`, `inspect_calendar_schedule` and `plan_next_calendar_cycle` wrappers compose the [durable calendar SDK](../persistence/acquisitions/cycles/README.md#durable-civil-calendar-decisions) with the existing owned store and acknowledged shutdown. Planning can retain an empty bounded page as durable progress; only a selected occurrence binds an empty cycle. This is explicit local composition, without a timer, provider fetch, calendar wire document or unattended dispatcher.
+
+The crate-private calendar definition codec shares the existing format44 V1
+civil document between desired configuration and adopted-policy decoding. It
+retains the existing field order and numeric codes, the complete zone/rules
+reference, explicit gap/fold/catch-up choices and the 4096-byte document ceiling.
+The codec validates civil intent without loading rules, approximating a duration
+or adopting a schedule. The persistence adapter separately requires the original
+retained TZif snapshot and finite item budget through `CalendarPolicy::new`.
+This extraction changes no stored format, native command or public wire contract;
+calendar-capable profile/interest history remains the next integration step.
