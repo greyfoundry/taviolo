@@ -41,3 +41,9 @@ mod native44_profile_fixture;
 
 #[cfg(test)]
 mod migration_profile_preferences_tests;
+
+#[cfg(test)]
+mod native45_interest_fixture;
+
+#[cfg(test)]
+mod migration_interest_preferences_tests;

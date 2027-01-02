@@ -15,6 +15,12 @@ use taviolo_core::{
     policy::discovery::{DiscoveryBounds, DiscoveryPatch, DiscoveryPolicy},
     security::{Action, LibraryId, PrincipalId},
 };
+mod preferences;
+pub use preferences::{
+    RecurringInterestPreferenceContext, RecurringInterestPreferenceExplanation,
+    RecurringInterestPreferenceInput, RecurringInterestPreferenceRevised,
+    RecurringInterestPreferenceSnapshot,
+};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecurringInterestError {
     Denied,
@@ -158,6 +164,10 @@ impl Scope {
     }
 }
 pub(super) enum InterestOperation {
+    Preferences {
+        scope: Scope,
+        operation: Box<preferences::PreferenceOperation>,
+    },
     Revise {
         scope: Scope,
         key: RecurringInterestKey,
@@ -254,7 +264,8 @@ impl InterestOperation {
     }
     fn scope(&self) -> Scope {
         match self {
-            Self::Revise { scope, .. }
+            Self::Preferences { scope, .. }
+            | Self::Revise { scope, .. }
             | Self::Find { scope, .. }
             | Self::Current { scope, .. }
             | Self::Inspect { scope, .. }
@@ -263,6 +274,7 @@ impl InterestOperation {
     }
 }
 pub(super) enum InterestOutcome {
+    Preferences(preferences::PreferenceOutcome),
     Revised(RecurringInterestRevised),
     Snapshot(Option<RecurringInterestSnapshot>),
     Explanation(Box<RecurringInterestExplanation>),
@@ -450,6 +462,14 @@ fn decode_revision(
     revision: i64,
     row: StoredRevision,
 ) -> Result<RecurringInterestSnapshot, RecurringInterestError> {
+    decode_revision_with_schema(interest, revision, row, 1)
+}
+fn decode_revision_with_schema(
+    interest: RecurringInterestRecord,
+    revision: i64,
+    row: StoredRevision,
+    expected_schema: i64,
+) -> Result<RecurringInterestSnapshot, RecurringInterestError> {
     let (
         enabled,
         key,
@@ -465,7 +485,7 @@ fn decode_revision(
         schema,
     ) = row;
 
-    if time < 0 || schema != 1 || revision <= 0 || profile_revision <= 0 {
+    if time < 0 || schema != expected_schema || revision <= 0 || profile_revision <= 0 {
         return Err(RecurringInterestError::Integrity);
     }
     let enabled = match enabled {
@@ -539,6 +559,13 @@ async fn revise(
     if current != target - 1 {
         return Err(RecurringInterestError::Conflict);
     }
+    if let Some(interest) = &found {
+        let schema: i64 = sqlx::query_scalar("SELECT schema_version FROM recurring_interest_revisions WHERE interest_id=? AND revision=?")
+            .bind(interest.id.0).bind(current).fetch_one(&mut *c).await?;
+        if schema != 1 {
+            return Err(RecurringInterestError::Integrity);
+        }
+    }
     let source_exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM discovery_sources WHERE id=? AND principal_id=? AND library_id=?)").bind(input.source.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_one(&mut *c).await?;
     if !source_exists {
         return Err(RecurringInterestError::NotFound);
@@ -601,6 +628,11 @@ pub(in crate::persistence) async fn apply_on_connection(
     let scope = operation.scope();
     authorize(c, scope).await?;
     match operation {
+        InterestOperation::Preferences { scope, operation } => {
+            preferences::apply_on_connection(c, scope, *operation)
+                .await
+                .map(InterestOutcome::Preferences)
+        }
         InterestOperation::Revise {
             scope,
             key,
@@ -682,7 +714,9 @@ pub(super) async fn apply(
     c: &mut SqliteConnection,
     operation: InterestOperation,
 ) -> Result<InterestOutcome, RecurringInterestError> {
-    let mut tx = if matches!(operation, InterestOperation::Revise { .. }) {
+    let writes = matches!(operation, InterestOperation::Revise { .. })
+        || matches!(&operation, InterestOperation::Preferences { operation, .. } if operation.is_write());
+    let mut tx = if writes {
         c.begin_with("BEGIN IMMEDIATE").await?
     } else {
         c.begin().await?

@@ -146,14 +146,15 @@ fn genuine24_feed_configuration_upgrade_preserves_protected_source_pages_origina
         observe(root.path(), &tables) == before,
         "failed configuration DDL changed prior native data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    let expected46 = crate::persistence::native45_interest_fixture::legacy_rows_after46(&before);
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "configuration preparation changed prior native data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "repeated configuration preparation changed prior native data"
     );
     assert!(matches!(
@@ -239,7 +240,7 @@ fn genuine24_feed_configuration_upgrade_preserves_protected_source_pages_origina
     });
     block_on(owner.shutdown()).unwrap();
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "new feed configuration changed prior native rows or original source/charge history"
     );
 }

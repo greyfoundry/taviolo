@@ -173,14 +173,15 @@ fn genuine25_feed_run_upgrade_preserves_configuration_history_protected_pages_or
         observe(root.path(), &tables) == before,
         "failed run DDL changed genuine25 data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    let expected46 = crate::persistence::native45_interest_fixture::legacy_rows_after46(&before);
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "run preparation changed original data"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "repeated preparation changed original data"
     );
     assert!(matches!(
@@ -252,7 +253,7 @@ fn genuine25_feed_run_upgrade_preserves_configuration_history_protected_pages_or
     });
     block_on(owner.shutdown()).unwrap();
     assert!(
-        observe(root.path(), &tables) == before,
+        observe(root.path(), &tables) == expected46,
         "reads changed original rows, bytes, ledger or sequences"
     );
     let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
