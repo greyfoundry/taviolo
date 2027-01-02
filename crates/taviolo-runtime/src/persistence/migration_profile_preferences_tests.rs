@@ -344,10 +344,18 @@ fn copy_closed_fixture(from: &Path, to: &Path) {
         let source = from.join(name);
         assert!(source.is_file() && !source.is_symlink());
         std::fs::copy(&source, to.join(name)).unwrap();
-        assert!(
-            std::fs::read(&source).unwrap() == std::fs::read(to.join(name)).unwrap(),
-            "cold fixture copy must be byte exact"
-        );
+        if name == "instance.lock" {
+            // Windows byte-range locks reject a second read handle while the
+            // authority guard is held. Zero lengths prove exact empty-file
+            // identity without opening the guarded lock through another handle.
+            assert_eq!(source.metadata().unwrap().len(), 0);
+            assert_eq!(to.join(name).metadata().unwrap().len(), 0);
+        } else {
+            assert!(
+                std::fs::read(&source).unwrap() == std::fs::read(to.join(name)).unwrap(),
+                "cold fixture copy must be byte exact"
+            );
+        }
     }
     drop(guard);
 }
