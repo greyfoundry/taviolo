@@ -91,3 +91,20 @@ Format39 appends complete OPDS1.2 canonical projection companions to the existin
 Migration 45 adds immutable calendar-capable named-profile payload 4 in the existing unified revision sequence. Published SQL 1–44 stays byte-identical. The same-name header replacement retains original rowids and referenced tuples inside the ordinary migration transaction, with foreign keys enabled and deferred references enforced at commit. Existing child tables, foreign-key actions and historical payload bodies are retained. The new body separates an omitted cadence, an interval choice and a strict bounded civil definition; current operator bounds and adopted timezone rules are not stored in desired history.
 
 A populated accepted format-44 fixture retains all 126 earlier table projections, seven header identities, exact mixed profile ancestry, recurring-interest history and calendar decisions through successful preparation/reprepare. Tests also retain every foreign-key pragma field, prove whole-transaction rollback after DDL failure and incomplete restoration, and verify older-manifest refusal. Distinct closed format-44/45 fixture copies restore into separate roots with their own complete history, new body and native files. These are controlled migration/closed-copy checks, not a live backup service, restored-incarnation protocol or hardware power-loss certificate.
+
+Migration 46 extends the existing desired-interest revision table with payload
+kind 2 and a whole interval or bounded civil cadence. SQL 1–45 remains unchanged.
+The ordinary transaction keeps foreign keys enabled, retains original rowids and
+every earlier column, and enforces deferred child references before commit.
+Legacy rows retain their original kind and both added columns are null; later
+kind-2 history prevents fresh kind-1 appends while identical historical retries
+remain recoverable through the original SDK.
+
+The genuine accepted format-45 fixture includes 127 table projections, nine
+mixed-profile headers and two interest revisions. Commit, reprepare, DDL rollback,
+incomplete-parent restoration and older-manifest refusal preserve that history
+and all foreign-key actions. Separate cold 45/46 copies retain their own exact
+histories and native files, including a new SDK-created kind-2 calendar body.
+These controlled closed-copy tests do not provide a live backup service or
+physical-platform release certificate. Desired preferences adopt no timezone
+rules and create no schedule, source request or effect permission.

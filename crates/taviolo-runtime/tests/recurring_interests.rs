@@ -1568,7 +1568,9 @@ fn native_interest_constraints_bind_scope_source_profile_sequential_revisions_an
             valid.replace("'fixture-profile',1,0)", "'fixture-profile',1,-1)"),
         ];
         for (field, value) in [
-            ("schema_version", "2"),
+            ("schema_version", "3"),
+            ("cadence_kind", "0"),
+            ("calendar_definition", "'{}'"),
             ("poll_seconds", "0"),
             ("poll_seconds", "90"),
             ("poll_catch_up", "1"),

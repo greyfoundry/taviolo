@@ -224,10 +224,11 @@ fn v23_source_material_upgrade_preserves_original_canonical_page_charge_native_f
         23
     );
     assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
-    assert_eq!(observe(root.path(), &tables), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
-    assert_eq!(observe(root.path(), &tables), before);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    let expected46 = crate::persistence::native45_interest_fixture::legacy_rows_after46(&before);
+    assert_eq!(observe(root.path(), &tables), expected46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(observe(root.path(), &tables), expected46);
     assert!(matches!(
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(24)))

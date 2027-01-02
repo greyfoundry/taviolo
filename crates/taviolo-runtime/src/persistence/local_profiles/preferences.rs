@@ -252,7 +252,7 @@ fn decode(
     snapshot.discovery.cadence = cadence;
     Ok(snapshot)
 }
-pub(super) fn encode_patch(
+pub(in crate::persistence) fn encode_patch(
     p: &DiscoveryPreferencePatch,
 ) -> Result<(Option<i64>, Option<String>, discovery::StoredDiscoveryPatch), ProfileStoreError> {
     let (kind, definition, interval) = match &p.cadence {
@@ -349,13 +349,21 @@ pub(super) async fn explain_owned(
     context: DiscoveryPreferenceProfileContext,
 ) -> Result<DiscoveryPreferenceProfileExplanation, ProfileStoreError> {
     let mut tx = c.begin().await?;
-    let outcome = async {
-        let snapshot = discovery::read(&mut tx, library, key, requested)
-            .await?
-            .ok_or(ProfileStoreError::NotFound)?;
-        let loaded = discovery::ancestry(&mut tx, library, key, snapshot).await?;
-        explain(&loaded, context)
-    }
-    .await;
+    let outcome = explain_on_connection(&mut tx, library, key, requested, context).await;
     behavior::finish(tx, outcome).await
+}
+
+/// Uses the caller's existing owner and transaction; never reacquires either.
+pub(in crate::persistence) async fn explain_on_connection(
+    c: &mut SqliteConnection,
+    library: i64,
+    key: &ProfileKey,
+    requested: i64,
+    context: DiscoveryPreferenceProfileContext,
+) -> Result<DiscoveryPreferenceProfileExplanation, ProfileStoreError> {
+    let snapshot = discovery::read(c, library, key, requested)
+        .await?
+        .ok_or(ProfileStoreError::NotFound)?;
+    let loaded = discovery::ancestry(c, library, key, snapshot).await?;
+    explain(&loaded, context)
 }

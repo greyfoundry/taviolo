@@ -207,10 +207,11 @@ fn v21_cycle_policy_upgrade_preserves_native_profile_source_page_charge_catalogu
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
-    assert_eq!(observe(), before);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
-    assert_eq!(observe(), before);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    let expected46 = crate::persistence::native45_interest_fixture::legacy_rows_after46(&before);
+    assert_eq!(observe(), expected46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(observe(), expected46);
     assert!(matches!(
         prepare_with(root.path(), prior),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(22)))
@@ -307,7 +308,7 @@ fn v21_cycle_policy_upgrade_preserves_native_profile_source_page_charge_catalogu
         assert_eq!(repeated.snapshot, saved.snapshot);
         owner.shutdown().await.unwrap();
     });
-    assert_eq!(observe(), before);
+    assert_eq!(observe(), expected46);
     for (name, value) in fixture["files"].as_object().unwrap() {
         if name != "state.sqlite3" {
             assert!(

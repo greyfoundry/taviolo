@@ -67,7 +67,7 @@ fn local_provisioning_survives_reopen_and_keys_define_distinct_scopes() {
     let second = provision_local_scope(root.path(), &key("second")).unwrap();
     assert_ne!(first.principal, second.principal);
     assert_ne!(first.library, second.library);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
 }
 
 #[test]
@@ -388,7 +388,7 @@ fn v1_checks_do_not_migrate_but_provisioning_upgrades() {
         0
     );
     provision_local_scope(root.path(), &key("upgrade")).unwrap();
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 45);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
 }
 
 #[test]

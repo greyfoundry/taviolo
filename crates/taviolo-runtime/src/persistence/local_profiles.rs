@@ -12,7 +12,7 @@ use taviolo_core::policy::{ProfileError, resolve_parallelism};
 pub use taviolo_core::security::LibraryId;
 
 mod behavior;
-mod preferences;
+pub(in crate::persistence) mod preferences;
 pub use preferences::{
     DiscoveryPreferenceProfileContext, DiscoveryPreferenceProfileExplanation,
     DiscoveryPreferenceProfileInput, DiscoveryPreferenceProfileSnapshot,
