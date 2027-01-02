@@ -191,6 +191,19 @@ pub struct CalendarDefinition {
     pub gap: CalendarGap,
     pub fold: CalendarFold,
 }
+impl CalendarDefinition {
+    /// Checks the civil definition without adopting a schedule or looking up rules.
+    /// # Errors
+    /// Refuses an invalid requested monthly day without clamping the definition.
+    pub fn validate(&self) -> Result<(), CalendarError> {
+        if let CalendarCadence::Monthly { day, .. } = self.cadence
+            && !(1..=31).contains(&day)
+        {
+            return Err(CalendarError::InvalidDefinition);
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarSchedule<Id> {
     reference: ScheduleRevisionRef<Id>,
@@ -203,11 +216,7 @@ impl<Id: Copy> CalendarSchedule<Id> {
         reference: ScheduleRevisionRef<Id>,
         definition: CalendarDefinition,
     ) -> Result<Self, CalendarError> {
-        if let CalendarCadence::Monthly { day, .. } = definition.cadence
-            && !(1..=31).contains(&day)
-        {
-            return Err(CalendarError::InvalidDefinition);
-        }
+        definition.validate()?;
         Ok(Self {
             reference,
             definition,

@@ -26,6 +26,8 @@ cargo test -p taviolo-core --doc --locked --offline
 cargo tree -p taviolo-core --locked --offline
 ```
 
+The interval-only `resolve_discovery_policy` interface retains its interval behavior, unannotated empty-patch construction and Copy semantics. `resolve_discovery_preferences` additionally accepts a complete interval or civil calendar choice through `DiscoveryPreferencePolicy`, `DiscoveryPreferencePatch` and `DiscoveryPreferenceRevision`, using the same exact-revision resolver. A cadence replaces as a whole; calendar fields never blend across layers. It preserves the civil anchor, time, recurrence, zone/rules reference and gap/fold policies without converting them to seconds. Current callers must explicitly allow calendar preferences. Interval choices retain their minimum interval; both choices retain recurring-item, backfill-admission and recent-selection ceilings. These observations neither adopt timezone rules nor start a schedule.
+
 Discovery policy resolution observes configuration only. Family persistence/adoption, pending-candidate selection and current effect enforcement remain runtime work; a result does not establish first-window evidence or publication-time ordering.
 
 No SQLx, Axum, Tokio, HTTP DTOs or client-framework dependencies belong here. Other domain directories remain ownership placeholders.
