@@ -34,26 +34,26 @@ pub enum CandidateOrder {
 }
 /// Complete caller-supplied preference; no implicit deployment defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiscoveryPolicy {
-    pub cadence: DiscoveryCadence,
+pub struct DiscoveryPolicyFor<Cadence> {
+    pub cadence: Cadence,
     pub recurring_item_limit: NonZeroU32,
     pub initial_backfill: InitialBackfill,
     pub order: CandidateOrder,
 }
 /// Omission inherits. Some(Disabled) explicitly disables initial backfill intent.
 /// A backfill choice is atomic; nested fields never mix across profile layers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DiscoveryPatch {
-    pub cadence: Option<DiscoveryCadence>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryPatchFor<Cadence> {
+    pub cadence: Option<Cadence>,
     pub recurring_item_limit: Option<NonZeroU32>,
     pub initial_backfill: Option<InitialBackfill>,
     pub order: Option<CandidateOrder>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiscoveryRevision<Id> {
+pub struct DiscoveryRevisionFor<Id, Cadence> {
     pub reference: ProfileRevisionRef<Id>,
     pub parent: Option<ProfileRevisionRef<Id>>,
-    pub patch: DiscoveryPatch,
+    pub patch: DiscoveryPatchFor<Cadence>,
 }
 /// Fresh caller-supplied operator bounds, never inherited from desired profiles.
 /// Selection and admission have distinct ceilings; these are not total provider
@@ -84,8 +84,8 @@ pub struct DiscoveryOrigins<Id> {
 }
 /// Bounded explainable configuration, not persisted execution/interest state.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResolvedDiscoveryPolicy<Id> {
-    pub policy: DiscoveryPolicy,
+pub struct ResolvedDiscoveryPolicyFor<Id, Cadence> {
+    pub policy: DiscoveryPolicyFor<Cadence>,
     pub bounds: DiscoveryBounds,
     pub origins: DiscoveryOrigins<Id>,
     pub chain: Vec<ProfileRevisionRef<Id>>,
@@ -129,14 +129,23 @@ impl<Id> fmt::Display for DiscoveryResolutionError<Id> {
 }
 impl<Id: fmt::Debug> std::error::Error for DiscoveryResolutionError<Id> {}
 
-fn resolve_field<Id: Copy, Value: Copy>(
+/// Complete interval policy; existing constructors retain their concrete cadence.
+pub type DiscoveryPolicy = DiscoveryPolicyFor<DiscoveryCadence>;
+/// Empty interval patches retain unannotated Default inference and Copy semantics.
+pub type DiscoveryPatch = DiscoveryPatchFor<DiscoveryCadence>;
+/// Exact interval-only named revision, with the existing identity semantics.
+pub type DiscoveryRevision<Id> = DiscoveryRevisionFor<Id, DiscoveryCadence>;
+/// Existing interval-only resolution observation.
+pub type ResolvedDiscoveryPolicy<Id> = ResolvedDiscoveryPolicyFor<Id, DiscoveryCadence>;
+
+fn resolve_field<Id: Copy, Cadence, Value>(
     default: Value,
-    revisions: &[DiscoveryRevision<Id>],
+    revisions: &[DiscoveryRevisionFor<Id, Cadence>],
     chain: &SelectedProfileChain<Id>,
-    field: impl Fn(&DiscoveryPatch) -> Option<Value>,
-    group: &DiscoveryPatch,
-    subscription: &DiscoveryPatch,
-    operation: &DiscoveryPatch,
+    field: impl Fn(&DiscoveryPatchFor<Cadence>) -> Option<Value>,
+    group: &DiscoveryPatchFor<Cadence>,
+    subscription: &DiscoveryPatchFor<Cadence>,
+    operation: &DiscoveryPatchFor<Cadence>,
 ) -> (Value, DiscoveryOrigin<Id>) {
     if let Some(value) = field(operation) {
         return (value, DiscoveryOrigin::OperationOverride);
@@ -156,13 +165,22 @@ fn resolve_field<Id: Copy, Value: Copy>(
         })
         .unwrap_or((default, DiscoveryOrigin::Default))
 }
-fn validate(policy: DiscoveryPolicy, bounds: DiscoveryBounds) -> Result<(), DiscoveryPolicyError> {
-    if policy.cadence.interval_seconds < bounds.minimum_interval_seconds {
+fn validate_interval(
+    cadence: DiscoveryCadence,
+    bounds: DiscoveryBounds,
+) -> Result<(), DiscoveryPolicyError> {
+    if cadence.interval_seconds < bounds.minimum_interval_seconds {
         return Err(DiscoveryPolicyError::PollTooFrequent {
-            requested: policy.cadence.interval_seconds.get(),
+            requested: cadence.interval_seconds.get(),
             minimum: bounds.minimum_interval_seconds.get(),
         });
     }
+    Ok(())
+}
+fn validate_budgets<Cadence>(
+    policy: &DiscoveryPolicyFor<Cadence>,
+    bounds: DiscoveryBounds,
+) -> Result<(), DiscoveryPolicyError> {
     if policy.recurring_item_limit.get() > bounds.max_recurring_items {
         return Err(DiscoveryPolicyError::RecurringLimitExceeded {
             requested: policy.recurring_item_limit.get(),
@@ -210,13 +228,36 @@ pub fn resolve_discovery_policy<Id: Copy + Eq>(
     operation: DiscoveryPatch,
     bounds: DiscoveryBounds,
 ) -> Result<ResolvedDiscoveryPolicy<Id>, DiscoveryResolutionError<Id>> {
+    let resolved = resolve_fields(
+        default,
+        revisions,
+        selected,
+        group,
+        subscription,
+        operation,
+        bounds,
+    )?;
+    validate_interval(resolved.policy.cadence, bounds).map_err(DiscoveryResolutionError::Bounds)?;
+    validate_budgets(&resolved.policy, bounds).map_err(DiscoveryResolutionError::Bounds)?;
+    Ok(resolved)
+}
+
+fn resolve_fields<Id: Copy + Eq, Cadence: Clone>(
+    default: DiscoveryPolicyFor<Cadence>,
+    revisions: &[DiscoveryRevisionFor<Id, Cadence>],
+    selected: Option<ProfileRevisionRef<Id>>,
+    group: DiscoveryPatchFor<Cadence>,
+    subscription: DiscoveryPatchFor<Cadence>,
+    operation: DiscoveryPatchFor<Cadence>,
+    bounds: DiscoveryBounds,
+) -> Result<ResolvedDiscoveryPolicyFor<Id, Cadence>, DiscoveryResolutionError<Id>> {
     let chain = selected_profile_chain(revisions, selected, |r| r.reference, |r| r.parent)
         .map_err(DiscoveryResolutionError::Ancestry)?;
     let (cadence, cadence_origin) = resolve_field(
         default.cadence,
         revisions,
         &chain,
-        |p| p.cadence,
+        |p| p.cadence.clone(),
         &group,
         &subscription,
         &operation,
@@ -248,14 +289,13 @@ pub fn resolve_discovery_policy<Id: Copy + Eq>(
         &subscription,
         &operation,
     );
-    let policy = DiscoveryPolicy {
+    let policy = DiscoveryPolicyFor {
         cadence,
         recurring_item_limit,
         initial_backfill,
         order,
     };
-    validate(policy, bounds).map_err(DiscoveryResolutionError::Bounds)?;
-    Ok(ResolvedDiscoveryPolicy {
+    Ok(ResolvedDiscoveryPolicyFor {
         policy,
         bounds,
         origins: DiscoveryOrigins {
@@ -265,5 +305,115 @@ pub fn resolve_discovery_policy<Id: Copy + Eq>(
             order: order_origin,
         },
         chain: chain.references,
+    })
+}
+
+impl<Cadence> Default for DiscoveryPatchFor<Cadence> {
+    fn default() -> Self {
+        Self {
+            cadence: None,
+            recurring_item_limit: None,
+            initial_backfill: None,
+            order: None,
+        }
+    }
+}
+
+/// Complete desired cadence choice. Calendar fields replace as one value.
+/// An adopted schedule, retained rule bytes and effect permission remain separate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiscoveryCadencePreference {
+    Interval(DiscoveryCadence),
+    Calendar(crate::subscriptions::calendars::CalendarDefinition),
+}
+
+/// Complete interval/calendar preference, not an adopted schedule or permission.
+pub type DiscoveryPreferencePolicy = DiscoveryPolicyFor<DiscoveryCadencePreference>;
+/// Sparse interval/calendar preferences; omission inherits the complete cadence.
+pub type DiscoveryPreferencePatch = DiscoveryPatchFor<DiscoveryCadencePreference>;
+/// One exact named revision with an explicit interval/calendar cadence choice.
+pub type DiscoveryPreferenceRevision<Id> = DiscoveryRevisionFor<Id, DiscoveryCadencePreference>;
+
+/// Current caller-supplied operator conditions, never inherited preferences.
+/// The interval floor applies to interval choices. Calendar support is explicit;
+/// civil definitions are not approximated by a duration in seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoveryPreferenceBounds {
+    pub discovery: DiscoveryBounds,
+    pub calendar_allowed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedDiscoveryPreferences<Id> {
+    pub policy: DiscoveryPreferencePolicy,
+    pub bounds: DiscoveryPreferenceBounds,
+    pub origins: DiscoveryOrigins<Id>,
+    pub chain: Vec<ProfileRevisionRef<Id>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiscoveryPreferenceError<Id> {
+    Discovery(DiscoveryResolutionError<Id>),
+    CalendarDisabled,
+    Calendar(crate::subscriptions::calendars::CalendarError),
+}
+impl<Id> fmt::Display for DiscoveryPreferenceError<Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Discovery(error) => fmt::Display::fmt(error, f),
+            Self::CalendarDisabled => {
+                f.write_str("calendar discovery is disabled by current conditions")
+            }
+            Self::Calendar(error) => fmt::Display::fmt(error, f),
+        }
+    }
+}
+impl<Id: fmt::Debug> std::error::Error for DiscoveryPreferenceError<Id> {}
+
+/// Resolves an explicit interval/calendar preference without starting work.
+/// # Errors
+/// Rejects inconsistent exact ancestry, unsupported calendars and current limits.
+pub fn resolve_discovery_preferences<Id: Copy + Eq>(
+    default: DiscoveryPreferencePolicy,
+    revisions: &[DiscoveryPreferenceRevision<Id>],
+    selected: Option<ProfileRevisionRef<Id>>,
+    group: DiscoveryPreferencePatch,
+    subscription: DiscoveryPreferencePatch,
+    operation: DiscoveryPreferencePatch,
+    bounds: DiscoveryPreferenceBounds,
+) -> Result<ResolvedDiscoveryPreferences<Id>, DiscoveryPreferenceError<Id>> {
+    let resolved = resolve_fields(
+        default,
+        revisions,
+        selected,
+        group,
+        subscription,
+        operation,
+        bounds.discovery,
+    )
+    .map_err(DiscoveryPreferenceError::Discovery)?;
+    match &resolved.policy.cadence {
+        DiscoveryCadencePreference::Interval(cadence) => {
+            validate_interval(*cadence, bounds.discovery).map_err(|error| {
+                DiscoveryPreferenceError::Discovery(DiscoveryResolutionError::Bounds(error))
+            })?
+        }
+        DiscoveryCadencePreference::Calendar(definition) => {
+            if !bounds.calendar_allowed {
+                return Err(DiscoveryPreferenceError::CalendarDisabled);
+            }
+            definition
+                .validate()
+                .map_err(DiscoveryPreferenceError::Calendar)?;
+        }
+    }
+    validate_budgets(&resolved.policy, bounds.discovery).map_err(|error| {
+        DiscoveryPreferenceError::Discovery(DiscoveryResolutionError::Bounds(error))
+    })?;
+    Ok(ResolvedDiscoveryPreferences {
+        policy: resolved.policy,
+        bounds,
+        origins: resolved.origins,
+        chain: resolved.chain,
     })
 }
