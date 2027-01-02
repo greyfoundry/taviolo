@@ -53,3 +53,8 @@ mod native46_cycle_fixture;
 
 #[cfg(test)]
 mod migration_cycle_preferences_tests;
+
+#[cfg(test)]
+mod migration_calendar_source_tests;
+#[cfg(test)]
+mod native47_calendar_source_fixture;

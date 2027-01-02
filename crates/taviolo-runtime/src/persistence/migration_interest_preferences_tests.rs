@@ -72,9 +72,12 @@ fn verify_retained(original: &Snapshot, current: &Snapshot) {
         original.headers, current.headers,
         "all mixed profile header rowids remain exact"
     );
+    let mut expected_edges = original.edges.clone();
+    expected_edges.extend(super::native47_calendar_source_fixture::declared48_foreign_keys());
+    expected_edges.sort();
     assert_eq!(
-        original.edges, current.edges,
-        "every foreign-key tuple and action remains exact"
+        expected_edges, current.edges,
+        "every original foreign-key tuple/action and all3 declared48 edges remain exact"
     );
     let mutable = [
         "recurring_cycle_policies",
@@ -90,18 +93,26 @@ fn verify_retained(original: &Snapshot, current: &Snapshot) {
             );
         }
     }
+    let mut expected_objects: Vec<_> = original
+        .schema
+        .iter()
+        .map(|r| (r.0.clone(), r.1.clone(), r.2.clone()))
+        .collect();
+    expected_objects.extend(
+        super::native47_calendar_source_fixture::declared48_objects()
+            .into_iter()
+            .map(|(kind, name, table)| (kind.to_owned(), name.to_owned(), table.to_owned())),
+    );
+    expected_objects.sort();
+    let mut actual_objects: Vec<_> = current
+        .schema
+        .iter()
+        .map(|r| (r.0.clone(), r.1.clone(), r.2.clone()))
+        .collect();
+    actual_objects.sort();
     assert_eq!(
-        original
-            .schema
-            .iter()
-            .map(|r| (&r.0, &r.1, &r.2))
-            .collect::<Vec<_>>(),
-        current
-            .schema
-            .iter()
-            .map(|r| (&r.0, &r.1, &r.2))
-            .collect::<Vec<_>>(),
-        "no persistent object added, removed or renamed"
+        actual_objects, expected_objects,
+        "all original objects and only the9 declared48 objects, including the unique index"
     );
 }
 #[test]
@@ -122,10 +133,10 @@ fn populated_native45_interest_histories_survive46_commit_reprepare_and_all_fore
             .len(),
         2
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     let current = snapshot(root.path());
     verify_retained(&original, &current);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     assert_eq!(snapshot(root.path()), current);
 }
 #[test]
@@ -152,7 +163,7 @@ fn populated_native45_interest46_ddl_failure_rolls_back_all_rows_rowids_schema_a
     ));
     assert!(super::sqlite::prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     verify_retained(&original, &snapshot(root.path()));
 }
 
@@ -193,7 +204,7 @@ fn incomplete_interest_parent_restoration_cannot_commit_or_record46_history() {
     ));
     assert!(super::sqlite::prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     verify_retained(&original, &snapshot(root.path()));
 }
 
@@ -205,7 +216,7 @@ fn old45_manifest_refuses46_without_rewriting_the_prepared_history() {
     native45_interest_fixture::restore(root.path());
     let mut old = migrations::embedded()[..46].to_vec();
     assert_eq!(old.pop().unwrap().version, 46);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     let original = snapshot(root.path());
     assert!(matches!(
         prepare_with(root.path(), old),
@@ -276,7 +287,7 @@ fn distinct_cold45_and46_copies_restore_their_own_history_native_files_and_calen
     let original = snapshot(root.path());
     let backup45 = tempfile::tempdir().unwrap();
     copy_cold(root.path(), backup45.path());
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
     let stored = block_on(async {
         let c = owner.client();
@@ -341,7 +352,7 @@ fn distinct_cold45_and46_copies_restore_their_own_history_native_files_and_calen
     assert_eq!(snapshot(restored45.path()), original);
     assert_eq!(
         prepare_database(restored46.path()).unwrap().schema_version,
-        47
+        48
     );
     assert_eq!(snapshot(restored46.path()), current);
     let owner = StoreOwner::open(restored46.path(), NonZeroU16::new(16).unwrap()).unwrap();

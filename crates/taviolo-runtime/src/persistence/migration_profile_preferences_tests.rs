@@ -145,7 +145,7 @@ fn populated_native44_histories_survive_preferences45_commit_and_reprepare() {
         "Bundled SQLite confirms3 direct RESTRICT links and59 transitive profile-header descendants; every existing FK action remains part of the preservation check."
     );
     let prepared = prepare_database(root.path()).unwrap();
-    assert_eq!(prepared.schema_version, 47);
+    assert_eq!(prepared.schema_version, 48);
     let current = snapshot(root.path());
     let new_edges = foreign_keys(root.path());
     assert_eq!(descendants(&new_edges).len(), 60);
@@ -153,9 +153,12 @@ fn populated_native44_histories_survive_preferences45_commit_and_reprepare() {
         .into_iter()
         .filter(|edge| edge.0 != "profile_revisions_v4")
         .collect();
+    let mut expected_edges = old_edges;
+    expected_edges.extend(super::native47_calendar_source_fixture::declared48_foreign_keys());
+    expected_edges.sort();
     assert_eq!(
-        retained_edges, old_edges,
-        "every existing foreign-key binding and action must remain exact"
+        retained_edges, expected_edges,
+        "every original foreign-key binding/action and all3 declared48 edges remain exact"
     );
 
     for ((name, expected), (actual_name, actual)) in original.0.iter().zip(&current.0) {
@@ -195,8 +198,11 @@ fn populated_native44_histories_survive_preferences45_commit_and_reprepare() {
         })
         .map(|row| row.1.as_str())
         .collect();
-    assert_eq!(added_tables, ["profile_revisions_v4"]);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(
+        added_tables,
+        ["profile_revisions_v4", "recurring_calendar_source_bindings"]
+    );
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     assert!(
         snapshot(root.path()) == current,
         "reprepare must preserve all old rows, schema and header identities"
@@ -257,7 +263,7 @@ fn populated_native44_forward45_ddl_failure_restores_every_row_schema_and_header
         "all native44 state must be restored after actual45 DDL failure"
     );
     assert_eq!(foreign_keys(root.path()), old_edges);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     assert!(
         snapshot(root.path()).0 == original.0,
         "correct preparation must still preserve all old rows"
@@ -303,7 +309,7 @@ fn incomplete_parent_restoration_cannot_commit_or_record_forward45_history() {
         snapshot(root.path()) == original,
         "the failed commit must restore the complete original schema and all rows"
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
 }
 
 #[test]
@@ -312,14 +318,14 @@ fn old44_manifest_refuses45_without_changing_prepared_history() {
     use sqlx::migrate::MigrateError;
     let root = tempfile::tempdir().unwrap();
     native44_profile_fixture::restore(root.path());
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     let prepared = snapshot(root.path());
     let old = migrations::embedded()[..44].to_vec();
     assert!(matches!(
         prepare_with(root.path(), old),
         Err(DatabaseError::Migration(MigrateError::VersionMissing(45)))
     ));
-    assert_eq!(ledger_version(root.path()), 47);
+    assert_eq!(ledger_version(root.path()), 48);
     assert!(
         snapshot(root.path()) == prepared,
         "an old manifest must leave all prepared state exact"
@@ -388,7 +394,7 @@ fn distinct_cold44_and45_fixture_backups_restore_their_own_complete_history_and_
     let original = snapshot(root.path());
     let backup44 = tempfile::tempdir().unwrap();
     copy_closed_fixture(root.path(), backup44.path());
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 48);
     let desired = DiscoveryPreferenceProfileInput {
         parallelism: NonZeroU16::new(3),
         parent: Some(ProfileParent {
@@ -440,7 +446,7 @@ fn distinct_cold44_and45_fixture_backups_restore_their_own_complete_history_and_
     copy_closed_fixture(backup45.path(), restored45.path());
     assert_eq!(
         prepare_database(restored45.path()).unwrap().schema_version,
-        47
+        48
     );
     assert!(
         snapshot(restored45.path()) == current,
@@ -466,5 +472,5 @@ fn distinct_cold44_and45_fixture_backups_restore_their_own_complete_history_and_
         }
     }
     assert_eq!(ledger_version(backup44.path()), 44);
-    assert_eq!(ledger_version(backup45.path()), 47);
+    assert_eq!(ledger_version(backup45.path()), 48);
 }

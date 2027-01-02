@@ -49,7 +49,11 @@ pub use opds_runs::{
     RecurringOpds2RunRecord, RecurringOpds2ScheduleBinding, RecurringOpds2ScheduleBound,
 };
 pub(in crate::persistence) use opds12_runs::opds12_host_restriction;
+mod calendar_sources;
 mod calendars;
+pub use calendar_sources::{
+    RecurringCalendarSourceBinding, RecurringCalendarSourceBound, RecurringCalendarSourceFamily,
+};
 mod intervals;
 pub use calendars::{
     CalendarDecisionInput, CalendarDecisionPosition, CalendarDecisionReceipt, CalendarPolicy,
@@ -259,6 +263,7 @@ pub(in crate::persistence) enum CycleOperation {
     Source(sources::SourceOperation),
     Interval(intervals::IntervalOperation),
     Calendar(Box<calendars::CalendarOperation>),
+    CalendarSource(calendar_sources::CalendarSourceOperation),
     Open {
         scope: Scope,
         key: DiscoveryCycleKey,
@@ -293,6 +298,7 @@ pub(in crate::persistence) enum CycleOutcome {
     Source(sources::SourceOutcome),
     Interval(intervals::IntervalOutcome),
     Calendar(calendars::CalendarOutcome),
+    CalendarSource(calendar_sources::CalendarSourceOutcome),
     Opened(DiscoveryCycleOpened),
     Record(Option<DiscoveryCycleRecord>),
     Closed(DiscoveryCycleRecord),
@@ -488,6 +494,7 @@ pub(super) async fn apply(
         CycleOperation::Source(operation) => operation.scope(),
         CycleOperation::Interval(operation) => operation.scope(),
         CycleOperation::Calendar(operation) => operation.scope(),
+        CycleOperation::CalendarSource(operation) => operation.scope(),
         CycleOperation::Open { scope, .. }
         | CycleOperation::Inspect { scope, .. }
         | CycleOperation::Close { scope, .. }
@@ -544,6 +551,9 @@ pub(super) async fn apply(
         CycleOperation::Interval(operation) => intervals::apply(c, operation)
             .await
             .map(CycleOutcome::Interval),
+        CycleOperation::CalendarSource(operation) => calendar_sources::apply(c, operation)
+            .await
+            .map(CycleOutcome::CalendarSource),
         CycleOperation::Calendar(operation) => calendars::apply(c, *operation)
             .await
             .map(CycleOutcome::Calendar),

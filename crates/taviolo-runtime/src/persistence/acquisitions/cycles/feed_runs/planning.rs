@@ -55,6 +55,9 @@ pub(super) async fn bind(
             replayed: true,
         });
     }
+    if super::super::calendar_sources::interest_used(c, id).await? {
+        return Err(AcquisitionError::FeedRunConflict);
+    }
     let interest = current(c, scope, id).await?;
     let head: Option<i64> = sqlx::query_scalar("SELECT head_revision FROM interval_schedules WHERE id=? AND principal_id=? AND library_id=?")
         .bind(schedule.get() as i64).bind(scope.principal.0 as i64).bind(scope.library.0 as i64).fetch_optional(&mut *c).await?;
