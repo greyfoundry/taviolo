@@ -39,7 +39,7 @@ fn cadence(value: discovery::DiscoveryCadence) -> wire::DiscoveryCadence {
         },
     }
 }
-fn backfill(value: InitialBackfill) -> wire::DiscoveryBackfill {
+pub(super) fn backfill(value: InitialBackfill) -> wire::DiscoveryBackfill {
     match value {
         InitialBackfill::Disabled => wire::DiscoveryBackfill::Disabled,
         InitialBackfill::AllDiscovered { admission_limit } => {
@@ -56,7 +56,7 @@ fn backfill(value: InitialBackfill) -> wire::DiscoveryBackfill {
         },
     }
 }
-fn order(value: CandidateOrder) -> wire::DiscoveryOrder {
+pub(super) fn order(value: CandidateOrder) -> wire::DiscoveryOrder {
     match value {
         CandidateOrder::OldestObserved => wire::DiscoveryOrder::OldestObserved,
         CandidateOrder::NewestObserved => wire::DiscoveryOrder::NewestObserved,
@@ -70,7 +70,7 @@ fn patch(value: discovery::DiscoveryPatch) -> wire::DiscoveryPatchObservation {
         order: value.order.map(order),
     }
 }
-fn position(
+pub(super) fn position(
     reference: &ProfileParent,
     lineage: &[ProfileParent],
 ) -> Result<u16, NativeDiscoveryProfileExplanationError> {
@@ -81,7 +81,7 @@ fn position(
         .and_then(|index| u16::try_from(index).ok())
         .ok_or(NativeDiscoveryProfileExplanationError::Output)
 }
-fn parallelism_origin(
+pub(super) fn parallelism_origin(
     value: &BehaviorProfileValueSource,
     lineage: &[ProfileParent],
 ) -> Result<wire::DiscoveryParallelismOrigin, NativeDiscoveryProfileExplanationError> {
@@ -100,7 +100,7 @@ fn parallelism_origin(
         }
     })
 }
-fn origin(
+pub(super) fn origin(
     value: &DiscoveryProfileValueSource,
     lineage: &[ProfileParent],
 ) -> Result<wire::DiscoveryValueOrigin, NativeDiscoveryProfileExplanationError> {
