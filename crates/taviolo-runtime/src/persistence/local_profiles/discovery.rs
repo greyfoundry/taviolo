@@ -2,7 +2,7 @@
 use super::{
     BehaviorProfileSnapshot, BehaviorProfileValueSource, LibraryId, ProfileKey, ProfileOperation,
     ProfileOutcome, ProfileParent, ProfileResolutionContext, ProfileStoreError, behavior,
-    local_library, sqlite,
+    local_library, preferences, sqlite,
 };
 use sqlx::{Connection, SqliteConnection};
 use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
@@ -10,8 +10,8 @@ use taviolo_core::{
     policy::{
         discovery::{
             self, CandidateOrder, DiscoveryBounds, DiscoveryCadence, DiscoveryOrigin,
-            DiscoveryPatch, DiscoveryPolicy, DiscoveryResolutionError, DiscoveryRevision,
-            InitialBackfill,
+            DiscoveryPatch, DiscoveryPatchFor, DiscoveryPolicyFor, DiscoveryResolutionError,
+            DiscoveryRevision, InitialBackfill,
         },
         profiles::{self, ProfileRevisionRef},
     },
@@ -19,33 +19,33 @@ use taviolo_core::{
 };
 
 /// Desired fields only; current operator conditions and effect grants are separate.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DiscoveryProfileInput {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveryProfileInputFor<Cadence> {
     pub parallelism: Option<NonZeroU16>,
     pub parent: Option<ProfileParent>,
-    pub discovery: DiscoveryPatch,
+    pub discovery: DiscoveryPatchFor<Cadence>,
 }
 /// Actual immutable payload kind. Legacy kinds project omitted discovery fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveryProfileSnapshot {
+pub struct DiscoveryProfileSnapshotFor<Cadence> {
     pub schema_version: u16,
     pub revision: u64,
     pub parallelism: Option<NonZeroU16>,
     pub parent: Option<ProfileParent>,
-    pub discovery: DiscoveryPatch,
+    pub discovery: DiscoveryPatchFor<Cadence>,
 }
-impl From<BehaviorProfileSnapshot> for DiscoveryProfileSnapshot {
+impl<Cadence> From<BehaviorProfileSnapshot> for DiscoveryProfileSnapshotFor<Cadence> {
     fn from(value: BehaviorProfileSnapshot) -> Self {
         Self {
             schema_version: value.schema_version,
             revision: value.revision,
             parallelism: value.parallelism,
             parent: value.parent,
-            discovery: DiscoveryPatch::default(),
+            discovery: DiscoveryPatchFor::default(),
         }
     }
 }
-impl DiscoveryProfileSnapshot {
+impl<Cadence> DiscoveryProfileSnapshotFor<Cadence> {
     fn parallelism_projection(&self) -> BehaviorProfileSnapshot {
         BehaviorProfileSnapshot {
             schema_version: self.schema_version,
@@ -58,13 +58,13 @@ impl DiscoveryProfileSnapshot {
 /// Fresh observations. Parallelism retains its existing scalar-context semantics.
 /// Discovery separately supports group, subscription and operation replacements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiscoveryProfileContext {
+pub struct DiscoveryProfileContextFor<Cadence, Bounds> {
     pub parallelism: ProfileResolutionContext,
-    pub default_discovery: DiscoveryPolicy,
-    pub group_discovery: DiscoveryPatch,
-    pub subscription_discovery: DiscoveryPatch,
-    pub operation_discovery: DiscoveryPatch,
-    pub discovery_bounds: DiscoveryBounds,
+    pub default_discovery: DiscoveryPolicyFor<Cadence>,
+    pub group_discovery: DiscoveryPatchFor<Cadence>,
+    pub subscription_discovery: DiscoveryPatchFor<Cadence>,
+    pub operation_discovery: DiscoveryPatchFor<Cadence>,
+    pub discovery_bounds: Bounds,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiscoveryProfileValueSource {
@@ -90,13 +90,28 @@ pub struct DiscoveryParallelismExplanation {
 }
 /// A bounded current configuration observation, not a job plan or reservation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveryProfileExplanation {
-    pub snapshot: DiscoveryProfileSnapshot,
+pub struct DiscoveryProfileExplanationFor<Cadence, Bounds> {
+    pub snapshot: DiscoveryProfileSnapshotFor<Cadence>,
     pub parallelism: DiscoveryParallelismExplanation,
-    pub policy: DiscoveryPolicy,
-    pub bounds: DiscoveryBounds,
+    pub policy: DiscoveryPolicyFor<Cadence>,
+    pub bounds: Bounds,
     pub origins: DiscoveryProfileOrigins,
     pub lineage: Vec<ProfileParent>,
+}
+/// Existing concrete interval aliases retain source-compatible construction and defaults.
+pub type DiscoveryProfileInput = DiscoveryProfileInputFor<DiscoveryCadence>;
+pub type DiscoveryProfileSnapshot = DiscoveryProfileSnapshotFor<DiscoveryCadence>;
+pub type DiscoveryProfileContext = DiscoveryProfileContextFor<DiscoveryCadence, DiscoveryBounds>;
+pub type DiscoveryProfileExplanation =
+    DiscoveryProfileExplanationFor<DiscoveryCadence, DiscoveryBounds>;
+impl<Cadence> Default for DiscoveryProfileInputFor<Cadence> {
+    fn default() -> Self {
+        Self {
+            parallelism: None,
+            parent: None,
+            discovery: DiscoveryPatchFor::default(),
+        }
+    }
 }
 impl ProfileOperation {
     pub(in crate::persistence) fn revise_discovery(
@@ -276,7 +291,7 @@ pub(in crate::persistence) fn encode_patch(discovery: DiscoveryPatch) -> StoredD
         }),
     )
 }
-type StoredFields = (
+pub(super) type StoredFields = (
     Option<i64>,
     Option<i64>,
     Option<i64>,
@@ -289,12 +304,12 @@ type StoredFields = (
     Option<i64>,
     bool,
 );
-async fn read(
+pub(super) async fn read(
     c: &mut SqliteConnection,
     library: i64,
     key: &ProfileKey,
     requested: i64,
-) -> Result<Option<DiscoveryProfileSnapshot>, ProfileStoreError> {
+) -> Result<Option<preferences::DiscoveryPreferenceProfileSnapshot>, ProfileStoreError> {
     let Some(kind) = behavior::schema(c, library, key, requested).await? else {
         return Ok(None);
     };
@@ -303,11 +318,16 @@ async fn read(
             .await
             .map(|s| s.map(Into::into));
     }
+    if kind == 4 {
+        return preferences::read_v4(c, library, key, requested)
+            .await
+            .map(Some);
+    }
     let row:Option<StoredFields>=sqlx::query_as("SELECT parallelism,poll_seconds,poll_catch_up,recurring_item_limit,backfill_kind,backfill_admission_limit,backfill_selection_limit,candidate_order,CASE WHEN length(CAST(parent_key AS BLOB)) BETWEEN 1 AND 64 THEN parent_key END,parent_revision,parent_key IS NULL OR length(CAST(parent_key AS BLOB)) BETWEEN 1 AND 64 FROM profile_revisions_v3 WHERE library_id=? AND profile_key=? AND revision=? AND schema_version=3")
         .bind(library).bind(&key.0).bind(requested).fetch_optional(c).await?;
-    decode(requested, row.ok_or(ProfileStoreError::Integrity)?).map(Some)
+    decode(requested, row.ok_or(ProfileStoreError::Integrity)?).map(|s| Some(s.into()))
 }
-fn decode(
+pub(super) fn decode(
     requested: i64,
     row: StoredFields,
 ) -> Result<DiscoveryProfileSnapshot, ProfileStoreError> {
@@ -349,15 +369,15 @@ fn decode(
 }
 
 pub(super) struct Loaded {
-    key: ProfileKey,
-    snapshot: DiscoveryProfileSnapshot,
+    pub(super) key: ProfileKey,
+    pub(super) snapshot: preferences::DiscoveryPreferenceProfileSnapshot,
 }
 /// The one bounded native fetch loop; core remains the ancestry authority.
 pub(super) async fn ancestry(
     c: &mut SqliteConnection,
     library: i64,
     key: &ProfileKey,
-    snapshot: DiscoveryProfileSnapshot,
+    snapshot: preferences::DiscoveryPreferenceProfileSnapshot,
 ) -> Result<Vec<Loaded>, ProfileStoreError> {
     let mut next = snapshot.parent.clone();
     let mut loaded = vec![Loaded {
@@ -398,7 +418,7 @@ pub(super) fn legacy_projection(
     }
     Ok(parallelism_projection(&loaded))
 }
-fn parallelism_projection(loaded: &[Loaded]) -> Vec<behavior::Loaded> {
+pub(super) fn parallelism_projection(loaded: &[Loaded]) -> Vec<behavior::Loaded> {
     loaded
         .iter()
         .map(|n| behavior::Loaded {
@@ -407,7 +427,7 @@ fn parallelism_projection(loaded: &[Loaded]) -> Vec<behavior::Loaded> {
         })
         .collect()
 }
-fn origin(origin: DiscoveryOrigin<&str>) -> DiscoveryProfileValueSource {
+pub(super) fn origin(origin: DiscoveryOrigin<&str>) -> DiscoveryProfileValueSource {
     match origin {
         DiscoveryOrigin::Default => DiscoveryProfileValueSource::Default,
         DiscoveryOrigin::Profile(r) => {
@@ -422,20 +442,25 @@ fn explain(
     loaded: &[Loaded],
     context: DiscoveryProfileContext,
 ) -> Result<DiscoveryProfileExplanation, ProfileStoreError> {
+    if loaded.iter().any(|n| n.snapshot.schema_version > 3) {
+        return Err(ProfileStoreError::UnsupportedSchema);
+    }
     let selected = loaded.first().ok_or(ProfileStoreError::Integrity)?;
     let parallelism = behavior::explain(&parallelism_projection(loaded), context.parallelism)?;
     let revisions: Vec<_> = loaded
         .iter()
-        .map(|n| DiscoveryRevision {
-            reference: ProfileRevisionRef {
-                profile: n.key.0.as_str(),
-                revision: NonZeroU64::new(n.snapshot.revision)
-                    .expect("validated exact profile revision"),
-            },
-            parent: n.snapshot.parent.as_ref().map(behavior::core_reference),
-            patch: n.snapshot.discovery,
+        .map(|n| {
+            Ok(DiscoveryRevision {
+                reference: ProfileRevisionRef {
+                    profile: n.key.0.as_str(),
+                    revision: NonZeroU64::new(n.snapshot.revision)
+                        .expect("validated exact profile revision"),
+                },
+                parent: n.snapshot.parent.as_ref().map(behavior::core_reference),
+                patch: preferences::lower_patch(&n.snapshot.discovery)?,
+            })
         })
-        .collect();
+        .collect::<Result<_, ProfileStoreError>>()?;
     let result = discovery::resolve_discovery_policy(
         context.default_discovery,
         &revisions,
@@ -458,7 +483,7 @@ fn explain(
         return Err(ProfileStoreError::Integrity);
     }
     Ok(DiscoveryProfileExplanation {
-        snapshot: selected.snapshot.clone(),
+        snapshot: selected.snapshot.clone().try_into()?,
         parallelism: DiscoveryParallelismExplanation {
             value: parallelism.effective_parallelism,
             ceiling: parallelism.operator_ceiling,
@@ -530,17 +555,31 @@ pub(super) async fn revise_owned(
     target: i64,
     input: &DiscoveryProfileInput,
 ) -> Result<DiscoveryProfileSnapshot, ProfileStoreError> {
+    revise_preferences_owned(c, library, key, target, &input.clone().into(), 3)
+        .await?
+        .try_into()
+}
+pub(super) async fn revise_preferences_owned(
+    c: &mut SqliteConnection,
+    library: i64,
+    key: &ProfileKey,
+    target: i64,
+    input: &preferences::DiscoveryPreferenceProfileInput,
+    kind: u16,
+) -> Result<preferences::DiscoveryPreferenceProfileSnapshot, ProfileStoreError> {
     let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
-    let outcome = revise(&mut tx, library, key, target, input).await;
+    let outcome = revise(&mut tx, library, key, target, input, kind).await;
     behavior::finish(tx, outcome).await
 }
+
 async fn revise(
     c: &mut SqliteConnection,
     library: i64,
     key: &ProfileKey,
     target: i64,
-    input: &DiscoveryProfileInput,
-) -> Result<DiscoveryProfileSnapshot, ProfileStoreError> {
+    input: &preferences::DiscoveryPreferenceProfileInput,
+    kind: u16,
+) -> Result<preferences::DiscoveryPreferenceProfileSnapshot, ProfileStoreError> {
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM authority_libraries WHERE id=?)")
             .bind(library)
@@ -550,7 +589,7 @@ async fn revise(
         return Err(ProfileStoreError::NotFound);
     }
     if let Some(snapshot) = read(c, library, key, target).await? {
-        return if snapshot.schema_version == 3
+        return if snapshot.schema_version == kind
             && snapshot.parallelism == input.parallelism
             && snapshot.parent == input.parent
             && snapshot.discovery == input.discovery
@@ -560,24 +599,33 @@ async fn revise(
             Err(ProfileStoreError::Conflict)
         };
     }
-    let head: Option<i64> = sqlx::query_scalar(
-        "SELECT max(revision) FROM profile_revision_headers WHERE library_id=? AND profile_key=?",
+    let head: Option<(i64,i64)> = sqlx::query_as(
+        "SELECT revision,schema_version FROM profile_revision_headers WHERE library_id=? AND profile_key=? ORDER BY revision DESC LIMIT 1",
     )
     .bind(library)
     .bind(&key.0)
-    .fetch_one(&mut *c)
+    .fetch_optional(&mut *c)
     .await?;
-    if head.unwrap_or(0) != target - 1 {
+    if head.map_or(0, |v| v.0) != target - 1 {
         return Err(ProfileStoreError::Conflict);
     }
-    let snapshot = DiscoveryProfileSnapshot {
-        schema_version: 3,
+    if head.is_some_and(|v| v.1 > i64::from(kind)) {
+        return Err(ProfileStoreError::UnsupportedSchema);
+    }
+    let snapshot = preferences::DiscoveryPreferenceProfileSnapshot {
+        schema_version: kind,
         revision: target as u64,
         parallelism: input.parallelism,
         parent: input.parent.clone(),
-        discovery: input.discovery,
+        discovery: input.discovery.clone(),
     };
     let loaded = ancestry(c, library, key, snapshot.clone()).await?;
+    if loaded
+        .iter()
+        .any(|node| node.snapshot.schema_version > kind)
+    {
+        return Err(ProfileStoreError::UnsupportedSchema);
+    }
     // Validate complete exact ancestry with the existing scalar core rule. Desired
     // positive types already fit their storage ranges; no current bounds are stored.
     behavior::explain(
@@ -589,12 +637,25 @@ async fn revise(
             operator_ceiling: u16::MAX,
         },
     )?;
-    let (seconds, catch, recurring, backfill, admission, selection, order) =
-        encode_patch(input.discovery);
-    let inserted=sqlx::query("INSERT INTO profile_revisions_v3(library_id,profile_key,revision,parallelism,poll_seconds,poll_catch_up,recurring_item_limit,backfill_kind,backfill_admission_limit,backfill_selection_limit,candidate_order,parent_key,parent_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    let (
+        cadence_kind,
+        definition,
+        (seconds, catch, recurring, backfill, admission, selection, order),
+    ) = preferences::encode_patch(&input.discovery)?;
+    let inserted = if kind == 4 {
+        sqlx::query("INSERT INTO profile_revisions_v4(library_id,profile_key,revision,parallelism,cadence_kind,poll_seconds,poll_catch_up,calendar_definition,recurring_item_limit,backfill_kind,backfill_admission_limit,backfill_selection_limit,candidate_order,parent_key,parent_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(library).bind(&key.0).bind(target).bind(input.parallelism.map(|n|i64::from(n.get())))
+        .bind(cadence_kind).bind(seconds).bind(catch).bind(definition).bind(recurring).bind(backfill).bind(admission).bind(selection).bind(order)
+        .bind(input.parent.as_ref().map(|p|p.key.0.as_str())).bind(input.parent.as_ref().map(|p|p.revision as i64)).execute(&mut *c).await?
+    } else {
+        if kind != 3 || definition.is_some() {
+            return Err(ProfileStoreError::UnsupportedSchema);
+        }
+        sqlx::query("INSERT INTO profile_revisions_v3(library_id,profile_key,revision,parallelism,poll_seconds,poll_catch_up,recurring_item_limit,backfill_kind,backfill_admission_limit,backfill_selection_limit,candidate_order,parent_key,parent_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(library).bind(&key.0).bind(target).bind(input.parallelism.map(|n|i64::from(n.get())))
         .bind(seconds).bind(catch).bind(recurring).bind(backfill).bind(admission).bind(selection).bind(order)
-        .bind(input.parent.as_ref().map(|p|p.key.0.as_str())).bind(input.parent.as_ref().map(|p|p.revision as i64)).execute(&mut *c).await?;
+        .bind(input.parent.as_ref().map(|p|p.key.0.as_str())).bind(input.parent.as_ref().map(|p|p.revision as i64)).execute(&mut *c).await?
+    };
     if inserted.rows_affected() != 1 {
         return Err(ProfileStoreError::Integrity);
     }
@@ -773,6 +834,7 @@ mod held_connection_tests {
         local_authority::{ProvisioningKey, provision_local_scope},
     };
     use sqlx::ConnectOptions;
+    use taviolo_core::policy::discovery::DiscoveryPolicy;
     #[test]
     fn composite_explanation_uses_the_callers_held_connection_and_does_not_commit_its_transaction()
     {
@@ -831,7 +893,12 @@ mod held_connection_tests {
                     .unwrap();
                 let mut tx = c.begin_with("BEGIN IMMEDIATE").await.unwrap();
                 let library = local_library(scope.library).unwrap();
-                let saved = revise(&mut tx, library, &name, 1, &input).await.unwrap();
+                let saved: DiscoveryProfileSnapshot =
+                    revise(&mut tx, library, &name, 1, &input.clone().into(), 3)
+                        .await
+                        .unwrap()
+                        .try_into()
+                        .unwrap();
                 let explained = explain_on_connection(&mut tx, library, &name, 1, context)
                     .await
                     .unwrap();
