@@ -102,7 +102,7 @@ fn genuine43_owned_rows_schema_files_and_offline_asset_survive_calendar44_and_re
     assert_eq!(frozen_files(root.path()), files);
     // The exact43->44 preservation assertions above remain historical.
     // The ordinary current SDK consumer requires the forward45 preparation.
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     let config = BootstrapConfig::from_json(
         &serde_json::to_vec(&serde_json::json!({
             "schema_version": 1, "state_root": root.path(), "max_parallelism": 2,

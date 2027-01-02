@@ -1274,7 +1274,7 @@ fn native_policy_constraints_bind_scope_source_budget_body_and_retention_and_ref
             ),
             base.replace(
                 ",purpose,item_limit,schema_version,payload,recorded_at FROM",
-                ",purpose,item_limit,2,payload,recorded_at FROM",
+                ",purpose,item_limit,3,payload,recorded_at FROM",
             ),
             base.replace(",payload,recorded_at FROM", ",zeroblob(0),recorded_at FROM"),
             base.replace(

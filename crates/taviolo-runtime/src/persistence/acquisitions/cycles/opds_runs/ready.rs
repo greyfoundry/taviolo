@@ -166,7 +166,7 @@ mod tests {
     fn opds2_source_ready_query_uses_the_covering_source_mode_range_without_scan_or_sort() {
         let root = tempfile::tempdir().unwrap();
         native42_fixture::restore(root.path());
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
         let authority = StateAuthority::try_acquire(root.path()).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

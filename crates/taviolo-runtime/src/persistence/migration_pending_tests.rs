@@ -182,10 +182,10 @@ fn v22_pending_upgrade_preserves_native_catalogue_interest_original_policy_sourc
             c.close().await.unwrap();
         });
     }
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     let expected46 = crate::persistence::native45_interest_fixture::legacy_rows_after46(&before);
     assert_eq!(observe(), expected46);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     assert_eq!(observe(), expected46);
     assert!(matches!(
         prepare_with(root.path(), prior),

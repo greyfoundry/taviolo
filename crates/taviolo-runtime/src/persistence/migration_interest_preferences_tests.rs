@@ -77,6 +77,7 @@ fn verify_retained(original: &Snapshot, current: &Snapshot) {
         "every foreign-key tuple and action remains exact"
     );
     let mutable = [
+        "recurring_cycle_policies",
         "recurring_interest_revisions",
         "recurring_interest_revision_insert",
     ];
@@ -121,10 +122,10 @@ fn populated_native45_interest_histories_survive46_commit_reprepare_and_all_fore
             .len(),
         2
     );
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     let current = snapshot(root.path());
     verify_retained(&original, &current);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     assert_eq!(snapshot(root.path()), current);
 }
 #[test]
@@ -136,7 +137,7 @@ fn populated_native45_interest46_ddl_failure_rolls_back_all_rows_rowids_schema_a
     let root = tempfile::tempdir().unwrap();
     native45_interest_fixture::restore(root.path());
     let original = snapshot(root.path());
-    let mut history = super::migrations::embedded();
+    let mut history = super::migrations::embedded()[..46].to_vec();
     assert_eq!(history.last().unwrap().version, 46);
     history.pop();
     history.push(Migration::new(
@@ -151,7 +152,7 @@ fn populated_native45_interest46_ddl_failure_rolls_back_all_rows_rowids_schema_a
     ));
     assert!(super::sqlite::prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     verify_retained(&original, &snapshot(root.path()));
 }
 
@@ -180,7 +181,7 @@ fn incomplete_interest_parent_restoration_cannot_commit_or_record46_history() {
         marker,
         "FROM interest_revisions_v45_copy WHERE 0 ORDER BY retained_rowid;",
     );
-    let mut history = super::migrations::embedded();
+    let mut history = super::migrations::embedded()[..46].to_vec();
     assert_eq!(history.last().unwrap().version, 46);
     history.pop();
     history.push(Migration::new(
@@ -192,7 +193,7 @@ fn incomplete_interest_parent_restoration_cannot_commit_or_record46_history() {
     ));
     assert!(super::sqlite::prepare_with(root.path(), history).is_err());
     assert_eq!(snapshot(root.path()), original);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     verify_retained(&original, &snapshot(root.path()));
 }
 
@@ -202,9 +203,9 @@ fn old45_manifest_refuses46_without_rewriting_the_prepared_history() {
     use sqlx::migrate::MigrateError;
     let root = tempfile::tempdir().unwrap();
     native45_interest_fixture::restore(root.path());
-    let mut old = migrations::embedded();
+    let mut old = migrations::embedded()[..46].to_vec();
     assert_eq!(old.pop().unwrap().version, 46);
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     let original = snapshot(root.path());
     assert!(matches!(
         prepare_with(root.path(), old),
@@ -275,7 +276,7 @@ fn distinct_cold45_and46_copies_restore_their_own_history_native_files_and_calen
     let original = snapshot(root.path());
     let backup45 = tempfile::tempdir().unwrap();
     copy_cold(root.path(), backup45.path());
-    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+    assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
     let owner = StoreOwner::open(root.path(), NonZeroU16::new(16).unwrap()).unwrap();
     let stored = block_on(async {
         let c = owner.client();
@@ -340,7 +341,7 @@ fn distinct_cold45_and46_copies_restore_their_own_history_native_files_and_calen
     assert_eq!(snapshot(restored45.path()), original);
     assert_eq!(
         prepare_database(restored46.path()).unwrap().schema_version,
-        46
+        47
     );
     assert_eq!(snapshot(restored46.path()), current);
     let owner = StoreOwner::open(restored46.path(), NonZeroU16::new(16).unwrap()).unwrap();

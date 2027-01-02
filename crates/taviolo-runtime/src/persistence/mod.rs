@@ -47,3 +47,9 @@ mod native45_interest_fixture;
 
 #[cfg(test)]
 mod migration_interest_preferences_tests;
+
+#[cfg(test)]
+mod native46_cycle_fixture;
+
+#[cfg(test)]
+mod migration_cycle_preferences_tests;

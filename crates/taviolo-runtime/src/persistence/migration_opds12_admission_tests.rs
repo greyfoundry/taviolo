@@ -49,7 +49,7 @@ fn genuine39_projection_survives40_failed_ddl_reprepare_and_old_refusal_then_adm
         39
     );
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
         assert_eq!(observe_prefix(root.path(), Some(&columns), 39).1, before);
     }
     let after = observe_prefix(root.path(), None, 40);

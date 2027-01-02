@@ -139,7 +139,7 @@ fn genuine37_owned_xml_history_and_original_catalog_charges_survive38_failed_ddl
         37
     );
     for _ in 0..2 {
-        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 46);
+        assert_eq!(prepare_database(root.path()).unwrap().schema_version, 47);
         assert_eq!(
             observe_prefix(root.path(), Some(&columns), 37).1,
             before,
